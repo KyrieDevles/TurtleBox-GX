@@ -48,9 +48,20 @@ android {
     androidResources {
         noCompress += listOf("zip")
     }
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            all { test ->
+                // The render check draws real cards with Robolectric; it only runs in its own CI job (RENDER_LAYOUT).
+                if (System.getenv("RENDER_LAYOUT") == null) test.exclude("**/RenderCheckTest*")
+                test.maxHeapSize = "3g"
+            }
+        }
+    }
 }
 
 dependencies {
     implementation("androidx.documentfile:documentfile:1.0.1")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
 }
