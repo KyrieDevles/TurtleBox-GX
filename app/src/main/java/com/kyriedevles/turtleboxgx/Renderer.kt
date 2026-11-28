@@ -519,7 +519,8 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
             }
         }
         // One-line text with <textmenu> goes through the New engine below (tags, Character settings).
-        val newOneLine = singleLine && e.options.containsKey("textmenu")
+        // (or <engine>new</engine>: the same drawing without adding menu settings, e.g. for ATK/DEF labels)
+        val newOneLine = singleLine && (e.options.containsKey("textmenu") || ctx.sub(e.options["engine"] ?: "").trim().equals("new", ignoreCase = true))
         if (singleLine && !newOneLine) {
             val measured = exactWidth(paint, text)
             if (measured > size.width && measured > 0f) paint.textScaleX = (size.width / measured).coerceAtLeast(ONE_LINE_MIN_SQUEEZE)

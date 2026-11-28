@@ -13,12 +13,18 @@ on:
         description: "Also bundle the DLC templates (rush, ymo) from the 'Templates' release and publish it as the 'latest' release"
         type: boolean
         default: false
+      layout_b64:
+        description: "Render check only: a layout XML to try (gzip, then base64) instead of the Assets release's"
+        type: string
+        default: ""
 
 permissions:
   contents: write
 
 jobs:
   build:
+    # A layout trial (layout_b64) only needs the render check.
+    if: ${{ !inputs.layout_b64 }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -128,12 +134,21 @@ jobs:
           [ -f render-assets/yugioh-9-en.zip ] || gh release download Assets --dir render-assets --clobber
           ls -la render-assets
 
+      - name: Use the layout being tried
+        if: ${{ inputs.layout_b64 }}
+        env:
+          LAYOUT_B64: ${{ inputs.layout_b64 }}
+        run: |
+          echo "$LAYOUT_B64" | base64 -d | gunzip > "$RUNNER_TEMP/trial.xml"
+          wc -c "$RUNNER_TEMP/trial.xml"
+          echo "TRIAL_LAYOUT=$RUNNER_TEMP/trial.xml" >> "$GITHUB_ENV"
+
       - name: Draw the test cards
         env:
-          RENDER_LAYOUT: ${{ github.workspace }}/render-assets/yugioh-9-en.xml
+          RENDER_LAYOUT_RELEASE: ${{ github.workspace }}/render-assets/yugioh-9-en.xml
           RENDER_ZIP: ${{ github.workspace }}/render-assets/yugioh-9-en.zip
           RENDER_OUT: ${{ github.workspace }}/render-check
-        run: gradle testDebugUnitTest --tests '*RenderCheckTest*' --stacktrace
+        run: RENDER_LAYOUT="${TRIAL_LAYOUT:-$RENDER_LAYOUT_RELEASE}" gradle testDebugUnitTest --tests '*RenderCheckTest*' --stacktrace
 
       # Also kept as render-check.zip on the "render-check" pre-release, which can be fetched where artifacts cannot.
       - name: Publish the test cards
