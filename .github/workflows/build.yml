@@ -114,6 +114,12 @@ jobs:
         with:
           gradle-version: 8.7
 
+      # Robolectric downloads Android's runtime (about 100 MB) on first use; keep it, since that download sometimes fails.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-android-all-33
+
       - name: Find the layout files
         id: assets
         env:
