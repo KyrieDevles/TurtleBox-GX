@@ -135,6 +135,17 @@ jobs:
           RENDER_OUT: ${{ github.workspace }}/render-check
         run: gradle testDebugUnitTest --tests '*RenderCheckTest*' --stacktrace
 
+      # Also kept as render-check.zip on the "render-check" pre-release, which can be fetched where artifacts cannot.
+      - name: Publish the test cards
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -d render-check ] || exit 0
+          (cd render-check && zip -q ../render-check.zip *.png report.txt)
+          gh release view render-check >/dev/null 2>&1 || gh release create render-check --prerelease --title "Render check" --notes "Test cards drawn by CI for the latest push. Not an app build."
+          gh release upload render-check render-check.zip --clobber
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
