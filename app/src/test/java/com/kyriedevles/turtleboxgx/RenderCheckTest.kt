@@ -34,6 +34,18 @@ class RenderCheckTest {
         Case("03-name-script", mapOf("cardname" to "H<sub>2</sub>O <sup>Plus</sup> <sc>Small Caps</sc>")),
         Case("04-name-long", mapOf("cardname" to "Elemental HERO Flame Wingman - Infernal Rage of the Burning Sky")),
         Case("04b-name-zero-paradox", mapOf("cardname" to "D/D/D/D Super-Dimensional Sovereign Emperor Zero Paradox", "level" to "12")),
+        // The official proxy DOOD-AE085, for comparing the whole layout.
+        Case(
+            "20-proxy-zero-paradox",
+            mapOf(
+                "cardname" to "D/D/D/D Super-Dimensional Sovereign Emperor Zero Paradox",
+                "cardtype" to "effect", "pendulum" to "normal", "cardattr" to "dark", "cardlevel" to "12",
+                "race" to "[Fiend/Pendulum/Effect]", "atkvalue" to "3000", "defvalue" to "3000",
+                "cardpleft" to "10", "cardpright" to "10", "cardnum" to "DOOD-AE085",
+                "cardptext" to "You can target 1 card in your opponent's Pendulum Zone; Special Summon this card, and if you do, place that card in your Pendulum Zone, but destroy it during the End Phase of the next turn. You can only use this effect of \"D/D/D/D Super-Dimensional Sovereign Emperor Zero Paradox\" once per turn.",
+                "cardtext" to "Cannot be Normal Summoned/Set. Must be Special Summoned by its own effect. When you Pendulum Summon a monster(s), while the total Pendulum Scales in your Pendulum Zones are higher than the total Levels of the Pendulum Summoned monsters: You can Special Summon this card from your hand, and if you do, destroy as many other cards on the field as possible, then you can place this card in your Pendulum Zone. Once per turn, if another face-up \"D/D/D\" monster(s) you control leaves the field by Spell Card or effect: This card's ATK becomes 6000.",
+            ),
+        ),
         Case("05-name-effects", mapOf("cardname" to "The Grandwalker Dragon", "namestyle" to "predefined|Anime (Type Gold)")),
         Case("06-effect-paragraphs", mapOf("cardtext" to "2 Level 4 monsters\n<para align=right left=40>Once per turn, you can detach 1 material from this card; draw 1 card.")),
         Case("07-effect-tags", mapOf("cardtext" to "Normal <b>bold</b> <i>italic</i> <u>under</u> <s>strike</s> x<sup>2</sup> H<sub>2</sub>O <sc>Small Caps</sc> <caps>caps</caps> <fauxitalic>faux</fauxitalic> <fauxbold=40>fauxbold</fauxbold> <vscale=140>tall</vscale> K<kern=200>e</kern>rn <size=16>big</size> <color=#c00000>red</color>")),
