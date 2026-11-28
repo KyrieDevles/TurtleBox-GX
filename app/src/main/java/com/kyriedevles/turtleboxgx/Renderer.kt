@@ -20,6 +20,13 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
         /** Longest style sample: longer text would make the preview so small its effects are hard to see. */
         const val SAMPLE_MAX = 16
 
+        /**
+         * How far one-line text (names, type lines) may squeeze sideways to fit its box. Official proxies squeeze long
+         * names as far as needed: "D/D/D/D Super-Dimensional Sovereign Emperor Zero Paradox" fills the name box at about
+         * 32% of its natural width.
+         */
+        const val ONE_LINE_MIN_SQUEEZE = 0.2f
+
         /** Preview bitmap px per card px of the last style preview drawn (for dragging a pattern on it). */
         @Volatile var lastPreviewScale = 1f
 
@@ -515,7 +522,7 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
         val newOneLine = singleLine && e.options.containsKey("textmenu")
         if (singleLine && !newOneLine) {
             val measured = exactWidth(paint, text)
-            if (measured > size.width && measured > 0f) paint.textScaleX = (size.width / measured).coerceAtLeast(0.5f)
+            if (measured > size.width && measured > 0f) paint.textScaleX = (size.width / measured).coerceAtLeast(ONE_LINE_MIN_SQUEEZE)
             val drawW = exactWidth(paint, text)
             val fm = paint.fontMetrics
             val lineH = fm.bottom - fm.top
@@ -624,7 +631,7 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
 
     /**
      * One-line text through the New engine (`singleline="true"` with `<textmenu>`): never wraps, keeps its size (the
-     * layout's, or Font Size), and squeezes sideways to the box width when too long, down to half its width, as the
+     * layout's, or Font Size), and squeezes sideways to the box width when too long (down to [ONE_LINE_MIN_SQUEEZE]), as the
      * plain one-line path does. Placed vertically like that path too, so turning it on does not move the line.
      */
     private fun drawOneLine(
@@ -642,7 +649,7 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
         probe.fit()
         val natural = probe.naturalWidth
         val hs0 = base.hScale.takeIf { it > 0f } ?: 100f
-        val squeeze = if (natural > size.width && natural > 0f) (size.width / natural).coerceAtLeast(0.5f) else 1f
+        val squeeze = if (natural > size.width && natural > 0f) (size.width / natural).coerceAtLeast(ONE_LINE_MIN_SQUEEZE) else 1f
         val opt = base.copy(hScale = hs0 * squeeze)
         // A hair wider than the box so a line squeezed to exactly the box width does not wrap.
         val bw = maxOf(size.width, natural * squeeze) + 0.01f

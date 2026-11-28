@@ -33,6 +33,7 @@ class RenderCheckTest {
         Case("02-name-tags", mapOf("cardname" to "<b><s>@Ignister</s></b> Dragon")),
         Case("03-name-script", mapOf("cardname" to "H<sub>2</sub>O <sup>Plus</sup> <sc>Small Caps</sc>")),
         Case("04-name-long", mapOf("cardname" to "Elemental HERO Flame Wingman - Infernal Rage of the Burning Sky")),
+        Case("04b-name-zero-paradox", mapOf("cardname" to "D/D/D/D Super-Dimensional Sovereign Emperor Zero Paradox", "level" to "12")),
         Case("05-name-effects", mapOf("cardname" to "The Grandwalker Dragon", "namestyle" to "predefined|Anime (Type Gold)")),
         Case("06-effect-paragraphs", mapOf("cardtext" to "2 Level 4 monsters\n<para align=right left=40>Once per turn, you can detach 1 material from this card; draw 1 card.")),
         Case("07-effect-tags", mapOf("cardtext" to "Normal <b>bold</b> <i>italic</i> <u>under</u> <s>strike</s> x<sup>2</sup> H<sub>2</sub>O <sc>Small Caps</sc> <caps>caps</caps> <fauxitalic>faux</fauxitalic> <fauxbold=40>fauxbold</fauxbold> <vscale=140>tall</vscale> K<kern=200>e</kern>rn <size=16>big</size> <color=#c00000>red</color>")),
