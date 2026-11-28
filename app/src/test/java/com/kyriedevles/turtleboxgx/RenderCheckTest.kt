@@ -45,8 +45,9 @@ class RenderCheckTest {
                 "text_tl2" to "Box text layer that wraps inside its box, with <i>tags</i>.", "mode_tl2" to "box", "sizepx_tl2" to "14", "color_tl2" to "#000000", "boxinit_tl2" to "1",
             ),
             listOf(
-                Layer("1", "Text 1", 100f, cx = 210f, cy = 250f, w = 300f, h = 40f, kind = "text"),
-                Layer("2", "Text 2", 101f, cx = 210f, cy = 330f, w = 260f, h = 90f, kind = "text"),
+                // On the light effect box, so black text shows.
+                Layer("1", "Text 1", 100f, cx = 210f, cy = 478f, w = 300f, h = 30f, kind = "text"),
+                Layer("2", "Text 2", 101f, cx = 210f, cy = 520f, w = 330f, h = 40f, kind = "text"),
             ),
         ),
     )
