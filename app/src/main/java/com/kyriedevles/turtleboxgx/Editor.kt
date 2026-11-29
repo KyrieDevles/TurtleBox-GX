@@ -905,6 +905,18 @@ class Editor(
                     super.dispatchDraw(canvas)
                     canvas.restore()
                 }
+                // While letters are highlighted, the text field must not pull the menu back to itself when the
+                // highlight is re-applied or a slider is touched. Typing drops the highlight, so the cursor still scrolls into view then.
+                private fun holdStill() = programmatic || selActive()
+                override fun requestChildRectangleOnScreen(child: View, rectangle: android.graphics.Rect, immediate: Boolean): Boolean =
+                    if (holdStill()) false else super.requestChildRectangleOnScreen(child, rectangle, immediate)
+                override fun requestChildFocus(child: View?, focused: View?) {
+                    if (holdStill()) {
+                        val y = scrollY
+                        super.requestChildFocus(child, focused)
+                        scrollTo(scrollX, y)
+                    } else super.requestChildFocus(child, focused)
+                }
             }.apply { clipChildren = false; clipToPadding = false; setPadding(dp(8), dp(6), dp(8), dp(6)); addView(box); isVerticalFadingEdgeEnabled = false }
         // A docked menu has a pill handle on top: drag it up or down to resize, all the way up to cover the card.
         val gripBox = LinearLayout(activity).apply {
