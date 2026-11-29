@@ -46,6 +46,16 @@ class RenderCheckTest {
                 "cardtext" to "Cannot be Normal Summoned/Set. Must be Special Summoned by its own effect. When you Pendulum Summon a monster(s), while the total Pendulum Scales in your Pendulum Zones are higher than the total Levels of the Pendulum Summoned monsters: You can Special Summon this card from your hand, and if you do, destroy as many other cards on the field as possible, then you can place this card in your Pendulum Zone. Once per turn, if another face-up \"D/D/D\" monster(s) you control leaves the field by Spell Card or effect: This card's ATK becomes 6000.",
             ),
         ),
+        // The official proxy CR13-AE099 (a Fusion monster).
+        Case(
+            "21-proxy-timaeus",
+            mapOf(
+                "cardname" to "Timaeus the United Magical Dragon",
+                "cardtype" to "fusion", "cardattr" to "light", "cardlevel" to "10",
+                "race" to "[Dragon/Fusion/Effect]", "atkvalue" to "2800", "defvalue" to "1800", "cardnum" to "",
+                "cardtext" to "\"Dark Magician\" or \"Dark Magician Girl\" + 1 Dragon or Spellcaster monster\nAfter this card is Special Summoned, it is unaffected by other cards' effects until the end of your next turn. You can only use each of the following effects of \"Timaeus the United Magical Dragon\" once per turn. If this card battles, during damage calculation: You can make this card gain 100 ATK for each Spell in the GYs and banishment. During your opponent's turn (Quick Effect): You can target 1 Spell/Trap on the field; destroy it.",
+            ),
+        ),
         Case("05-name-effects", mapOf("cardname" to "The Grandwalker Dragon", "namestyle" to "predefined|Anime (Type Gold)")),
         Case("06-effect-paragraphs", mapOf("cardtext" to "2 Level 4 monsters\n<para align=right left=40>Once per turn, you can detach 1 material from this card; draw 1 card.")),
         Case("07-effect-tags", mapOf("cardtext" to "Normal <b>bold</b> <i>italic</i> <u>under</u> <s>strike</s> x<sup>2</sup> H<sub>2</sub>O <sc>Small Caps</sc> <caps>caps</caps> <fauxitalic>faux</fauxitalic> <fauxbold=40>fauxbold</fauxbold> <vscale=140>tall</vscale> K<kern=200>e</kern>rn <size=16>big</size> <color=#c00000>red</color>")),
