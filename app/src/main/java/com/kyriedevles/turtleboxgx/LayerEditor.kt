@@ -505,17 +505,17 @@ class LayerEditor(val layer: Layer, bmp0: Bitmap, val cardW: Float, val cardH: F
                         if (hsy != 0) {
                             val d = ux - u0x
                             var nk = (l0.kx + hsy * d / (2f * hh)).coerceIn(-lim, lim)
-                            var deg = Math.toDegrees(Math.atan(nk.toDouble())).toFloat()
+                            var deg = -Math.toDegrees(Math.atan(nk.toDouble())).toFloat()
                             if (grid) { val q = (deg / 5f).roundToInt() * 5f; if (abs(q - deg) <= 1.5f) deg = q }
-                            nk = Math.tan(Math.toRadians(deg.toDouble())).toFloat()
+                            nk = -Math.tan(Math.toRadians(deg.toDouble())).toFloat()
                             l.skx = deg
                             mvx = hsy * (nk - l0.kx) * hh
                         } else {
                             val d = uy - u0y
                             var nk = (l0.ky + hsx * d / (2f * hw)).coerceIn(-lim, lim)
-                            var deg = Math.toDegrees(Math.atan(nk.toDouble())).toFloat()
+                            var deg = -Math.toDegrees(Math.atan(nk.toDouble())).toFloat()
                             if (grid) { val q = (deg / 5f).roundToInt() * 5f; if (abs(q - deg) <= 1.5f) deg = q }
-                            nk = Math.tan(Math.toRadians(deg.toDouble())).toFloat()
+                            nk = -Math.tan(Math.toRadians(deg.toDouble())).toFloat()
                             l.sky = deg
                             mvy = hsx * (nk - l0.ky) * hw
                         }

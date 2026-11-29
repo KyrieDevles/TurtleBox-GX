@@ -22,13 +22,17 @@ class Layer(
     var fy: Boolean = false,
     /** "image", or "text" for a text layer (its text and settings live in the card's values, see [TextLayers]). */
     var kind: String = "image",
-    /** Skew in degrees, Photoshop's H / V skew: [skx] slants the sides (top edge moves sideways), [sky] the top and bottom. */
+    /**
+     * Skew in degrees: [skx] slants the sides (positive leans the top to the right, like italics), [sky] the top and
+     * bottom (positive lifts the right side).
+     */
     var skx: Float = 0f,
     var sky: Float = 0f,
 ) {
     fun copy() = Layer(id, name, z, vis, opacity, cx, cy, w, h, rot, mx, fy, kind, skx, sky)
-    val kx: Float get() = Math.tan(Math.toRadians(skx.toDouble())).toFloat()
-    val ky: Float get() = Math.tan(Math.toRadians(sky.toDouble())).toFloat()
+    /** The skew as matrix factors (x' = x + kx·y, y' = y + ky·x; y points down). */
+    val kx: Float get() = -Math.tan(Math.toRadians(skx.toDouble())).toFloat()
+    val ky: Float get() = -Math.tan(Math.toRadians(sky.toDouble())).toFloat()
     val skewed: Boolean get() = skx != 0f || sky != 0f
 
     /** Draws in the layer's own frame from here on: centre, rotation, skew, then mirror / flip. */
