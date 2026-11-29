@@ -61,6 +61,18 @@ class RenderCheckTest {
                 "cardtext" to "\"Dark Magician\" or \"Dark Magician Girl\" + 1 Dragon or Spellcaster monster\nAfter this card is Special Summoned, it is unaffected by other cards' effects until the end of your next turn. You can only use each of the following effects of \"Timaeus the United Magical Dragon\" once per turn. If this card battles, during damage calculation: You can make this card gain 100 ATK for each Spell in the GYs and banishment. During your opponent's turn (Quick Effect): You can target 1 Spell/Trap on the field; destroy it.",
             ),
         ),
+        // Skewed text layers: H skew 20° on a point layer, V skew -10° on a box layer.
+        Case(
+            "11-skew",
+            mapOf(
+                "text_tl1" to "Skewed point text", "mode_tl1" to "point", "sizepx_tl1" to "28", "color_tl1" to "#000000",
+                "text_tl2" to "Box text, skewed the other way, still wrapping inside its box.", "mode_tl2" to "box", "sizepx_tl2" to "14", "color_tl2" to "#c00000", "boxinit_tl2" to "1",
+            ),
+            listOf(
+                Layer("1", "Text 1", 100f, cx = 210f, cy = 478f, w = 300f, h = 30f, kind = "text", skx = 20f),
+                Layer("2", "Text 2", 101f, cx = 210f, cy = 525f, w = 300f, h = 40f, kind = "text", sky = -10f),
+            ),
+        ),
         // A Link monster: "LINK-" label and rating.
         Case(
             "22-link",
