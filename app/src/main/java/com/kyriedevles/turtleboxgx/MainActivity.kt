@@ -1969,7 +1969,10 @@ class MainActivity : Activity() {
 
     private fun saveImage() {
         val cur = lastBmp ?: return toast("No card to save yet.")
-        val sizes = listOf(804 to 1172, 549 to 800, 561 to 818, 813 to 1185, 1122 to 1636, 1388 to 2026, 1626 to 2370)
+        // Heights follow the layout's own shape (613.63 / 421 = the PSD's 1185 / 813), so nothing is stretched.
+        val shape = layout?.let { it.height / it.width } ?: (1185f / 813f)
+        // The official proxy is always 804 x 1172.
+        val sizes = listOf(804 to 1172) + listOf(549, 561, 813, 1122, 1388, 1626).map { w -> w to Math.round(w * shape) }
         val labels = arrayOf("Current size (${cur.width} × ${cur.height})") + sizes.mapIndexed { n, it -> "${it.first} × ${it.second}" + if (n == 0) "  (official proxy)" else "" }.toTypedArray()
         ThemedBuilder(this).setTitle("Image size")
             .setItems(labels) { _, i ->
