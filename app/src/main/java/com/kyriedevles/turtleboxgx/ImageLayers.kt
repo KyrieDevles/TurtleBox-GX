@@ -22,8 +22,30 @@ class Layer(
     var fy: Boolean = false,
     /** "image", or "text" for a text layer (its text and settings live in the card's values, see [TextLayers]). */
     var kind: String = "image",
+    /** Skew in degrees, Photoshop's H / V skew: [skx] slants the sides (top edge moves sideways), [sky] the top and bottom. */
+    var skx: Float = 0f,
+    var sky: Float = 0f,
 ) {
-    fun copy() = Layer(id, name, z, vis, opacity, cx, cy, w, h, rot, mx, fy, kind)
+    fun copy() = Layer(id, name, z, vis, opacity, cx, cy, w, h, rot, mx, fy, kind, skx, sky)
+    val kx: Float get() = Math.tan(Math.toRadians(skx.toDouble())).toFloat()
+    val ky: Float get() = Math.tan(Math.toRadians(sky.toDouble())).toFloat()
+    val skewed: Boolean get() = skx != 0f || sky != 0f
+
+    /** Draws in the layer's own frame from here on: centre, rotation, skew, then mirror / flip. */
+    fun applyTo(c: android.graphics.Canvas, k: Float = 1f) {
+        c.translate(cx * k, cy * k)
+        c.rotate(rot)
+        if (skewed) c.skew(kx, ky)
+        c.scale(if (mx) -1f else 1f, if (fy) -1f else 1f)
+    }
+
+    /** The same as [applyTo], as a matrix from the layer's own frame to the card. */
+    fun matrix(k: Float = 1f): android.graphics.Matrix = android.graphics.Matrix().apply {
+        postScale(if (mx) -1f else 1f, if (fy) -1f else 1f)
+        if (skewed) postSkew(kx, ky)
+        postRotate(rot)
+        postTranslate(cx * k, cy * k)
+    }
     val isText: Boolean get() = kind == "text"
     val file: String get() = ImageLayers.file(id)
 
@@ -47,7 +69,7 @@ object ImageLayers {
             val p = line.split('\t')
             if (p.size < 12) continue
             try {
-                out.add(Layer(p[0], p[1], p[2].toFloat(), p[3] == "1", p[4].toFloat(), p[5].toFloat(), p[6].toFloat(), p[7].toFloat(), p[8].toFloat(), p[9].toFloat(), p[10] == "1", p[11] == "1", p.getOrNull(12)?.ifBlank { null } ?: "image"))
+                out.add(Layer(p[0], p[1], p[2].toFloat(), p[3] == "1", p[4].toFloat(), p[5].toFloat(), p[6].toFloat(), p[7].toFloat(), p[8].toFloat(), p[9].toFloat(), p[10] == "1", p[11] == "1", p.getOrNull(12)?.ifBlank { null } ?: "image", p.getOrNull(13)?.toFloatOrNull() ?: 0f, p.getOrNull(14)?.toFloatOrNull() ?: 0f))
             } catch (e: NumberFormatException) {
             }
         }
@@ -60,7 +82,7 @@ object ImageLayers {
             return
         }
         values[KEY] = list.joinToString("\n") { l ->
-            listOf(l.id, l.name.replace('\t', ' ').replace('\n', ' '), f(l.z), if (l.vis) "1" else "0", f(l.opacity), f(l.cx), f(l.cy), f(l.w), f(l.h), f(l.rot), if (l.mx) "1" else "0", if (l.fy) "1" else "0", l.kind).joinToString("\t")
+            listOf(l.id, l.name.replace('\t', ' ').replace('\n', ' '), f(l.z), if (l.vis) "1" else "0", f(l.opacity), f(l.cx), f(l.cy), f(l.w), f(l.h), f(l.rot), if (l.mx) "1" else "0", if (l.fy) "1" else "0", l.kind).let { if (l.skewed) it + listOf(f(l.skx), f(l.sky)) else it }.joinToString("\t")
         }
     }
 
@@ -72,6 +94,8 @@ object ImageLayers {
         l.cx = cardW / 2f
         l.cy = cardH / 2f
         l.rot = 0f
+        l.skx = 0f
+        l.sky = 0f
     }
 
     fun size(bytes: ByteArray): Pair<Int, Int> {

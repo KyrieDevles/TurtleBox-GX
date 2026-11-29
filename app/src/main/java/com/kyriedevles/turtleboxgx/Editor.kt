@@ -690,6 +690,31 @@ class Editor(
                         autoOf(f.name)?.let { g -> r.show(g.values[f.name] ?: start, true) }
                     }
                 }
+                isColorField(f, current) -> {
+                    // A colour: a swatch that opens the Color Picker; the card follows each change.
+                    var chosen = current
+                    val b = hotButton("")
+                    fun paintB() {
+                        val col = com.kyriedevles.turtleboxgx.text.parseHexColor(chosen)
+                        val s = android.text.SpannableString("■  " + chosen.ifEmpty { "(none)" })
+                        if (col != null) s.setSpan(android.text.style.ForegroundColorSpan(col or (0xff shl 24)), 0, 1, 0)
+                        s.setSpan(android.text.style.RelativeSizeSpan(1.6f), 0, 1, 0)
+                        b.text = s
+                    }
+                    paintB()
+                    track(f.name)
+                    b.setOnClickListener {
+                        ColorDialog.show(activity, f.desc?.takeIf { it.isNotBlank() }?.substringBefore(" (hex") ?: "Colour", chosen.ifEmpty { null },
+                            onLive = { h -> state.values[f.name] = h; liveApply() }) { h ->
+                            chosen = h ?: ""
+                            state.values[f.name] = chosen
+                            paintB()
+                            liveApply()
+                        }
+                    }
+                    commits.add { if (chosen != (state.values[f.name] ?: ctx.value(f.name))) state.values[f.name] = chosen }
+                    into.addView(b, row())
+                }
                 else -> {
                     val multi = f.name.endsWith("text", ignoreCase = true) || f.name.startsWith("text_tl") || current.contains('\n')
                     val et = (if (f.name == probeName) SelEditText(activity) else EditText(activity)).apply {
@@ -805,17 +830,11 @@ class Editor(
             chip("U") { toggle("u") }.also { chipStates.add(ChipState(it, "u", "")) }.paintFlags = android.graphics.Paint.UNDERLINE_TEXT_FLAG or android.graphics.Paint.ANTI_ALIAS_FLAG
             val colourChip = chip("Colour") {
                 val cur = (com.kyriedevles.turtleboxgx.text.TagEdit.valueOf(rawText(), selA, selB, "color") as? com.kyriedevles.turtleboxgx.text.TagEdit.Value.Same)?.v ?: ""
-                val input = EditText(activity).apply { setSingleLine(true); setTextColor(Color.WHITE); hint = "#ff0000 (empty = box colour)"; setText(cur) }
-                val cd = AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
-                    .setTitle("Colour of the highlight").setView(input)
-                    .setPositiveButton("Apply") { _, _ ->
-                        val t = input.text.toString().trim()
-                        if (t.isEmpty()) applySel("color", null, null, null)
-                        else if (com.kyriedevles.turtleboxgx.text.parseHexColor(t) != null) applySel("color", t, null, null)
-                    }
-                    .setNegativeButton("Cancel", null).create()
-                cd.show()
-                style(cd)
+                // The Color Picker; None takes the highlight back to the box's colour.
+                ColorDialog.show(activity, "Colour of the highlight", cur.ifEmpty { null }, allowNone = true) { h ->
+                    if (h == (cur.ifEmpty { null })) return@show
+                    applySel("color", h, null, null)
+                }
             }
             selPanel.addView(tools, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             // Second row: the rest of Photoshop's Character toggles, Font and Kerning for the highlight.
@@ -1417,6 +1436,14 @@ class Editor(
             n.startsWith("materials") && n != "materials" -> 50 to 150
             else -> null
         }
+    }
+
+    /** A colour setting: `type="color"`, or a plain text setting whose default and value are hex colours. */
+    private fun isColorField(f: DataDef, current: String): Boolean {
+        if (f.type == "color") return true
+        if (f.type != null && f.type != "text") return false
+        fun hexish(s: String?) = s != null && s.length == 7 && com.kyriedevles.turtleboxgx.text.parseHexColor(s) != null
+        return hexish(f.default) && (current.isEmpty() || hexish(current))
     }
 
     private fun commitAll(commits: List<() -> Unit>) {

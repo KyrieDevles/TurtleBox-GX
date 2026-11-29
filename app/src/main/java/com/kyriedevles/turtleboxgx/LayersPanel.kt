@@ -527,7 +527,10 @@ class LayerEditWindow(
         dlg = d
         val l = editor.layer
         val readout = activity.tv("", 11f, SOFT)
-        fun upd() { readout.text = "X ${l.cx.toInt()}   Y ${l.cy.toInt()}   W ${l.w.toInt()}   H ${l.h.toInt()}   ∠ ${l.rot.toInt()}°" }
+        fun upd() {
+            readout.text = "X ${l.cx.toInt()}   Y ${l.cy.toInt()}   W ${l.w.toInt()}   H ${l.h.toInt()}   ∠ ${l.rot.toInt()}°" +
+                if (l.skewed) "   ⧄ ${Math.round(l.skx)}° / ${Math.round(l.sky)}°" else ""
+        }
         editor.onBegin = { snapshot() }
         editor.onCommit = { save() }
         editor.onChange = { upd() }
@@ -553,13 +556,29 @@ class LayerEditWindow(
         add(b1, "+5°") { apply { it.rot += 5f } }
         add(b1, "Mirror") { apply { it.mx = !it.mx } }
         add(b1, "Flip") { apply { it.fy = !it.fy } }
-        add(b2, "Fit") { apply { ImageLayers.fit(it, editor.bmp.width, editor.bmp.height, editor.cardW, editor.cardH) } }
-        add(b2, "Fill") { apply { it.w = editor.cardW; it.h = editor.cardH; it.cx = editor.cardW / 2f; it.cy = editor.cardH / 2f; it.rot = 0f } }
-        add(b2, "Reset") { apply { ImageLayers.fit(it, editor.bmp.width, editor.bmp.height, editor.cardW, editor.cardH); it.mx = false; it.fy = false } }
+        // Skew (Photoshop's Edit > Transform > Skew): while on, the side handles slant the layer.
+        val skewBtn = small("Skew") { }
+        fun skewUi() {
+            skewBtn.setTextColor(if (editor.skew) Theme.onPink else PINK)
+            skewBtn.background = if (editor.skew) Theme.on(cut = activity.dpx(10).toFloat()) else Theme.field(activity.dpx(10).toFloat(), activity.dpx(1).toFloat() * 1.5f)
+        }
+        skewBtn.setOnClickListener { editor.skew = !editor.skew; skewUi(); editor.changed() }
+        skewUi()
+        b1.addView(skewBtn, LinearLayout.LayoutParams(0, activity.dpx(36), 1f).apply { setMargins(activity.dpx(2), 0, activity.dpx(2), 0) })
+        if (l.isText) {
+            // Text is not a picture to fit: Centre puts it in the middle of the card, Reset takes off rotation,
+            // skew, mirror and flip (its size is its Font Size, set in the text menu).
+            add(b2, "Centre") { apply { it.cx = editor.cardW / 2f; it.cy = editor.cardH / 2f } }
+            add(b2, "Reset") { apply { it.rot = 0f; it.skx = 0f; it.sky = 0f; it.mx = false; it.fy = false } }
+        } else {
+            add(b2, "Fit") { apply { ImageLayers.fit(it, editor.bmp.width, editor.bmp.height, editor.cardW, editor.cardH) } }
+            add(b2, "Fill") { apply { it.w = editor.cardW; it.h = editor.cardH; it.cx = editor.cardW / 2f; it.cy = editor.cardH / 2f; it.rot = 0f; it.skx = 0f; it.sky = 0f } }
+            add(b2, "Reset") { apply { ImageLayers.fit(it, editor.bmp.width, editor.bmp.height, editor.cardW, editor.cardH); it.mx = false; it.fy = false } }
+        }
         add(b2, "Undo") {
             if (undo.isNotEmpty()) {
                 val u = undo.removeAt(undo.size - 1)
-                l.cx = u.cx; l.cy = u.cy; l.w = u.w; l.h = u.h; l.rot = u.rot; l.mx = u.mx; l.fy = u.fy
+                l.cx = u.cx; l.cy = u.cy; l.w = u.w; l.h = u.h; l.rot = u.rot; l.mx = u.mx; l.fy = u.fy; l.skx = u.skx; l.sky = u.sky
                 editor.changed()
                 save()
             }

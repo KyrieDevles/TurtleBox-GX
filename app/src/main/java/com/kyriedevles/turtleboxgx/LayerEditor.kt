@@ -29,6 +29,9 @@ class LayerEditor(val layer: Layer, bmp0: Bitmap, val cardW: Float, val cardH: F
     var bmp: Bitmap = bmp0
     var grid = false
     var lock = true
+
+    /** Skew mode (Photoshop's Edit > Transform > Skew): the side handles slant the layer instead of stretching it. */
+    var skew = false
     var onChange: (() -> Unit)? = null
     var onCommit: (() -> Unit)? = null
     var onBegin: (() -> Unit)? = null
@@ -153,7 +156,7 @@ class LayerEditor(val layer: Layer, bmp0: Bitmap, val cardW: Float, val cardH: F
         onChange?.invoke()
     }
 
-    private enum class Mode { NONE, MOVE, ROT, CORNER, EDGE, PINCH, ERASE }
+    private enum class Mode { NONE, MOVE, ROT, CORNER, EDGE, SKEW, PINCH, ERASE }
 
     private var mode = Mode.NONE
     private var l0 = layer.copy()
@@ -174,21 +177,35 @@ class LayerEditor(val layer: Layer, bmp0: Bitmap, val cardW: Float, val cardH: F
 
     private fun rad(d: Float) = Math.toRadians(d.toDouble())
 
-    /** local (unrotated, centred) point of layer [l] to card coordinates. */
-    private fun world(l: Layer, lx: Float, ly: Float): Pair<Float, Float> {
+    /** local (unrotated, unskewed, centred) point of layer [l] to card coordinates. */
+    private fun world(l: Layer, lx0: Float, ly0: Float): Pair<Float, Float> {
+        val lx = lx0 + l.kx * ly0
+        val ly = ly0 + l.ky * lx0
         val a = rad(l.rot)
         val c = cos(a).toFloat()
         val s = sin(a).toFloat()
         return (l.cx + lx * c - ly * s) to (l.cy + lx * s + ly * c)
     }
 
-    private fun local(l: Layer, wx: Float, wy: Float): Pair<Float, Float> {
+    /** A move by (lx, ly) in the layer's own frame, as a move on the card. */
+    private fun dir(l: Layer, lx: Float, ly: Float): Pair<Float, Float> = world(l, lx, ly).let { (x, y) -> (x - l.cx) to (y - l.cy) }
+
+    /** A card point in the layer's frame with only the rotation undone (the skew stays). */
+    private fun unrotated(l: Layer, wx: Float, wy: Float): Pair<Float, Float> {
         val a = rad(-l.rot)
         val c = cos(a).toFloat()
         val s = sin(a).toFloat()
         val dx = wx - l.cx
         val dy = wy - l.cy
         return (dx * c - dy * s) to (dx * s + dy * c)
+    }
+
+    private fun local(l: Layer, wx: Float, wy: Float): Pair<Float, Float> {
+        val (x, y) = unrotated(l, wx, wy)
+        if (!l.skewed) return x to y
+        val det = 1f - l.kx * l.ky
+        if (abs(det) < 1e-4f) return x to y
+        return ((x - l.kx * y) / det) to ((y - l.ky * x) / det)
     }
 
     // ---- drawing (view-space: dest is the card rectangle on screen) ----
@@ -201,9 +218,8 @@ class LayerEditor(val layer: Layer, bmp0: Bitmap, val cardW: Float, val cardH: F
         c.save()
         c.clipRect(dest)
         c.save()
-        c.translate(sx(l.cx), sy(l.cy))
-        c.rotate(l.rot)
-        c.scale(if (l.mx) -1f else 1f, if (l.fy) -1f else 1f)
+        c.translate(dest.left, dest.top)
+        l.applyTo(c, k)
         imgP.alpha = (l.opacity.coerceIn(0f, 1f) * 255).toInt()
         c.drawBitmap(bmp, null, RectF(-l.w * k / 2f, -l.h * k / 2f, l.w * k / 2f, l.h * k / 2f), imgP)
         c.restore()
@@ -352,7 +368,7 @@ class LayerEditor(val layer: Layer, bmp0: Bitmap, val cardW: Float, val cardH: F
                         for ((sxn, syn) in listOf(0 to -1, 1 to 0, 0 to 1, -1 to 0)) {
                             val p = world(l, sxn * hw, syn * hh)
                             val d = hypot(wx - p.first, wy - p.second)
-                            if (d < bestD) { bestD = d; mode = Mode.EDGE; hsx = sxn; hsy = syn }
+                            if (d < bestD) { bestD = d; mode = if (skew) Mode.SKEW else Mode.EDGE; hsx = sxn; hsy = syn }
                         }
                     }
                     if (mode == Mode.NONE) {
@@ -452,13 +468,11 @@ class LayerEditor(val layer: Layer, bmp0: Bitmap, val cardW: Float, val cardH: F
                             val nh = l0.h * s
                             val shx = hsx * (nw - l0.w) / 2f
                             val shy = hsy * (nh - l0.h) / 2f
-                            val a = rad(l0.rot)
-                            val cs = cos(a).toFloat()
-                            val sn = sin(a).toFloat()
+                            val (mvx, mvy) = dir(l0, shx, shy)
                             l.w = nw
                             l.h = nh
-                            l.cx = l0.cx + shx * cs - shy * sn
-                            l.cy = l0.cy + shx * sn + shy * cs
+                            l.cx = l0.cx + mvx
+                            l.cy = l0.cy + mvy
                         } else {
                             var nw = l0.w
                             var nh = l0.h
@@ -472,14 +486,47 @@ class LayerEditor(val layer: Layer, bmp0: Bitmap, val cardW: Float, val cardH: F
                                 nw = l0.w * sc
                                 nh = l0.h * sc
                             }
-                            val a = rad(l0.rot)
-                            val cs = cos(a).toFloat()
-                            val sn = sin(a).toFloat()
+                            val (mvx, mvy) = dir(l0, shx, shy)
                             l.w = nw
                             l.h = nh
-                            l.cx = l0.cx + shx * cs - shy * sn
-                            l.cy = l0.cy + shx * sn + shy * cs
+                            l.cx = l0.cx + mvx
+                            l.cy = l0.cy + mvy
                         }
+                    }
+                    Mode.SKEW -> {
+                        // The dragged side slides along itself; the opposite side stays put (Photoshop's Skew).
+                        val (ux, uy) = unrotated(l0, wx, wy)
+                        val (u0x, u0y) = unrotated(l0, tx0, ty0)
+                        val hw = l0.w / 2f
+                        val hh = l0.h / 2f
+                        val lim = Math.tan(Math.toRadians(75.0)).toFloat()
+                        var mvx = 0f
+                        var mvy = 0f
+                        if (hsy != 0) {
+                            val d = ux - u0x
+                            var nk = (l0.kx + hsy * d / (2f * hh)).coerceIn(-lim, lim)
+                            var deg = Math.toDegrees(Math.atan(nk.toDouble())).toFloat()
+                            if (grid) { val q = (deg / 5f).roundToInt() * 5f; if (abs(q - deg) <= 1.5f) deg = q }
+                            nk = Math.tan(Math.toRadians(deg.toDouble())).toFloat()
+                            l.skx = deg
+                            mvx = hsy * (nk - l0.kx) * hh
+                        } else {
+                            val d = uy - u0y
+                            var nk = (l0.ky + hsx * d / (2f * hw)).coerceIn(-lim, lim)
+                            var deg = Math.toDegrees(Math.atan(nk.toDouble())).toFloat()
+                            if (grid) { val q = (deg / 5f).roundToInt() * 5f; if (abs(q - deg) <= 1.5f) deg = q }
+                            nk = Math.tan(Math.toRadians(deg.toDouble())).toFloat()
+                            l.sky = deg
+                            mvy = hsx * (nk - l0.ky) * hw
+                        }
+                        // Keep the opposite side still: the centre moves by mv (half of the dragged side's own shift).
+                        val a = rad(l0.rot)
+                        val cs = cos(a).toFloat()
+                        val sn = sin(a).toFloat()
+                        val hx = mvx
+                        val hy = mvy
+                        l.cx = l0.cx + hx * cs - hy * sn
+                        l.cy = l0.cy + hx * sn + hy * cs
                     }
                     else -> {}
                 }

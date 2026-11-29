@@ -126,9 +126,7 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
         val fx = imageLayerStyle(l)
         val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply { alpha = if (fx == null) (l.opacity.coerceIn(0f, 1f) * 255).toInt() else 255 }
         c.save()
-        c.translate(l.cx, l.cy)
-        c.rotate(l.rot)
-        c.scale(if (l.mx) -1f else 1f, if (l.fy) -1f else 1f)
+        l.applyTo(c)
         val dst = RectF(-l.w / 2f, -l.h / 2f, l.w / 2f, l.h / 2f)
         if (fx != null) {
             // Layer Effects around the picture's shape (its transparent parts are outside it); opacity fades all of it.
@@ -315,9 +313,7 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
         val point = TextLayers.isPoint(values, l.id)
         val off = if (point) pointOffset(l, pointSize(l)) else 0f to 0f
         c.save()
-        c.translate(l.cx, l.cy)
-        c.rotate(l.rot)
-        c.scale(if (l.mx) -1f else 1f, if (l.fy) -1f else 1f)
+        l.applyTo(c)
         c.translate(off.first, off.second)
         val alpha = (l.opacity.coerceIn(0f, 1f) * 255).toInt()
         if (alpha < 255) c.saveLayerAlpha(null, alpha)
@@ -329,8 +325,7 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
         // Tap area: the rotated box's bounds.
         val m = android.graphics.Matrix()
         m.postTranslate(off.first, off.second)
-        m.postRotate(l.rot)
-        m.postTranslate(l.cx, l.cy)
+        m.postConcat(l.matrix())
         val r = RectF(-size.first / 2f, -size.second / 2f, size.first / 2f, size.second / 2f)
         m.mapRect(r)
         hits.add(Hit("layermenu_${TextLayers.tm(l.id)}", r))

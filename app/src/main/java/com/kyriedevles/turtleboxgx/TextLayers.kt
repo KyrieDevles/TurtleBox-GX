@@ -109,7 +109,7 @@ object TextLayers {
             datas.remove("font_$t")
             if (fonts.isNotEmpty()) def("font_$t", defaultFont(layout), null, "Font", fonts) else def("font_$t", "", "text", "Font file")
             def("fontimport_$t", "", "fontfile", "Font from your phone (.ttf / .otf)")
-            def("color_$t", "#000000", "text", "Colour (hex, e.g. #ffffff)")
+            def("color_$t", "#000000", "color", "Colour")
             def("style_$t", "auto", "namestyle", "Layer Effects")
             def("box_$t", "", "box", "Move / resize text box…")
             // Point text: one line, so only the character settings that apply to it.

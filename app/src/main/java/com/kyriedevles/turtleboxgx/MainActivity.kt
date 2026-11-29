@@ -1097,7 +1097,7 @@ class MainActivity : Activity() {
                 }
                 val cur = ImageLayers.read(st.values)
                 cur.firstOrNull { it.id == layer.id }?.let { c ->
-                    c.cx = layer.cx; c.cy = layer.cy; c.w = layer.w; c.h = layer.h; c.rot = layer.rot; c.mx = layer.mx; c.fy = layer.fy
+                    c.cx = layer.cx; c.cy = layer.cy; c.w = layer.w; c.h = layer.h; c.rot = layer.rot; c.mx = layer.mx; c.fy = layer.fy; c.skx = layer.skx; c.sky = layer.sky
                 }
                 ImageLayers.write(st.values, cur)
             },
@@ -2420,9 +2420,10 @@ class MainActivity : Activity() {
             val out = Bitmap.createBitmap(Math.ceil((w * k).toDouble()).toInt().coerceAtLeast(1), Math.ceil((h * k).toDouble()).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
             val c = android.graphics.Canvas(out)
             c.translate(w * k / 2f, h * k / 2f)
-            c.scale(if (layer.mx) -1f else 1f, if (layer.fy) -1f else 1f)
-            c.rotate(-layer.rot)
-            c.translate(-layer.cx * k, -layer.cy * k)
+            // Undo the layer's whole transform (rotation, skew, mirror): card -> the layer's own frame.
+            val inv = android.graphics.Matrix()
+            // layer.matrix(k) takes the layer's frame (in 2x pixels) to the 2x card picture; its inverse goes back.
+            if (layer.matrix(k).invert(inv)) c.concat(inv)
             c.drawBitmap(full, 0f, 0f, android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
             val rr = rects.map { it?.let { g -> RectF((g.left + w / 2f) * k, (g.top + h / 2f) * k, (g.right + w / 2f) * k, (g.bottom + h / 2f) * k) } }.toTypedArray()
             return TextProbe.Preview(out, rr, r.probeText, r.probeOverset)
