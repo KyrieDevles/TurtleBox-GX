@@ -17,6 +17,10 @@ on:
         description: "Render check only: a layout XML to try (gzip, then base64) instead of the Assets release's"
         type: string
         default: ""
+      files_b64:
+        description: "Render check only: extra asset files to try (a zip, then base64), found before the Assets release's"
+        type: string
+        default: ""
 
 permissions:
   contents: write
@@ -148,6 +152,15 @@ jobs:
           echo "$LAYOUT_B64" | base64 -d | gunzip > "$RUNNER_TEMP/trial.xml"
           wc -c "$RUNNER_TEMP/trial.xml"
           echo "TRIAL_LAYOUT=$RUNNER_TEMP/trial.xml" >> "$GITHUB_ENV"
+
+      - name: Use the extra files being tried
+        if: ${{ inputs.files_b64 }}
+        env:
+          FILES_B64: ${{ inputs.files_b64 }}
+        run: |
+          echo "$FILES_B64" | base64 -d > "$RUNNER_TEMP/extra.zip"
+          unzip -l "$RUNNER_TEMP/extra.zip"
+          echo "RENDER_EXTRA=$RUNNER_TEMP/extra.zip" >> "$GITHUB_ENV"
 
       - name: Draw the test cards
         env:

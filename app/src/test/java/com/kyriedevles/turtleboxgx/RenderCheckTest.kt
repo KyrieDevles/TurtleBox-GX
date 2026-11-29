@@ -23,6 +23,11 @@ class RenderCheckTest {
     private val zip = File(System.getenv("RENDER_ZIP") ?: "")
     private val out = File(System.getenv("RENDER_OUT") ?: "build/render-check").apply { mkdirs() }
 
+    /** RENDER_EXTRA: a zip of asset files to try (a new font, say), found before the layout zip's own, as a card's are. */
+    private val extra: Map<String, ByteArray> = System.getenv("RENDER_EXTRA")?.let(::File)?.takeIf { it.isFile }?.let { f ->
+        java.util.zip.ZipFile(f).use { z -> z.entries().toList().filterNot { it.isDirectory }.associate { e -> e.name to z.getInputStream(e).use { it.readBytes() } } }
+    } ?: emptyMap()
+
     /** One test card: a name and the values that differ from the layout's defaults. */
     private class Case(val name: String, val values: Map<String, String>, val layers: List<Layer> = emptyList())
 
@@ -56,6 +61,16 @@ class RenderCheckTest {
                 "cardtext" to "\"Dark Magician\" or \"Dark Magician Girl\" + 1 Dragon or Spellcaster monster\nAfter this card is Special Summoned, it is unaffected by other cards' effects until the end of your next turn. You can only use each of the following effects of \"Timaeus the United Magical Dragon\" once per turn. If this card battles, during damage calculation: You can make this card gain 100 ATK for each Spell in the GYs and banishment. During your opponent's turn (Quick Effect): You can target 1 Spell/Trap on the field; destroy it.",
             ),
         ),
+        // A Link monster: "LINK-" label and rating.
+        Case(
+            "22-link",
+            mapOf(
+                "cardname" to "Decode Talker", "cardtype" to "link", "cardattr" to "dark",
+                "race" to "[Cyberse/Link/Effect]", "atkvalue" to "2300", "defvalue" to "3", "def" to "none", "lnk" to "lnk",
+                "link1" to "link-1", "link3" to "link-3", "link6" to "link-6",
+                "cardtext" to "2+ Effect Monsters\nGains 500 ATK for each monster it points to.",
+            ),
+        ),
         Case("05-name-effects", mapOf("cardname" to "The Grandwalker Dragon", "namestyle" to "predefined|Anime (Type Gold)")),
         Case("06-effect-paragraphs", mapOf("cardtext" to "2 Level 4 monsters\n<para align=right left=40>Once per turn, you can detach 1 material from this card; draw 1 card.")),
         Case("07-effect-tags", mapOf("cardtext" to "Normal <b>bold</b> <i>italic</i> <u>under</u> <s>strike</s> x<sup>2</sup> H<sub>2</sub>O <sc>Small Caps</sc> <caps>caps</caps> <fauxitalic>faux</fauxitalic> <fauxbold=40>fauxbold</fauxbold> <vscale=140>tall</vscale> K<kern=200>e</kern>rn <size=16>big</size> <color=#c00000>red</color>")),
@@ -81,14 +96,14 @@ class RenderCheckTest {
         check(zip.isFile) { "RENDER_ZIP is not a file: $zip" }
         val layout = LayoutParser.parse(xml.readText())
         val cache = File(out, "cache").apply { mkdirs() }
-        val fonts = Assets(zip, emptyMap(), cache).let { a -> try { a.fontFiles() } finally { a.close() } }
+        val fonts = Assets(zip, extra, cache).let { a -> try { a.fontFiles() } finally { a.close() } }
         val report = StringBuilder()
         for (c in cases) {
             try {
                 val values = HashMap(c.values)
                 if (c.layers.isNotEmpty()) ImageLayers.write(values, c.layers)
                 TextLayers.sync(layout, values, fonts)
-                val assets = Assets(zip, emptyMap(), cache)
+                val assets = Assets(zip, extra, cache)
                 try {
                     val r = Renderer(layout, Ctx(layout, values), assets, values)
                     val bmp = r.render(2f)
