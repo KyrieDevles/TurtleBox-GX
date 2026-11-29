@@ -87,8 +87,9 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
     fun render(scale: Float): Bitmap {
         curScale = scale
         val bmp = Bitmap.createBitmap(
-            (layout.width * scale).toInt(),
-            (layout.height * scale).toInt(),
+            // Rounded, so a card 613.63 tall comes out 1172 px at the official proxy's 804 wide.
+            Math.round(layout.width * scale).coerceAtLeast(1),
+            Math.round(layout.height * scale).coerceAtLeast(1),
             Bitmap.Config.ARGB_8888,
         )
         val c = Canvas(bmp)
