@@ -639,8 +639,16 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
         c: Canvas, e: Element, raw: String, paint: TextPaint, size: Rect4, opt0: TextOptions,
         fontLookup: (String) -> android.graphics.Typeface?, nameFx: Map<String, String>?, h: Int, v: Float,
     ) {
-        val body = raw.replace(Regex("<br>", RegexOption.IGNORE_CASE), " ").replace('\n', ' ')
+        var body = raw.replace(Regex("<br>", RegexOption.IGNORE_CASE), " ").replace('\n', ' ')
+        // <slashspace> / <capspace> (1/1000 em): extra room after each "/" and after a capital that starts a small-caps
+        // word, as the template's type line has (it builds "[ Dragon / Fusion ]" from separately sized pieces). Tracking
+        // then sits after each letter, as in Photoshop.
+        val slashEm = ctx.sub(e.options["slashspace"] ?: "").trim().toFloatOrNull() ?: 0f
+        val capEm = ctx.sub(e.options["capspace"] ?: "").trim().toFloatOrNull() ?: 0f
+        val spaced = slashEm != 0f || capEm != 0f
+        if (spaced) body = typeLineSpacing(body, slashEm, capEm)
         val base = opt0.copy(
+            trackAfter = opt0.trackAfter || spaced,
             fontScale = opt0.fontScale.takeIf { it > 0f } ?: 100f,
             justify = 0f, lastStretch = 0f, flow = 0f, justifyMode = 0, minLines = 0f,
             indentLeft = 0f, indentRight = 0f, indentFirst = 0f, spaceBefore = 0f, spaceAfter = 0f, hideOverflow = false,
@@ -682,6 +690,49 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
                 probeLayer = drawingLayer
             }
         }
+    }
+
+    /**
+     * Wraps each "/" and each capital followed by a lower-case letter (outside tags) in a `<kern>` tag, so it gets
+     * [slashEm] / [capEm] extra room after it. Letters already inside a `<kern>` of the user's own are left alone.
+     */
+    internal fun typeLineSpacing(s: String, slashEm: Float, capEm: Float): String {
+        fun fmt(f: Float) = if (f == f.toInt().toFloat()) f.toInt().toString() else f.toString()
+        // Visible characters with their index in s, and which of them already have a kern of their own.
+        val vis = ArrayList<Int>()
+        val ownKern = HashSet<Int>()
+        var depth = 0
+        var i = 0
+        while (i < s.length) {
+            if (s[i] == '<') {
+                val end = s.indexOf('>', i)
+                if (end > i) {
+                    val tag = s.substring(i + 1, end).trim().lowercase()
+                    if (tag.startsWith("kern=")) depth++ else if (tag == "/kern" && depth > 0) depth--
+                    i = end + 1
+                    continue
+                }
+            }
+            if (depth > 0) ownKern.add(i)
+            vis.add(i)
+            i++
+        }
+        val extra = HashMap<Int, Float>()
+        for (n in vis.indices) {
+            val at = vis[n]
+            if (at in ownKern) continue
+            val ch = s[at]
+            val next = vis.getOrNull(n + 1)?.let { s[it] }
+            if (ch == '/' && slashEm != 0f) extra[at] = slashEm
+            else if (capEm != 0f && ch.isUpperCase() && next != null && next.isLowerCase()) extra[at] = capEm
+        }
+        if (extra.isEmpty()) return s
+        val sb = StringBuilder()
+        for (k in s.indices) {
+            val x = extra[k]
+            if (x != null) sb.append("<kern=").append(fmt(x)).append('>').append(s[k]).append("</kern>") else sb.append(s[k])
+        }
+        return sb.toString()
     }
 
     /**
