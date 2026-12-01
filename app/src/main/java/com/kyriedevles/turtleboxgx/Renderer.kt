@@ -108,9 +108,12 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
             if (vis != null && !Expr.eval(vis, ctx)) continue
             if (ovr[ElementOverrides.nameOf(e)]?.hidden == true) continue
             val op = ovr[ElementOverrides.nameOf(e)]?.opacity
-            val saved = if (op != null && op < 1f) c.saveLayerAlpha(null, (op.coerceIn(0f, 1f) * 255).toInt()) else -1
+            // An image with a blend mode takes its opacity on the paint: inside its own layer it would blend with
+            // nothing (the card under it would not be part of that layer).
+            val blended = e.kind == "image" && blendOf(e) != null
+            val saved = if (op != null && op < 1f && !blended) c.saveLayerAlpha(null, (op.coerceIn(0f, 1f) * 255).toInt()) else -1
             try {
-                if (e.kind == "image") drawImage(c, e) else drawText(c, e)
+                if (e.kind == "image") drawImage(c, e, if (blended) op ?: 1f else 1f) else drawText(c, e)
             } catch (ex: Exception) {
                 assets.missing.add("${e.kind} element failed: ${ex.javaClass.simpleName}")
             }
@@ -402,7 +405,36 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
         return null
     }
 
-    private fun drawImage(c: Canvas, e: Element) {
+    /**
+     * `<blend>` on an image element: Photoshop's blend mode for that picture, since a PNG can't keep one (for example
+     * `multiply` for a shadow or glow that should tint itself to the card under it). Android 10 and later only;
+     * older phones draw it Normal. Null = Normal.
+     */
+    private fun blendOf(e: Element): android.graphics.BlendMode? {
+        if (android.os.Build.VERSION.SDK_INT < 29) return null
+        val v = ctx.sub(e.options["blend"] ?: return null).trim().lowercase().replace(" ", "").replace("_", "").replace("-", "")
+        return when (v) {
+            "multiply" -> android.graphics.BlendMode.MULTIPLY
+            "screen" -> android.graphics.BlendMode.SCREEN
+            "overlay" -> android.graphics.BlendMode.OVERLAY
+            "darken" -> android.graphics.BlendMode.DARKEN
+            "lighten" -> android.graphics.BlendMode.LIGHTEN
+            "colordodge" -> android.graphics.BlendMode.COLOR_DODGE
+            "colorburn" -> android.graphics.BlendMode.COLOR_BURN
+            "hardlight" -> android.graphics.BlendMode.HARD_LIGHT
+            "softlight" -> android.graphics.BlendMode.SOFT_LIGHT
+            "difference" -> android.graphics.BlendMode.DIFFERENCE
+            "exclusion" -> android.graphics.BlendMode.EXCLUSION
+            "hue" -> android.graphics.BlendMode.HUE
+            "saturation" -> android.graphics.BlendMode.SATURATION
+            "color", "colour" -> android.graphics.BlendMode.COLOR
+            "luminosity" -> android.graphics.BlendMode.LUMINOSITY
+            "lineardodge", "add" -> android.graphics.BlendMode.PLUS
+            else -> null
+        }
+    }
+
+    private fun drawImage(c: Canvas, e: Element, opacity: Float = 1f) {
         val size = pick(e.sizes) ?: return
         val rect = RectF(size.left, size.top, size.left + size.width, size.top + size.height)
         val click = e.attrs["click"]
@@ -431,6 +463,8 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
             val h = bmp.height * k
             dest = RectF(rect.centerX() - w / 2f, rect.centerY() - h / 2f, rect.centerX() + w / 2f, rect.centerY() + h / 2f)
         }
+        if (opacity < 1f) paint.alpha = (opacity.coerceIn(0f, 1f) * 255).toInt()
+        blendOf(e)?.let { if (android.os.Build.VERSION.SDK_INT >= 29) paint.blendMode = it }
         c.drawBitmap(bmp, null, dest, paint)
         click?.let { hits.add(Hit(it, dest)) }
         drawn++
