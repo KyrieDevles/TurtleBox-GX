@@ -439,10 +439,10 @@ class MainActivity : Activity() {
             row.addView(b, LinearLayout.LayoutParams(dp(44), dp(36)).apply { leftMargin = dp(10) })
             return b
         }
-        magnifyBtn = action("zoom", "Magnifier") { setMagnify(!(cardView.magnify)) }
         action("clear", "Clear") { clearCard() }
         action("save", "Save") { saveMenu() }
         action("eye", "Preview") { showPreview() }
+        magnifyBtn = action("zoom", "Magnifier") { setMagnify(!(cardView.magnify)) }
         addView(row, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }
 

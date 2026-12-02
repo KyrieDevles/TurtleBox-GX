@@ -297,7 +297,6 @@ class CardView(context: Context) : View(context) {
         c.drawBitmap(b, null, dest, bmpPaint)
         editor?.draw(c, dest, resources.displayMetrics.density)
         boxEditor?.draw(c, dest, resources.displayMetrics.density)
-        if (Math.abs(zoom - 1f) > 0.01f) drawChip(c)
     }
 
     private var checkerPaint: Paint? = null
@@ -323,15 +322,6 @@ class CardView(context: Context) : View(context) {
     private var panX = 0f
     private var panY = 0f
     private val fit = RectF()
-    private val chip = RectF()
-    private val chipBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(200, 20, 12, 18) }
-    private val chipEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Hot.pinkDeep; strokeWidth = 2f }
-    private val chipText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
-        textAlign = Paint.Align.CENTER
-        isFakeBoldText = true
-        textSize = 13f * resources.displayMetrics.scaledDensity
-    }
 
     /**
      * The magnifier (header button): while on, every touch on the card zooms and moves it (one finger moves, two
@@ -377,16 +367,6 @@ class CardView(context: Context) : View(context) {
         invalidate()
     }
 
-    private fun drawChip(c: Canvas) {
-        val d = resources.displayMetrics.density
-        val label = (if (zoom < 9.95f) String.format(java.util.Locale.US, "%.1f×", zoom) else "${zoom.toInt()}×").replace(".0×", "×")
-        val w = chipText.measureText(label) + 22f * d
-        val h = 28f * d
-        chip.set(width - w - 10f * d, 10f * d, width - 10f * d, 10f * d + h)
-        c.drawRoundRect(chip, 8f * d, 8f * d, chipBg)
-        c.drawRoundRect(chip, 8f * d, 8f * d, chipEdge)
-        c.drawText(label, chip.centerX(), chip.centerY() - (chipText.ascent() + chipText.descent()) / 2f, chipText)
-    }
 
     private val scaler = android.view.ScaleGestureDetector(context, object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
         override fun onScale(d: android.view.ScaleGestureDetector): Boolean {
