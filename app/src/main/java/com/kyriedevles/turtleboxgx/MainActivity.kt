@@ -435,7 +435,7 @@ class MainActivity : Activity() {
         title.addView(label("v${versionName()}", 11f, Theme.muted).apply { includeFontPadding = false; setPadding(0, dp(3), 0, 0) })
         row.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         fun action(kind: String, name: String, act: () -> Unit): FrameLayout {
-            val b = headerButton(kind, name, act)
+            val b = headerButton(kind, name, act = act)
             row.addView(b, LinearLayout.LayoutParams(dp(44), dp(36)).apply { leftMargin = dp(10) })
             return b
         }
