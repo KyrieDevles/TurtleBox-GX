@@ -447,8 +447,8 @@ class MainActivity : Activity() {
     }
 
     /** A header button: the slanted box with an icon. */
-    private fun headerButton(kind: String, name: String, act: () -> Unit) = FrameLayout(this).apply {
-        background = Theme.field(dp(8).toFloat(), dp(1).toFloat() * 1.5f, dp(4).toFloat())
+    private fun headerButton(kind: String, name: String, shadow: Boolean = true, act: () -> Unit) = FrameLayout(this).apply {
+        background = Theme.field(dp(8).toFloat(), dp(1).toFloat() * 1.5f, if (shadow) dp(4).toFloat() else 0f)
         isClickable = true
         contentDescription = name
         setOnClickListener { act() }
@@ -472,7 +472,7 @@ class MainActivity : Activity() {
         if (!on) return
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         fun item(kind: String, name: String, act: () -> Unit) {
-            col.addView(headerButton(kind, name, act), LinearLayout.LayoutParams(dp(44), dp(36)).apply { topMargin = dp(6) })
+            col.addView(headerButton(kind, name, shadow = false, act = act), LinearLayout.LayoutParams(dp(44), dp(36)).apply { topMargin = dp(6) })
         }
         item("fit", "Fit") { cardView.resetZoom() }
         item("zoomin", "Zoom in") { cardView.zoomIn() }
@@ -481,7 +481,8 @@ class MainActivity : Activity() {
         val pop = android.widget.PopupWindow(col, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, false)
         pop.isOutsideTouchable = false
         pop.isClippingEnabled = true
-        pop.elevation = dp(6).toFloat()
+        pop.elevation = 0f
+        pop.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
         b.post { if (cardView.magnify && !isFinishing) pop.showAsDropDown(b, 0, dp(2)) }
         magnifyPop = pop
     }
