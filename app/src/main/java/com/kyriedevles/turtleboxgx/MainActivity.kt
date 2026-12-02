@@ -2303,6 +2303,35 @@ class MainActivity : Activity() {
         }
     }
 
+    /**
+     * Keeps one copy of the assets in app storage: the dev folder's unzipped copy, or the zip's copy, not both. Also
+     * drops copies of templates that are no longer in the folder. Only app storage is touched, never the user's folder;
+     * switching back copies the other one in again.
+     */
+    private fun pruneCopies(usingDev: Boolean) {
+        try {
+            if (usingDev) {
+                File(filesDir, "layout.zip").delete()
+                prefs.edit().remove("zipStamp").apply()
+            } else {
+                File(filesDir, "devassets").deleteRecursively()
+                File(filesDir, "devassets.manifest").delete()
+            }
+            val names = templatesDoc?.listFiles()?.mapNotNull { f ->
+                val n = f.name ?: return@mapNotNull null
+                if (f.isDirectory) n.lowercase() else if (n.endsWith(".zip", true)) n.dropLast(4).lowercase() else null
+            }?.toSet() ?: emptySet()
+            File(filesDir, "tpl").listFiles()?.forEach { f ->
+                val base = f.name.removeSuffix(".zip.stamp").removeSuffix(".zip").lowercase()
+                if (base !in names) {
+                    f.deleteRecursively()
+                    File(filesDir, "tpl-${f.name}.manifest").delete()
+                }
+            }
+        } catch (e: Exception) {
+        }
+    }
+
     /** Mirrors an unzipped assets folder into app storage, copying only files whose size or date changed. Returns the file count. */
     private fun syncDevFolder(src: DocumentFile, target: File, manifest: String = "devassets.manifest"): Int {
         target.mkdirs()
@@ -2400,14 +2429,17 @@ class MainActivity : Activity() {
                         runOnUiThread { setStatus("Syncing $DEV_FOLDER…") }
                         val target = File(filesDir, "devassets")
                         val n = syncDevFolder(dev, target)
+                        pruneCopies(usingDev = true)
                         zipFile = target
                         zipName = "$DEV_FOLDER (unzipped)"
                         zipOk = true
                         zipInfo = "Dev assets · $n files, read from the folder"
                     } else if (zip == null) {
+                        pruneCopies(usingDev = false)
                         zipName = ""
                         zipOk = false
                     } else {
+                        pruneCopies(usingDev = false)
                         zipName = zip.name ?: "assets.zip"
                         val target = File(filesDir, "layout.zip")
                         val stamp = "${zip.length()}:${zip.lastModified()}"
