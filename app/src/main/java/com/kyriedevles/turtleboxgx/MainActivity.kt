@@ -418,11 +418,14 @@ class MainActivity : Activity() {
         val row = LinearLayout(this@MainActivity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(18), 0, dp(22), dp(4))
+            setPadding(dp(18), 0, dp(18), dp(4))
         }
         val title = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL }
         val name = label("TurtleBox", 18f, Theme.pink, bold = true).apply {
             includeFontPadding = false
+            // Never wraps: with four header buttons the title gets less room.
+            setSingleLine(true)
+            maxLines = 1
             isAllCaps = true
             letterSpacing = 0.16f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
@@ -436,7 +439,7 @@ class MainActivity : Activity() {
         row.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         fun action(kind: String, name: String, act: () -> Unit): FrameLayout {
             val b = headerButton(kind, name, act = act)
-            row.addView(b, LinearLayout.LayoutParams(dp(44), dp(36)).apply { leftMargin = dp(10) })
+            row.addView(b, LinearLayout.LayoutParams(dp(42), dp(36)).apply { leftMargin = dp(7) })
             return b
         }
         action("clear", "Clear") { clearCard() }
@@ -472,7 +475,7 @@ class MainActivity : Activity() {
         if (!on) return
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         fun item(kind: String, name: String, act: () -> Unit) {
-            col.addView(headerButton(kind, name, shadow = false, act = act), LinearLayout.LayoutParams(dp(44), dp(36)).apply { topMargin = dp(6) })
+            col.addView(headerButton(kind, name, shadow = false, act = act), LinearLayout.LayoutParams(dp(42), dp(36)).apply { topMargin = dp(6) })
         }
         item("fit", "Fit") { cardView.resetZoom() }
         item("zoomin", "Zoom in") { cardView.zoomIn() }
