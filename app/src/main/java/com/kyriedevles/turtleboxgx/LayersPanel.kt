@@ -48,7 +48,7 @@ private fun Activity.pillBtn(t: String, color: Int, fill: Boolean = false, click
     setOnClickListener { click() }
 }
 
-/** The "Image layers" panel: add, reorder (by index), show/hide, opacity, replace, duplicate, delete, and "Edit on card". */
+/** The "Image layers" panel: add, reorder (by index), show/hide, opacity, replace, duplicate, delete, Move and Eraser. */
 class LayersPanel(
     private val activity: Activity,
     private val layout: Layout,
@@ -56,6 +56,8 @@ class LayersPanel(
     private val onChanged: () -> Unit,
     private val pickImage: (String?) -> Unit,
     private val startEdit: (Layer, List<Layer>) -> Unit,
+    /** The layer's Eraser button: the edit window in erase-only mode. */
+    private val startErase: (Layer, List<Layer>) -> Unit = { _, _ -> },
     private val addText: () -> Unit = {},
     private val editText: (Layer) -> Unit = {},
     /** Opens Layer Effects for an image layer. */
@@ -356,14 +358,18 @@ class LayersPanel(
             }
             card.addView(sb)
             val r1 = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
-            r1.addView(activity.pillBtn("Edit on card", PINK, true) { dlg?.dismiss(); dlg = null; startEdit(l, layers()) }, LinearLayout.LayoutParams(0, activity.dpx(38), 1f).apply { rightMargin = activity.dpx(4) })
+            r1.addView(activity.pillBtn("Move", PINK, true) { dlg?.dismiss(); dlg = null; startEdit(l, layers()) }, LinearLayout.LayoutParams(0, activity.dpx(38), 1f).apply { rightMargin = activity.dpx(4) })
             if (l.isText) r1.addView(activity.pillBtn("Text settings", PINK) { editText(l) }, LinearLayout.LayoutParams(0, activity.dpx(38), 1f).apply { leftMargin = activity.dpx(4) })
             else r1.addView(activity.pillBtn("Replace", PINK) { pickImage(l.id) }, LinearLayout.LayoutParams(0, activity.dpx(38), 1f).apply { leftMargin = activity.dpx(4) })
             card.addView(r1, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = activity.dpx(10) })
             if (!l.isText) {
                 val fxOn = (st.values["style_il${l.id}"] ?: "auto").substringBefore('|').let { it != "auto" && it.isNotBlank() }
-                card.addView(activity.pillBtn("Layer Effects" + if (fxOn) "  ●" else "", PINK) { dlg?.dismiss(); dlg = null; editEffects(l) },
-                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, activity.dpx(38)).apply { topMargin = activity.dpx(8) })
+                val r3 = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+                r3.addView(activity.pillBtn("Layer Effects" + if (fxOn) "  ●" else "", PINK) { dlg?.dismiss(); dlg = null; editEffects(l) },
+                    LinearLayout.LayoutParams(0, activity.dpx(38), 1f).apply { rightMargin = activity.dpx(4) })
+                r3.addView(activity.pillBtn("Eraser", PINK) { dlg?.dismiss(); dlg = null; startErase(l, layers()) },
+                    LinearLayout.LayoutParams(0, activity.dpx(38), 1f).apply { leftMargin = activity.dpx(4) })
+                card.addView(r3, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = activity.dpx(8) })
             }
             val r2 = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
             r2.addView(activity.pillBtn("Rename", PINK) { rename(l) }, LinearLayout.LayoutParams(0, activity.dpx(38), 1f).apply { rightMargin = activity.dpx(4) })
@@ -453,7 +459,7 @@ class LayersPanel(
         root.addView(ScrollView(activity).apply { clipChildren = false; clipToPadding = false; setPadding((10 * resources.displayMetrics.density).toInt(), (8 * resources.displayMetrics.density).toInt(), (10 * resources.displayMetrics.density).toInt(), (8 * resources.displayMetrics.density).toInt()); addView(list); Theme.unclip(this) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         d.setContentView(root)
         d.setOnDismissListener {
-            // Closed by Done or Back: the card gets its space back. Handed over to another tool (Edit on card,
+            // Closed by Done or Back: the card gets its space back. Handed over to another tool (Move,
             // Layer Effects...): that tool sets the space itself.
             if (dlg === d) {
                 dlg = null
@@ -505,6 +511,8 @@ class LayerEditWindow(
     /** The eraser's working picture and the original, same size; null if they can't be opened. */
     private val eraserSource: () -> Pair<android.graphics.Bitmap, android.graphics.Bitmap>? = { null },
     private val saveBitmap: (android.graphics.Bitmap) -> Unit = {},
+    /** The Eraser window (from the layer's menu): erasing only, no moving or resizing. */
+    private val eraseOnly: Boolean = false,
 ) {
     private val undo = ArrayList<Layer>()
     private var dlg: Dialog? = null
@@ -533,7 +541,7 @@ class LayerEditWindow(
         }
         editor.onBegin = { snapshot() }
         editor.onCommit = { save() }
-        editor.onChange = { upd() }
+        editor.onChange = { if (!eraseOnly) upd() }
         fun sw(name: String, on: Boolean, ch: (Boolean) -> Unit) = Switch(activity).apply {
             text = name
             setTextColor(SOFT)
@@ -654,7 +662,7 @@ class LayerEditWindow(
         eb.setOnClickListener { setEraser(!editor.eraser) }
         val foot = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         foot.addView(readout, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        foot.addView(eb, LinearLayout.LayoutParams(activity.dpx(76), activity.dpx(32)).apply { rightMargin = activity.dpx(8) })
+        if (eraseOnly) readout.text = "Drag on the layer to erase. Use the magnifier to zoom."
         foot.addView(
             activity.pillBtn("Done", PINK, true) {
                 if (editor.dirty) { saveBitmap(editor.bmp); editor.dirty = false }
@@ -675,7 +683,11 @@ class LayerEditWindow(
         root.addView(foot, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = activity.dpx(6) })
         rootRef = root
         d.setContentView(root)
-        upd()
+        if (eraseOnly) {
+            editor.moveLocked = true
+            setEraser(true)
+            if (!editor.eraser) { d.setOnShowListener { d.dismiss(); onDone() } }
+        } else upd()
         d.setCancelable(false)
         d.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))

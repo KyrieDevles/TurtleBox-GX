@@ -932,6 +932,7 @@ class MainActivity : Activity() {
                 startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), REQ_LAYER)
             },
             startEdit = { layer, all -> beginLayerEdit(layer, all) },
+            startErase = { layer, all -> beginLayerEdit(layer, all, erase = true) },
             addText = { addTextLayer() },
             onTop = { topY ->
                 if (topY < 0) {
@@ -1036,7 +1037,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun beginLayerEdit(layer: Layer, all: List<Layer>) {
+    private fun beginLayerEdit(layer: Layer, all: List<Layer>, erase: Boolean = false) {
         val l = layout ?: return
         val st = state ?: return
         // A text layer is moved as a picture of itself; point text that is scaled changes its Size px.
@@ -1087,7 +1088,7 @@ class MainActivity : Activity() {
         renderState(st)
         cardView.editor = ed
         val win = LayerEditWindow(
-            this, ed, layer.name,
+            this, ed, if (erase) "Eraser · ${layer.name}" else layer.name,
             save = {
                 // Scaling point text keeps the shape it was dragged to, as in Photoshop: the height scales Font Size,
                 // Leading px and Baseline Shift; any extra width (or narrowing) goes into Horizontally Scale %.
@@ -1185,6 +1186,7 @@ class MainActivity : Activity() {
                 renderState(st)
                 openLayers()
             },
+            eraseOnly = erase,
         )
         editWindow = win
         win.show()

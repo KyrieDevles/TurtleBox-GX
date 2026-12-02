@@ -32,6 +32,9 @@ class LayerEditor(val layer: Layer, bmp0: Bitmap, val cardW: Float, val cardH: F
 
     /** Skew mode (Photoshop's Edit > Transform > Skew): the side handles slant the layer instead of stretching it. */
     var skew = false
+
+    /** The Eraser window: the layer can't be moved, resized or turned, only erased. */
+    var moveLocked = false
     var onChange: (() -> Unit)? = null
     var onCommit: (() -> Unit)? = null
     var onBegin: (() -> Unit)? = null
@@ -327,6 +330,7 @@ class LayerEditor(val layer: Layer, bmp0: Bitmap, val cardW: Float, val cardH: F
     }
 
     fun touch(ev: MotionEvent, dest: RectF, density: Float): Boolean {
+        if (moveLocked && !eraser) return true
         val k = dest.width() / cardW
         fun cx(x: Float) = (x - dest.left) / k
         fun cy(y: Float) = (y - dest.top) / k
@@ -385,6 +389,11 @@ class LayerEditor(val layer: Layer, bmp0: Bitmap, val cardW: Float, val cardH: F
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 if (mode == Mode.ERASE) cancelStroke()
+                if (eraser || moveLocked) {
+                    // Erasing: a second finger only stops the stroke (zooming is the magnifier's job).
+                    mode = Mode.NONE
+                    return true
+                }
                 if (ev.pointerCount == 2) {
                     mode = Mode.PINCH
                     l0 = l.copy()
