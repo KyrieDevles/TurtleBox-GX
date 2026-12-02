@@ -337,6 +337,19 @@ class MainActivity : Activity() {
         handler.postDelayed(poll, 300)
     }
 
+    /**
+     * Back closes what is open on the card before it leaves the app: the Move / Eraser window (as Done), then the
+     * magnifier, then another tab goes back to the Card tab. Dialogs (menus, Layers, text box) close themselves.
+     */
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        editWindow?.let { it.done(); return }
+        if (::cardView.isInitialized && cardView.magnify) { setMagnify(false); return }
+        if (tab != 0) { showTab(0); return }
+        @Suppress("DEPRECATION")
+        super.onBackPressed()
+    }
+
     override fun onPause() {
         setMagnify(false)
         super.onPause()

@@ -664,11 +664,7 @@ class LayerEditWindow(
         foot.addView(readout, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         if (eraseOnly) readout.text = "Drag on the layer to erase. Use the magnifier to zoom."
         foot.addView(
-            activity.pillBtn("Done", PINK, true) {
-                if (editor.dirty) { saveBitmap(editor.bmp); editor.dirty = false }
-                d.dismiss()
-                onDone()
-            },
+            activity.pillBtn("Done", PINK, true) { done() },
             LinearLayout.LayoutParams(activity.dpx(70), activity.dpx(32)),
         )
         val root = LinearLayout(activity).apply {
@@ -703,6 +699,15 @@ class LayerEditWindow(
             root.getLocationOnScreen(loc)
             onTop(loc[1])
         }
+    }
+
+    /** Done (also the phone's Back button): keeps the changes and closes. */
+    fun done() {
+        val d = dlg ?: return
+        if (editor.dirty) { saveBitmap(editor.bmp); editor.dirty = false }
+        d.dismiss()
+        dlg = null
+        onDone()
     }
 
     fun close() {
