@@ -126,6 +126,18 @@ class HotIcon(context: Context, private val kind: String) : View(context) {
                 moveTo(12f, 5f); lineTo(12f, 19f)
                 moveTo(5f, 12f); lineTo(19f, 12f)
             }
+            "zoom", "zoomin", "zoomout" -> {
+                addCircle(10f, 10f, 6.5f, Path.Direction.CW)
+                moveTo(14.8f, 14.8f); lineTo(20.5f, 20.5f)
+                if (kind != "zoom") { moveTo(7f, 10f); lineTo(13f, 10f) }
+                if (kind == "zoomin") { moveTo(10f, 7f); lineTo(10f, 13f) }
+            }
+            "fit" -> {
+                moveTo(4f, 9f); lineTo(4f, 4f); lineTo(9f, 4f)
+                moveTo(15f, 4f); lineTo(20f, 4f); lineTo(20f, 9f)
+                moveTo(20f, 15f); lineTo(20f, 20f); lineTo(15f, 20f)
+                moveTo(9f, 20f); lineTo(4f, 20f); lineTo(4f, 15f)
+            }
             "tag" -> {
                 addRoundRect(RectF(3f, 8f, 21f, 16f), 2f, 2f, Path.Direction.CW)
             }
@@ -285,7 +297,7 @@ class CardView(context: Context) : View(context) {
         c.drawBitmap(b, null, dest, bmpPaint)
         editor?.draw(c, dest, resources.displayMetrics.density)
         boxEditor?.draw(c, dest, resources.displayMetrics.density)
-        if (zoom > 1.01f) drawChip(c)
+        if (Math.abs(zoom - 1f) > 0.01f) drawChip(c)
     }
 
     private var checkerPaint: Paint? = null
@@ -304,7 +316,7 @@ class CardView(context: Context) : View(context) {
         return p
     }
 
-    // ---- Zoom and move (pinch, drag when zoomed, double-tap) ----
+    // ---- Zoom and move (the magnifier: drag, pinch, double-tap; or its Fit / + / − buttons) ----
 
     /** The card's zoom over its fitted size (1 = fitted) and how far it is moved from the middle, in view px. */
     private var zoom = 1f
@@ -321,6 +333,21 @@ class CardView(context: Context) : View(context) {
         textSize = 13f * resources.displayMetrics.scaledDensity
     }
 
+    /**
+     * The magnifier (header button): while on, every touch on the card zooms and moves it (one finger moves, two
+     * fingers pinch, double-tap zooms in or back to fit). Taps, layer editing, the eraser and text boxes get no
+     * touches, so nothing being edited moves by accident. Off: the card keeps its zoom and touches work as usual.
+     */
+    var magnify = false
+        set(v) {
+            field = v
+            invalidate()
+        }
+
+    /** The magnifier's dropdown buttons: zoom in or out about the middle of the card area. */
+    fun zoomIn() = zoomTo(zoom * 1.25f, fit.centerX(), fit.centerY())
+    fun zoomOut() = zoomTo(zoom / 1.25f, fit.centerX(), fit.centerY())
+
     /** Back to the fitted card (a different card was opened, or Fit was chosen). */
     fun resetZoom() {
         zoom = 1f
@@ -330,17 +357,16 @@ class CardView(context: Context) : View(context) {
     }
 
     private fun clampPan() {
-        // Keep at least part of the card on screen.
+        // Keep at least part of the card on screen (it can be moved at any zoom).
         val maxX = maxOf(0f, (fit.width() * zoom - fit.width()) / 2f + fit.width() * 0.4f)
         val maxY = maxOf(0f, (fit.height() * zoom - fit.height()) / 2f + fit.height() * 0.4f)
-        if (zoom <= 1.001f) { panX = 0f; panY = 0f; return }
         panX = panX.coerceIn(-maxX, maxX)
         panY = panY.coerceIn(-maxY, maxY)
     }
 
     /** Zooms to [z] keeping the card point under ([fx], [fy]) where it is. */
     private fun zoomTo(z: Float, fx: Float, fy: Float) {
-        val nz = z.coerceIn(1f, 8f)
+        val nz = z.coerceIn(0.5f, 8f)
         val cx = fit.centerX() + panX
         val cy = fit.centerY() + panY
         val r = nz / zoom
@@ -362,19 +388,6 @@ class CardView(context: Context) : View(context) {
         c.drawText(label, chip.centerX(), chip.centerY() - (chipText.ascent() + chipText.descent()) / 2f, chipText)
     }
 
-    private fun chipMenu() {
-        val pm = android.widget.PopupMenu(context, this, android.view.Gravity.END)
-        pm.menu.add(0, 1, 0, "Fit")
-        pm.menu.add(0, 2, 1, "2×")
-        pm.menu.add(0, 4, 2, "4×")
-        pm.menu.add(0, 8, 3, "8×")
-        pm.setOnMenuItemClickListener { item ->
-            if (item.itemId == 1) resetZoom() else zoomTo(item.itemId.toFloat(), fit.centerX() + panX, fit.centerY() + panY)
-            true
-        }
-        pm.show()
-    }
-
     private val scaler = android.view.ScaleGestureDetector(context, object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
         override fun onScale(d: android.view.ScaleGestureDetector): Boolean {
             zoomTo(zoom * d.scaleFactor, d.focusX, d.focusY)
@@ -389,7 +402,7 @@ class CardView(context: Context) : View(context) {
         override fun onDown(e: MotionEvent) = true
 
         override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-            if (zoom > 1.01f && chip.contains(e.x, e.y)) { chipMenu(); return true }
+            if (magnify) return true
             if (bitmap != null && dest.contains(e.x, e.y)) {
                 onTapCard?.invoke((e.x - dest.left) / dest.width(), (e.y - dest.top) / dest.height())
             }
@@ -397,12 +410,13 @@ class CardView(context: Context) : View(context) {
         }
 
         override fun onDoubleTap(e: MotionEvent): Boolean {
+            if (!magnify) return false
             if (zoom > 1.01f) resetZoom() else zoomTo(2f, e.x, e.y)
             return true
         }
 
         override fun onScroll(e1: MotionEvent?, e2: MotionEvent, dx: Float, dy: Float): Boolean {
-            if (zoom <= 1.01f || e2.pointerCount > 1) return false
+            if (!magnify || e2.pointerCount > 1) return false
             panX -= dx
             panY -= dy
             clampPan()
@@ -410,9 +424,6 @@ class CardView(context: Context) : View(context) {
             return true
         }
     })
-
-    /** Two fingers on the card while a text box is being edited: zoom and move the card instead. */
-    private var twoFinger = false
 
     /** This touch became a pinch. */
     private var multi = false
@@ -433,45 +444,45 @@ class CardView(context: Context) : View(context) {
     }
 
     override fun onTouchEvent(ev: MotionEvent): Boolean {
+        if (bitmap == null) return true
+        if (magnify) {
+            // Magnifier on: zoom and move only.
+            if (ev.actionMasked == MotionEvent.ACTION_DOWN) multi = false
+            scaler.onTouchEvent(ev)
+            if (ev.pointerCount >= 2 || scaler.isInProgress) {
+                if (!multi) {
+                    multi = true
+                    val cancel = MotionEvent.obtain(ev)
+                    cancel.action = MotionEvent.ACTION_CANCEL
+                    gestures.onTouchEvent(cancel)
+                    cancel.recycle()
+                }
+                twoFingerPan(ev)
+                return true
+            }
+            if (multi) return true
+            gestures.onTouchEvent(ev)
+            return true
+        }
         // Moving a layer on the card uses its own two-finger pinch, so it keeps every touch.
         editor?.let { e ->
             if (bitmap != null) return e.touch(ev, dest, resources.displayMetrics.density)
         }
         boxEditor?.let { e ->
-            if (bitmap != null) {
-                if (ev.actionMasked == MotionEvent.ACTION_POINTER_DOWN && !twoFinger) {
-                    // Second finger: stop the box drag and zoom instead.
-                    twoFinger = true
-                    val cancel = MotionEvent.obtain(ev)
-                    cancel.action = MotionEvent.ACTION_CANCEL
-                    e.touch(cancel, dest, resources.displayMetrics.density)
-                    cancel.recycle()
-                }
-                if (twoFinger) {
-                    scaler.onTouchEvent(ev)
-                    twoFingerPan(ev)
-                    if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) twoFinger = false
-                    return true
-                }
-                return e.touch(ev, dest, resources.displayMetrics.density)
-            }
+            return e.touch(ev, dest, resources.displayMetrics.density)
         }
-        if (bitmap == null) return true
+        // Zooming and moving the card is the magnifier's job now; here a touch is only a tap on the card.
         if (ev.actionMasked == MotionEvent.ACTION_DOWN) multi = false
-        scaler.onTouchEvent(ev)
-        if (ev.pointerCount >= 2 || scaler.isInProgress) {
+        if (ev.pointerCount >= 2) {
             if (!multi) {
-                // A pinch started: the one-finger gesture (tap, drag) is over.
                 multi = true
                 val cancel = MotionEvent.obtain(ev)
                 cancel.action = MotionEvent.ACTION_CANCEL
                 gestures.onTouchEvent(cancel)
                 cancel.recycle()
             }
-            twoFingerPan(ev)
             return true
         }
-        // After a pinch, the finger left on the card does nothing until it is lifted.
         if (multi) return true
         gestures.onTouchEvent(ev)
         return true

@@ -338,6 +338,7 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        setMagnify(false)
         super.onPause()
         handler.removeCallbacks(poll)
         autosave()
@@ -433,20 +434,56 @@ class MainActivity : Activity() {
         title.addView(name)
         title.addView(label("v${versionName()}", 11f, Theme.muted).apply { includeFontPadding = false; setPadding(0, dp(3), 0, 0) })
         row.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        fun action(kind: String, name: String, act: () -> Unit) {
-            val b = FrameLayout(this@MainActivity).apply {
-                background = Theme.field(dp(8).toFloat(), dp(1).toFloat() * 1.5f, dp(4).toFloat())
-                isClickable = true
-                contentDescription = name
-                setOnClickListener { act() }
-            }
-            b.addView(HotIcon(this@MainActivity, kind), FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
+        fun action(kind: String, name: String, act: () -> Unit): FrameLayout {
+            val b = headerButton(kind, name, act)
             row.addView(b, LinearLayout.LayoutParams(dp(44), dp(36)).apply { leftMargin = dp(10) })
+            return b
         }
+        magnifyBtn = action("zoom", "Magnifier") { setMagnify(!(cardView.magnify)) }
         action("clear", "Clear") { clearCard() }
         action("save", "Save") { saveMenu() }
         action("eye", "Preview") { showPreview() }
         addView(row, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    }
+
+    /** A header button: the slanted box with an icon. */
+    private fun headerButton(kind: String, name: String, act: () -> Unit) = FrameLayout(this).apply {
+        background = Theme.field(dp(8).toFloat(), dp(1).toFloat() * 1.5f, dp(4).toFloat())
+        isClickable = true
+        contentDescription = name
+        setOnClickListener { act() }
+        addView(HotIcon(this@MainActivity, kind), FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
+    }
+
+    private var magnifyBtn: FrameLayout? = null
+    private var magnifyPop: android.widget.PopupWindow? = null
+
+    /**
+     * The magnifier: while on, the card only zooms and moves (drag, pinch, double-tap), and a dropdown under the
+     * button offers Fit, zoom in and zoom out. Layer editing, the eraser and text boxes get no touches meanwhile.
+     */
+    private fun setMagnify(on: Boolean) {
+        if (!::cardView.isInitialized) return
+        cardView.magnify = on
+        val b = magnifyBtn ?: return
+        b.background = if (on) Theme.on(cut = dp(8).toFloat()) else Theme.field(dp(8).toFloat(), dp(1).toFloat() * 1.5f, dp(4).toFloat())
+        magnifyPop?.dismiss()
+        magnifyPop = null
+        if (!on) return
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun item(kind: String, name: String, act: () -> Unit) {
+            col.addView(headerButton(kind, name, act), LinearLayout.LayoutParams(dp(44), dp(36)).apply { topMargin = dp(6) })
+        }
+        item("fit", "Fit") { cardView.resetZoom() }
+        item("zoomin", "Zoom in") { cardView.zoomIn() }
+        item("zoomout", "Zoom out") { cardView.zoomOut() }
+        // Not focusable and not closed by outside touches: the card stays usable for moving and pinching.
+        val pop = android.widget.PopupWindow(col, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, false)
+        pop.isOutsideTouchable = false
+        pop.isClippingEnabled = true
+        pop.elevation = dp(6).toFloat()
+        b.post { if (cardView.magnify && !isFinishing) pop.showAsDropDown(b, 0, dp(2)) }
+        magnifyPop = pop
     }
 
     /** The Save button: one menu for the two ways to save the card. */
@@ -495,6 +532,7 @@ class MainActivity : Activity() {
     }
 
     private fun showTab(i: Int) {
+        if (i != 0) setMagnify(false)
         tab = i
         pages.forEachIndexed { n, p -> p.visibility = if (n == i) View.VISIBLE else View.GONE }
         tabIcons.forEachIndexed { n, ic -> ic.gradient = n == i }
