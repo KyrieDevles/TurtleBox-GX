@@ -105,6 +105,9 @@ class Editor(
     private val onBox: ((String, () -> Unit) -> Unit)? = null,
     /** Imports a font or pattern file into the card for the Layer Effects editor (kind, then the stored path or null). */
     private val importFile: ((String, (String?) -> Unit) -> Unit)? = null,
+    /** Sections that have an on/off switch in their header, and the value each switch sets. */
+    private val switchFor = mapOf("extgroup" to "extended", "overgroup" to "overframe")
+
     /** Fills a box with an image layer's row (the Overframe picture), for the layer type menu entry. */
     private val layerPanel: ((LinearLayout) -> Unit)? = null,
 ) {
@@ -431,7 +434,32 @@ class Editor(
                     if (!openSections.remove(f.name)) openSections.add(f.name)
                     paintHead()
                 }
-                card.addView(head, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                // A section with an on/off switch in its header (Extended, Overframe): off greys out the whole section,
+                // and turning one on turns the other off.
+                val switchKey = switchFor[f.name]
+                val headRow: View = if (switchKey == null) head else {
+                    val t = SkewToggle(activity)
+                    t.setOnClickListener {
+                        val on = (state.values[switchKey] ?: ctx.value(switchKey)) == "on"
+                        state.values[switchKey] = if (on) "" else "on"
+                        exclusive(switchKey, if (on) "" else "on")
+                        dimRules.forEach { it() }
+                        liveApply()
+                    }
+                    dimRules.add {
+                        val on = (state.values[switchKey] ?: ctx.value(switchKey)) == "on"
+                        t.on = on
+                        t.invalidate()
+                        for (i in 0 until body.childCount) greyOut(body.getChildAt(i), !on)
+                    }
+                    LinearLayout(activity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        addView(t, LinearLayout.LayoutParams(dp(44), dp(24)).apply { rightMargin = dp(12) })
+                        addView(head, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    }
+                }
+                card.addView(headRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
                 card.addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
                 box.addView(card, row())
                 Theme.unclip(card)
@@ -439,7 +467,8 @@ class Editor(
                 val saved = into
                 into = body
                 depth++
-                for (m in f.items.mapNotNull { find(it.second) }) {
+                // The switch items are drawn by the header, not as rows.
+                for (m in f.items.mapNotNull { find(it.second) }.filter { m -> switchFor.values.none { it == m.name } }) {
                     val t = into
                     val n0 = t.childCount
                     build(m)
@@ -728,7 +757,7 @@ class Editor(
                     if (f.name == "extopacity") {
                         // The Extended opacity is greyed out while the style is Normal.
                         val views = listOf(into.getChildAt(into.childCount - 2), into.getChildAt(into.childCount - 1))
-                        dimRules.add { views.forEach { greyOut(it, (state.values["extstyle"] ?: "normal") == "normal") } }
+                        dimRules.add { views.forEach { greyOut(it, (state.values["extended"] ?: "") != "on" || (state.values["extstyle"] ?: "normal") == "normal") } }
                         dimRules.last()()
                     }
                     if (AutoFit.groupFor(f.name) != null) {
