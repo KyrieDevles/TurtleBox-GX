@@ -1019,9 +1019,11 @@ class MainActivity : Activity() {
             st.files.remove(existing.origFile)
             ImageLayers.fit(existing, bw, bh, l.width, l.height)
         } else {
-            val id = ImageLayers.newId()
+            // The overframe is always the same layer, at index -4 (between the artwork and the box frame).
+            val overframe = replaceId == "overframe"
+            val id = if (overframe) "overframe" else ImageLayers.newId()
             val top = maxOf(l.elements.maxOfOrNull { it.index } ?: 0f, all.maxOfOrNull { it.z } ?: 0f)
-            val layer = Layer(id, "Layer ${all.size + 1}", top + 1f)
+            val layer = if (overframe) Layer(id, "Overframe", -4f) else Layer(id, "Layer ${all.size + 1}", top + 1f)
             ImageLayers.fit(layer, bw, bh, l.width, l.height)
             st.files[layer.file] = png
             all.add(layer)
@@ -1411,12 +1413,18 @@ class MainActivity : Activity() {
             this, l, st,
             onChanged = { renderState(st) },
             pickImage = { key ->
-                pendingImageKey = key
-                val font = l.datas[key]?.type == "fontfile"
-                startActivityForResult(
-                    Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(if (font) "*/*" else "image/*"),
-                    if (font) REQ_FONT else REQ_IMAGE,
-                )
+                if (key == "overframe") {
+                    // The overframe is an image layer (index -4), not a card picture.
+                    pendingLayerReplace = "overframe"
+                    startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), REQ_LAYER)
+                } else {
+                    pendingImageKey = key
+                    val font = l.datas[key]?.type == "fontfile"
+                    startActivityForResult(
+                        Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(if (font) "*/*" else "image/*"),
+                        if (font) REQ_FONT else REQ_IMAGE,
+                    )
+                }
             },
             onBox = { name, after -> beginBoxEdit(name, after) },
             importFile = { kind, done -> importForEffects(kind, done) },

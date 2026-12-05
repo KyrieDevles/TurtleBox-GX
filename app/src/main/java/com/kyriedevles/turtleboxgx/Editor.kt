@@ -38,7 +38,10 @@ import java.util.zip.ZipOutputStream
 class CardState(val values: MutableMap<String, String> = LinkedHashMap(), val files: MutableMap<String, ByteArray> = LinkedHashMap()) {
     companion object {
         fun from(set: CardSet?): CardState =
-            if (set == null) CardState() else CardState(LinkedHashMap(set.values), LinkedHashMap(set.files))
+            if (set == null) CardState() else CardState(LinkedHashMap(set.values), LinkedHashMap(set.files)).also { st ->
+                // Cards saved before the Artwork menu change: the removed Extended values become Normal.
+                if (st.values["image_type"] in setOf("white", "white50", "extendedfull")) st.values["image_type"] = ""
+            }
     }
 }
 
@@ -160,10 +163,37 @@ class Editor(
         val restores = ArrayList<() -> Unit>()
         val liveHandler = Handler(Looper.getMainLooper())
         var livePending = false
+        // Greyed-out rows: each rule sets its views from the current values, and runs again on every change.
+        val dimRules = ArrayList<() -> Unit>()
+        fun setEnabledTree(v: View, on: Boolean) {
+            v.isEnabled = on
+            if (v is ViewGroup) for (i in 0 until v.childCount) setEnabledTree(v.getChildAt(i), on)
+        }
+        fun greyOut(v: View, off: Boolean) {
+            v.alpha = if (off) 0.35f else 1f
+            setEnabledTree(v, !off)
+        }
+        // Artwork: Extended and Overframe are exclusive, and Art Type goes to Normal while either is on.
+        fun setVal(n: String, x: String) { if ((state.values[n] ?: "") != x) state.values[n] = x }
+        fun exclusive(name: String, v: String) {
+            when {
+                name == "extended" && v == "on" -> { setVal("overframe", ""); setVal("image_type", "") }
+                name == "overframe" && v == "on" -> { setVal("extended", ""); setVal("image_type", "") }
+                name == "image_type" && v != "" -> { setVal("extended", ""); setVal("overframe", "") }
+            }
+            // The overframe layer shows while Overframe is on and hides when it is off.
+            val all = ImageLayers.read(state.values)
+            val ov = all.firstOrNull { it.id == "overframe" }
+            if (ov != null && ov.vis != (state.values["overframe"] == "on")) {
+                ov.vis = state.values["overframe"] == "on"
+                ImageLayers.write(state.values, all)
+            }
+        }
+
         fun liveApply() {
             if (livePending) return
             livePending = true
-            liveHandler.postDelayed({ livePending = false; onChanged() }, 90)
+            liveHandler.postDelayed({ livePending = false; dimRules.forEach { it() }; onChanged() }, 90)
         }
         // Changes show on the card at once; Cancel puts the old values back.
         val tracked = HashSet<String>()
@@ -630,6 +660,9 @@ class Editor(
                                 chosen = v
                                 paint()
                                 state.values[f.name] = chosen
+                                exclusive(f.name, chosen)
+                                // Overframe needs its picture: ask for one when there is no overframe layer yet.
+                                if (f.name == "overframe" && chosen == "on" && ImageLayers.read(state.values).none { it.id == "overframe" }) pickImage("overframe")
                                 liveApply()
                                 if (whole) refreshSel()
                             }
@@ -685,6 +718,12 @@ class Editor(
                         if (tag != null && selActive()) { applySel(tag, null, null, null); true } else false
                     })
                     if (tag != null) { selRows.add(SelRow(f.name, tag, r)); selNames.add(f.name) }
+                    if (f.name == "extopacity") {
+                        // The Extended opacity is greyed out while the style is Normal.
+                        val views = listOf(into.getChildAt(into.childCount - 2), into.getChildAt(into.childCount - 1))
+                        dimRules.add { views.forEach { greyOut(it, (state.values["extstyle"] ?: "normal") == "normal") } }
+                        dimRules.last()()
+                    }
                     if (AutoFit.groupFor(f.name) != null) {
                         autoRows[f.name] = r
                         autoOf(f.name)?.let { g -> r.show(g.values[f.name] ?: start, true) }
@@ -1415,6 +1454,7 @@ class Editor(
     private fun baseSliderRange(name: String): Pair<Int, Int>? {
         val n = name.lowercase()
         return when {
+            n.startsWith("extopacity") || n.startsWith("overopacity") -> 0 to 100
             n.startsWith("condense") -> 30 to 100
             n.startsWith("maxsize") -> 50 to 120
             n.startsWith("minsize") -> 0 to 100

@@ -107,7 +107,7 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
             val vis = e.visible
             if (vis != null && !Expr.eval(vis, ctx)) continue
             if (ovr[ElementOverrides.nameOf(e)]?.hidden == true) continue
-            val op = ovr[ElementOverrides.nameOf(e)]?.opacity
+            val op = ovr[ElementOverrides.nameOf(e)]?.opacity ?: cardOpacity(e, ctx)
             // An image with a blend mode takes its opacity on the paint: inside its own layer it would blend with
             // nothing (the card under it would not be part of that layer).
             val blended = e.kind == "image" && blendOf(e) != null
@@ -432,6 +432,16 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
             "lineardodge", "add" -> android.graphics.BlendMode.PLUS
             else -> null
         }
+    }
+
+    /** Opacity the card's own settings give a background (the Extended and Overframe pictures), in 0..1, or null. */
+    private fun cardOpacity(e: Element, ctx: Ctx): Float? {
+        val key = when (e.attrs["id"]) {
+            "extended-bg" -> "extopacity"
+            "overframe-bg" -> "overopacity"
+            else -> return null
+        }
+        return ctx.value(key).toFloatOrNull()?.div(100f)
     }
 
     private fun drawImage(c: Canvas, e: Element, opacity: Float = 1f) {
