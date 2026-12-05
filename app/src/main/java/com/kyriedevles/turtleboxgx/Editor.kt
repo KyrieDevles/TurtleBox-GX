@@ -105,12 +105,12 @@ class Editor(
     private val onBox: ((String, () -> Unit) -> Unit)? = null,
     /** Imports a font or pattern file into the card for the Layer Effects editor (kind, then the stored path or null). */
     private val importFile: ((String, (String?) -> Unit) -> Unit)? = null,
-    /** Sections that have an on/off switch in their header, and the value each switch sets. */
-    private val switchFor = mapOf("extgroup" to "extended", "overgroup" to "overframe")
-
     /** Fills a box with an image layer's row (the Overframe picture), for the layer type menu entry. */
     private val layerPanel: ((LinearLayout) -> Unit)? = null,
 ) {
+    /** Sections that have an on/off switch in their header, and the value each switch sets. */
+    private val switchFor = mapOf("extgroup" to "extended", "overgroup" to "overframe")
+
     companion object {
         /** The height the user last dragged a docked menu to, kept for the session (0 = half the screen). */
         var dockH = 0
