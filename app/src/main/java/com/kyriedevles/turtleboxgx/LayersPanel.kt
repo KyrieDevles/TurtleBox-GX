@@ -232,7 +232,23 @@ class LayersPanel(
         return card
     }
 
+    /** The Overframe picture's row, shown inside the Artwork menu (see [embedOverframe]). */
+    private var embedInto: LinearLayout? = null
+
+    /** Puts the overframe layer's row into [box] (the Artwork menu) instead of the Layers list. */
+    fun embedOverframe(box: LinearLayout) {
+        embedInto = box
+        renderEmbedded(box)
+    }
+
+    private fun renderEmbedded(box: LinearLayout) {
+        box.removeAllViews()
+        val l = layers().firstOrNull { it.id == "overframe" } ?: return
+        box.addView(layerRow(l, layers(), embedded = true))
+    }
+
     fun refresh() {
+        embedInto?.let { renderEmbedded(it); return }
         if (dlg == null) return
         list.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
         list.removeAllViews()
@@ -263,7 +279,11 @@ class LayersPanel(
 
     private fun fmt(v: Float) = if (v == Math.rint(v.toDouble()).toFloat()) v.toInt().toString() else String.format(java.util.Locale.US, "%.2f", v)
 
-    private fun layerRow(l: Layer, all: List<Layer>): View {
+    /**
+     * One layer's row. [embedded]: the Artwork menu's copy of the overframe picture, which is shown and hidden by the
+     * Overframe toggle, so it has no index, visibility dot, Duplicate or Delete.
+     */
+    private fun layerRow(l: Layer, all: List<Layer>, embedded: Boolean = false): View {
         val isOpen = open.contains(l.id)
         val card = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
@@ -279,7 +299,7 @@ class LayersPanel(
         val mid = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(activity.dpx(10), 0, activity.dpx(6), 0) }
         mid.addView(activity.tv(l.name, 14f, Color.WHITE, true).apply { setSingleLine(true); ellipsize = android.text.TextUtils.TruncateAt.END })
         val kind = if (l.isText) (if (TextLayers.isPoint(st.values, l.id)) "Point text · " else "Box text · ") else ""
-        mid.addView(activity.tv(kind + if (l.vis) "Visible · ${(l.opacity * 100).toInt()}%" else "Hidden", 11f, DIM))
+        mid.addView(activity.tv(if (embedded) "Picture · ${(l.opacity * 100).toInt()}%" else kind + if (l.vis) "Visible · ${(l.opacity * 100).toInt()}%" else "Hidden", 11f, DIM))
         head.addView(mid, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val zBox = EditText(activity).apply {
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED
@@ -307,16 +327,18 @@ class LayersPanel(
             setOnEditorActionListener { v, a, _ -> if (a == EditorInfo.IME_ACTION_DONE) { apply(); v.clearFocus(); true } else false }
             setOnFocusChangeListener { _, f -> if (!f) apply() }
         }
-        head.addView(zBox, LinearLayout.LayoutParams(activity.dpx(58), activity.dpx(34)))
-        head.addView(activity.tv(if (l.vis) "●" else "○", 20f, if (l.vis) PINK else Color.parseColor("#6f4a5f"), true).apply {
-            gravity = Gravity.CENTER
-            setOnClickListener {
-                val cur = layers()
-                cur.firstOrNull { it.id == l.id }?.let { it.vis = !it.vis }
-                save(cur)
-                refresh()
-            }
-        }, LinearLayout.LayoutParams(activity.dpx(36), activity.dpx(40)))
+        if (!embedded) {
+            head.addView(zBox, LinearLayout.LayoutParams(activity.dpx(58), activity.dpx(34)))
+            head.addView(activity.tv(if (l.vis) "●" else "○", 20f, if (l.vis) PINK else Color.parseColor("#6f4a5f"), true).apply {
+                gravity = Gravity.CENTER
+                setOnClickListener {
+                    val cur = layers()
+                    cur.firstOrNull { it.id == l.id }?.let { it.vis = !it.vis }
+                    save(cur)
+                    refresh()
+                }
+            }, LinearLayout.LayoutParams(activity.dpx(36), activity.dpx(40)))
+        }
         card.addView(head)
         if (isOpen) {
             fun mut(f: (Layer) -> Unit) {
@@ -324,13 +346,15 @@ class LayersPanel(
                 cur.firstOrNull { it.id == l.id }?.let(f)
                 save(cur)
             }
-            val step = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            step.addView(activity.tv("Index (higher = in front)", 12f, SOFT), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            step.addView(activity.pillBtn("−", PINK) { mut { it.z -= 1f }; refresh() }, LinearLayout.LayoutParams(activity.dpx(40), activity.dpx(34)))
-            step.addView(activity.pillBtn("+", PINK) { mut { it.z += 1f }; refresh() }, LinearLayout.LayoutParams(activity.dpx(40), activity.dpx(34)).apply { leftMargin = activity.dpx(8) })
-            card.addView(step, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = activity.dpx(10) })
+            if (!embedded) {
+                val step = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                step.addView(activity.tv("Index (higher = in front)", 12f, SOFT), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                step.addView(activity.pillBtn("−", PINK) { mut { it.z -= 1f }; refresh() }, LinearLayout.LayoutParams(activity.dpx(40), activity.dpx(34)))
+                step.addView(activity.pillBtn("+", PINK) { mut { it.z += 1f }; refresh() }, LinearLayout.LayoutParams(activity.dpx(40), activity.dpx(34)).apply { leftMargin = activity.dpx(8) })
+                card.addView(step, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = activity.dpx(10) })
+            }
             val opHead = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
-            opHead.addView(activity.tv("Opacity", 12f, SOFT), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            opHead.addView(activity.tv(if (embedded) "Picture opacity" else "Opacity", 12f, SOFT), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             val opVal = activity.tv("${(l.opacity * 100).toInt()}%", 12f, PINK, true)
             opHead.addView(opVal)
             card.addView(opHead, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = activity.dpx(8) })
@@ -372,9 +396,13 @@ class LayersPanel(
                 card.addView(r3, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = activity.dpx(8) })
             }
             val r2 = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
-            r2.addView(activity.pillBtn("Rename", PINK) { rename(l) }, LinearLayout.LayoutParams(0, activity.dpx(38), 1f).apply { rightMargin = activity.dpx(4) })
-            r2.addView(activity.pillBtn("Duplicate", PINK) { duplicate(l) }, LinearLayout.LayoutParams(0, activity.dpx(38), 1f).apply { leftMargin = activity.dpx(4); rightMargin = activity.dpx(4) })
-            r2.addView(activity.pillBtn("Delete", Color.parseColor("#ff4d6d")) { delete(l) }, LinearLayout.LayoutParams(0, activity.dpx(38), 1f).apply { leftMargin = activity.dpx(4) })
+            if (embedded) {
+                r2.addView(activity.pillBtn("Rename", PINK) { rename(l) }, LinearLayout.LayoutParams(0, activity.dpx(38), 1f))
+            } else {
+                r2.addView(activity.pillBtn("Rename", PINK) { rename(l) }, LinearLayout.LayoutParams(0, activity.dpx(38), 1f).apply { rightMargin = activity.dpx(4) })
+                r2.addView(activity.pillBtn("Duplicate", PINK) { duplicate(l) }, LinearLayout.LayoutParams(0, activity.dpx(38), 1f).apply { leftMargin = activity.dpx(4); rightMargin = activity.dpx(4) })
+                r2.addView(activity.pillBtn("Delete", Color.parseColor("#ff4d6d")) { delete(l) }, LinearLayout.LayoutParams(0, activity.dpx(38), 1f).apply { leftMargin = activity.dpx(4) })
+            }
             card.addView(r2, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = activity.dpx(8) })
         }
         return card

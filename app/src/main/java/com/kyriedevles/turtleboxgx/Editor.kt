@@ -105,6 +105,8 @@ class Editor(
     private val onBox: ((String, () -> Unit) -> Unit)? = null,
     /** Imports a font or pattern file into the card for the Layer Effects editor (kind, then the stored path or null). */
     private val importFile: ((String, (String?) -> Unit) -> Unit)? = null,
+    /** Fills a box with an image layer's row (the Overframe picture), for the layer type menu entry. */
+    private val layerPanel: ((LinearLayout) -> Unit)? = null,
 ) {
     companion object {
         /** The height the user last dragged a docked menu to, kept for the session (0 = half the screen). */
@@ -574,6 +576,11 @@ class Editor(
             if (!inlineSlider) into.addView(label(f.desc?.takeIf { it.isNotBlank() } ?: f.name))
             val current = state.values[f.name] ?: ctx.value(f.name)
             when {
+                f.type == "layerpanel" -> {
+                    val box = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+                    layerPanel?.invoke(box)
+                    into.addView(box, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                }
                 f.type == "image" -> {
                     val b = hotButton("Choose image…")
                     b.setOnClickListener { commitAll(commits); pickImage(f.name) }

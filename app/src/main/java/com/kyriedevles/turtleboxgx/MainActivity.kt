@@ -961,21 +961,7 @@ class MainActivity : Activity() {
                 }
                 cardView.invalidate()
             },
-            editEffects = { layer ->
-                // The same Layer Effects editor as text, around the picture's shape; back to Layers when done.
-                NameStyleEditor(
-                    this, l, st, "style_il${layer.id}", { renderState(st) },
-                    { maps ->
-                        val a = Assets(zipFile, st.files, cacheDir, selectedTemplate.ifBlank { null }, templateAssetDir())
-                        try {
-                            Renderer(l, Ctx(l, st.values), a, st.values).previewImage(maps, layer, 360, 110)
-                        } finally {
-                            a.close()
-                        }
-                    },
-                    { kind, done -> importForEffects(kind, done) },
-                ) { openLayers() }.show()
-            },
+            editEffects = { layer -> editLayerEffects(layer) { openLayers() } },
             editText = { layer ->
                 layersPanel?.close()
                 openEditor("layermenu_" + TextLayers.tm(layer.id))
@@ -983,6 +969,42 @@ class MainActivity : Activity() {
         )
         layersPanel = panel
         panel.show()
+    }
+
+    /** Layer Effects for a picture layer, around its shape; [back] runs when it is closed. */
+    private fun editLayerEffects(layer: Layer, back: () -> Unit) {
+        val l = layout ?: return
+        val st = state ?: return
+        // The same Layer Effects editor as text, around the picture's shape.
+        NameStyleEditor(
+            this, l, st, "style_il${layer.id}", { renderState(st) },
+            { maps ->
+                val a = Assets(zipFile, st.files, cacheDir, selectedTemplate.ifBlank { null }, templateAssetDir())
+                try {
+                    Renderer(l, Ctx(l, st.values), a, st.values).previewImage(maps, layer, 360, 110)
+                } finally {
+                    a.close()
+                }
+            },
+            { kind, done -> importForEffects(kind, done) },
+        ) { back() }.show()
+    }
+
+    /** The Overframe picture's row inside the Artwork menu: the same row as on the Layers page, minus its index and duplicate/delete. */
+    private fun overframePanel(box: LinearLayout) {
+        val l = layout ?: return
+        val st = state ?: return
+        LayersPanel(
+            this, l, st,
+            onChanged = { renderState(st) },
+            pickImage = { replaceId ->
+                pendingLayerReplace = replaceId
+                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), REQ_LAYER)
+            },
+            startEdit = { layer, all -> beginLayerEdit(layer, all) },
+            startErase = { layer, all -> beginLayerEdit(layer, all, erase = true) },
+            editEffects = { layer -> editLayerEffects(layer) { } },
+        ).embedOverframe(box)
     }
 
     /** Adds a point text layer in the middle of the card, in front of everything, and opens its settings. */
@@ -1427,6 +1449,7 @@ class MainActivity : Activity() {
                 }
             },
             onBox = { name, after -> beginBoxEdit(name, after) },
+            layerPanel = { box -> overframePanel(box) },
             importFile = { kind, done -> importForEffects(kind, done) },
             onTop = { topY ->
                 if (topY < 0) {
