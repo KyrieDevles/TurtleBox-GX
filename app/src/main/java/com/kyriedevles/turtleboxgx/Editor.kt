@@ -455,6 +455,7 @@ class Editor(
                     LinearLayout(activity).apply {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
+                        Theme.unclip(this) // the switch's shadow reaches past its own bounds
                         addView(t, LinearLayout.LayoutParams(dp(44), dp(24)).apply { rightMargin = dp(12) })
                         addView(head, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                     }
@@ -611,6 +612,7 @@ class Editor(
                 f.type == "layerpanel" -> {
                     val box = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
                     layerPanel?.invoke(box)
+                    Theme.noClip(box) // the pill buttons' shadows reach past the row
                     into.addView(box, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
                 }
                 f.type == "image" -> {

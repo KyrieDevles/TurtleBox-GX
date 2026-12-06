@@ -245,6 +245,7 @@ class LayersPanel(
         box.removeAllViews()
         val l = layers().firstOrNull { it.id == "overframe" } ?: return
         box.addView(layerRow(l, layers(), embedded = true))
+        Theme.noClip(box) // the pill buttons' shadows reach past the row
     }
 
     fun refresh() {
