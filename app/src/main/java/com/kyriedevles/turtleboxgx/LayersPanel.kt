@@ -243,14 +243,14 @@ class LayersPanel(
 
     private fun renderEmbedded(box: LinearLayout) {
         box.removeAllViews()
-        Theme.noClip(box) // the pill buttons' shadows reach past the row
         val l = layers().firstOrNull { it.id == "overframe" }
         if (l == null) {
             // No picture yet: the same "+ Image" as the Layers page, which fills the overframe layer.
             box.addView(activity.pillBtn("+  Image", PINK) { pickImage("overframe") }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, activity.dpx(40)))
-            return
+        } else {
+            box.addView(layerRow(l, layers(), embedded = true))
         }
-        box.addView(layerRow(l, layers(), embedded = true))
+        Theme.noClip(box) // the pill buttons' shadows reach past the row; this must run after the row is added
     }
 
     fun refresh() {
