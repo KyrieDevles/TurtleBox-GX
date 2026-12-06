@@ -98,7 +98,7 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
         c.scale(scale, scale)
         // The card can move a built-in part to another index and fade it (Layers, dashed rows).
         val ovr = ElementOverrides.read(values)
-        fun idx(e: Element) = ovr[ElementOverrides.nameOf(e)]?.index ?: e.index
+        fun idx(e: Element) = ovr[ElementOverrides.nameOf(e)]?.index ?: e.indexFor(ctx)
         val sorted = layout.elements.filter { part == 0 || (part == 1) == (idx(it) <= splitZ) }.sortedWith(compareBy<Element> { idx(it) }.thenBy { it.order })
         val layers = ImageLayers.read(values).filter { it.vis && it.id != hideLayerId && (part == 0 || (part == 1) == (it.z <= splitZ)) }.sortedBy { it.z }
         var li = 0

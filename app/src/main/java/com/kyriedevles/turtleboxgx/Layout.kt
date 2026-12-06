@@ -37,6 +37,8 @@ class Element(val kind: String, val attrs: MutableMap<String, String>, val order
     val colors = ArrayList<Cond<String>>()
     val aligns = ArrayList<Cond<String>>()
     val fonts = ArrayList<Cond<FontSpec>>()
+    /** `<index when="...">N</index>` children: the first one whose condition holds sets the index on this card. */
+    val indexes = ArrayList<Cond<String>>()
     val options = HashMap<String, String>()
     var visible: String? = null
 
@@ -44,6 +46,14 @@ class Element(val kind: String, val attrs: MutableMap<String, String>, val order
     var label: String? = null
     var text: String = ""
     val index: Float get() = attrs["index"]?.toFloatOrNull() ?: 0f
+
+    /** The index for this card: the first `<index>` child that holds (its value may use {{placeholders}}), else the index attribute. */
+    fun indexFor(ctx: Ctx): Float {
+        for (c in indexes) {
+            if (c.whenExpr == null || Expr.eval(c.whenExpr, ctx)) return ctx.sub(c.value).trim().toFloatOrNull() ?: index
+        }
+        return index
+    }
 }
 
 /** One tile of the Card page's edit dock: opens the menu `menu` (or `@layers`). `status` may hold {{names}}. */
@@ -225,6 +235,7 @@ object LayoutParser {
             "src" -> e.srcs.add(Cond(whenExpr, p.nextText().trim()))
             "color" -> e.colors.add(Cond(whenExpr, p.nextText().trim()))
             "align" -> e.aligns.add(Cond(whenExpr, p.nextText().trim()))
+            "index" -> e.indexes.add(Cond(whenExpr, p.nextText().trim()))
             "visible" -> e.visible = p.nextText().trim()
             "text" -> e.text = p.nextText()
             else -> if (p.isEmptyElementTag.not()) e.options[n] = p.nextText().trim()

@@ -115,13 +115,13 @@ class LayersPanel(
             val vis = e.visible
             if (vis != null && !try { Expr.eval(vis, ctx) } catch (x: Exception) { true }) continue
             val name = ElementOverrides.nameOf(e)
-            seen.add(name to (ovr[name]?.index ?: e.index))
+            seen.add(name to (ovr[name]?.index ?: e.indexFor(ctx)))
         }
         return seen.toList()
     }
 
     /** The layout's own index of a part (what Reset goes back to). */
-    private fun layoutIndex(name: String): Float? = layout.elements.firstOrNull { ElementOverrides.nameOf(it) == name }?.index
+    private fun layoutIndex(name: String): Float? = layout.elements.firstOrNull { ElementOverrides.nameOf(it) == name }?.indexFor(Ctx(layout, st.values))
 
     private fun elementRow(name: String, z: Float): View {
         val key = "el:$name"
