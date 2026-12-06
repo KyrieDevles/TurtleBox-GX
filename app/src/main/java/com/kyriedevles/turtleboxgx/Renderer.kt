@@ -354,7 +354,7 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
     fun styledText(key: String): String {
         val rx = Regex("\\{\\{\\s*" + Regex.escape(key) + "\\s*\\}\\}")
         val e = layout.elements.firstOrNull { el -> el.options["namestyle"]?.let { rx.containsMatchIn(it) } == true } ?: return ""
-        return ctx.sub(e.text)
+        return ctx.sub(e.resolve("text", ctx, e.text) ?: "")
     }
 
     fun previewName(maps: List<Map<String, String>?>, w: Int, h: Int, sample: String = "Card Name", fontFile: String? = null, color: Int? = null): List<Bitmap> {
@@ -436,6 +436,8 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
 
     /** Opacity the card's own settings give a background (the Extended and Overframe pictures), in 0..1, or null. */
     private fun cardOpacity(e: Element, ctx: Ctx): Float? {
+        // <opacity when="...">: percent, 0 to 100, as the Extended and Overframe sliders.
+        e.resolve("opacity", ctx, null)?.let { v -> v.toFloatOrNull()?.let { return (it / 100f).coerceIn(0f, 1f) } }
         val key = when (e.attrs["id"]) {
             "extended-bg" -> "extopacity"
             "overframe-bg" -> "overopacity"
@@ -447,8 +449,8 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
     private fun drawImage(c: Canvas, e: Element, opacity: Float = 1f) {
         val size = pick(e.sizes) ?: return
         val rect = RectF(size.left, size.top, size.left + size.width, size.top + size.height)
-        val click = e.attrs["click"]
-        e.attrs["background"]?.let { bg ->
+        val click = e.resolve("click", ctx)
+        e.resolve("background", ctx)?.let { bg ->
             try {
                 val p = Paint().apply { color = Color.parseColor(bg) }
                 c.drawRect(rect, p)
@@ -467,7 +469,7 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
         }
         val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
         var dest = rect
-        if (e.attrs["scaleType"].equals("FIT_CENTER", ignoreCase = true) && bmp.width > 0 && bmp.height > 0) {
+        if (e.resolve("scaleType", ctx).equals("FIT_CENTER", ignoreCase = true) && bmp.width > 0 && bmp.height > 0) {
             val k = minOf(rect.width() / bmp.width, rect.height() / bmp.height)
             val w = bmp.width * k
             val h = bmp.height * k
@@ -493,8 +495,8 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
             boxes[bd] = RectF(size.left, size.top, size.left + size.width, size.top + size.height)
             parseBox(values[bd])?.let { size = it }
         }
-        e.attrs["click"]?.let { hits.add(Hit(it, RectF(size.left, size.top, size.left + size.width, size.top + size.height))) }
-        var text = ctx.sub(e.text)
+        e.resolve("click", ctx)?.let { hits.add(Hit(it, RectF(size.left, size.top, size.left + size.width, size.top + size.height))) }
+        var text = ctx.sub(e.resolve("text", ctx, e.text) ?: "")
         if (text.isBlank()) return
         // Whole-box character styles from <allcaps> and <italic> children (values "on" or "off").
         fun flag(key: String) = ctx.sub(e.options[key] ?: "").trim().equals("on", ignoreCase = true)
@@ -535,7 +537,7 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
             "ragleft" in flags -> 0
             else -> -1
         }
-        val singleLine = e.attrs["singleline"] == "true"
+        val singleLine = e.resolve("singleline", ctx) == "true"
         var v = when {
             "vcenter" in flags || "center" in flags || "center_vertical" in flags -> 0.5f
             else -> 0f
@@ -583,7 +585,7 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
         }
 
         fun num(key: String): Float = ctx.sub(e.options[key] ?: "").trim().toFloatOrNull() ?: 0f
-        val baseSpacing = e.attrs["line-space-scale"]?.toFloatOrNull() ?: 1f
+        val baseSpacing = e.resolve("line-space-scale", ctx)?.toFloatOrNull() ?: 1f
         val spacing = baseSpacing * (num("linespace").takeIf { it > 0f } ?: 1f) * ((num("leading").takeIf { it > 0f } ?: 100f) / 100f)
         val opt = TextOptions(
             condense = num("condense"),
@@ -620,7 +622,7 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
         var body = indentText(text, num("indent"))
         // keepWord: do not break inside a word. The line breaker allows a break after "/", so glue it with a word joiner.
         // Not after the "/" of a closing tag (</i>, </b>): the joiner would break the tag before the engine reads it.
-        if (e.attrs["keepWord"] == "true") body = body.replace(Regex("(?<!<)/"), "/\u2060")
+        if (e.resolve("keepWord", ctx) == "true") body = body.replace(Regex("(?<!<)/"), "/\u2060")
         // <materials>: drawn as the text's first paragraph, as in the Photoshop template (cards move the value into the
         // text when they open; see MainActivity.migrateMaterials). The old separate row is no longer used.
         ctx.sub(e.options["materials"] ?: "").replace("\n", " ").trim().takeIf { it.isNotEmpty() && !it.startsWith("{{") }?.let { body = "$it\n$body" }
@@ -655,7 +657,7 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
             engine.draw(c, size.left, top, h)
         }
         if (engine.hiddenLines > 0) {
-            val what = drawingLayer?.name ?: e.label ?: e.attrs["click"] ?: "text"
+            val what = drawingLayer?.name ?: e.label ?: e.resolve("click", ctx) ?: "text"
             overset.add("$what: ${engine.hiddenLines} line${if (engine.hiddenLines == 1) "" else "s"} hidden")
         }
         probeName?.let { pn ->

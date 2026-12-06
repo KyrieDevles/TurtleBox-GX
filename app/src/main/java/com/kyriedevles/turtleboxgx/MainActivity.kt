@@ -2133,7 +2133,7 @@ class MainActivity : Activity() {
     private fun artAspect(l: Layout, st: CardState, key: String): Float? {
         val ctx = Ctx(l, st.values)
         for (e in l.elements) {
-            if (e.kind != "image" || e.attrs["click"] != key) continue
+            if (e.kind != "image" || e.resolve("click", ctx) != key) continue
             for (c in e.sizes) {
                 val w = c.whenExpr
                 if (w == null || Expr.eval(w, ctx)) {

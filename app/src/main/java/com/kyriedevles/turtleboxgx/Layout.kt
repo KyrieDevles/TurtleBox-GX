@@ -39,6 +39,8 @@ class Element(val kind: String, val attrs: MutableMap<String, String>, val order
     val fonts = ArrayList<Cond<FontSpec>>()
     /** `<index when="...">N</index>` children: the first one whose condition holds sets the index on this card. */
     val indexes = ArrayList<Cond<String>>()
+    /** `<name when="...">value</name>` children for the other per-card settings (see [resolve]). */
+    val conds = HashMap<String, ArrayList<Cond<String>>>()
     val options = HashMap<String, String>()
     var visible: String? = null
 
@@ -46,6 +48,14 @@ class Element(val kind: String, val attrs: MutableMap<String, String>, val order
     var label: String? = null
     var text: String = ""
     val index: Float get() = attrs["index"]?.toFloatOrNull() ?: 0f
+
+    /** A setting for this card: the first `<name>` child whose condition holds, else [fallback] (the attribute). The value is raw. */
+    fun resolve(name: String, ctx: Ctx, fallback: String? = attrs[name]): String? {
+        conds[name]?.let { list ->
+            for (c in list) if (c.whenExpr == null || Expr.eval(c.whenExpr, ctx)) return c.value
+        }
+        return fallback
+    }
 
     /** The index for this card: the first `<index>` child that holds (its value may use {{placeholders}}), else the index attribute. */
     fun indexFor(ctx: Ctx): Float {
@@ -237,7 +247,12 @@ object LayoutParser {
             "align" -> e.aligns.add(Cond(whenExpr, p.nextText().trim()))
             "index" -> e.indexes.add(Cond(whenExpr, p.nextText().trim()))
             "visible" -> e.visible = p.nextText().trim()
-            "text" -> e.text = p.nextText()
+            "text" -> {
+                val t = p.nextText()
+                if (whenExpr == null) e.text = t else e.conds.getOrPut("text") { ArrayList() }.add(Cond(whenExpr, t))
+            }
+            "click", "background", "opacity", "singleline", "line-space-scale", "keepWord", "scaleType" ->
+                e.conds.getOrPut(n) { ArrayList() }.add(Cond(whenExpr, p.nextText().trim()))
             else -> if (p.isEmptyElementTag.not()) e.options[n] = p.nextText().trim()
         }
     }
