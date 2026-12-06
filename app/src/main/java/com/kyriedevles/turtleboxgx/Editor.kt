@@ -477,6 +477,9 @@ class Editor(
                 depth--
                 into = saved
                 paintHead()
+                // Set the switch and the greyed-out rows from the saved values when the menu opens (the rules otherwise
+                // run only on a change, so the switch showed Off while the option was still on).
+                if (switchKey != null) dimRules.forEach { it() }
                 return
             }
             headings[f.name]?.takeIf { depth > 0 }?.let { h ->
