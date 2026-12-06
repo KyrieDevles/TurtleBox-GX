@@ -990,11 +990,14 @@ class MainActivity : Activity() {
         ) { back() }.show()
     }
 
+    /** The Overframe row inside the open Artwork menu, kept so it can refresh when the picture changes. */
+    private var overframeRow: LayersPanel? = null
+
     /** The Overframe picture's row inside the Artwork menu: the same row as on the Layers page, minus its index and duplicate/delete. */
     private fun overframePanel(box: LinearLayout) {
         val l = layout ?: return
         val st = state ?: return
-        LayersPanel(
+        overframeRow = LayersPanel(
             this, l, st,
             onChanged = { renderState(st) },
             pickImage = { replaceId ->
@@ -1004,7 +1007,8 @@ class MainActivity : Activity() {
             startEdit = { layer, all -> beginLayerEdit(layer, all) },
             startErase = { layer, all -> beginLayerEdit(layer, all, erase = true) },
             editEffects = { layer -> editLayerEffects(layer) { } },
-        ).embedOverframe(box)
+        )
+        overframeRow?.embedOverframe(box)
     }
 
     /** Adds a point text layer in the middle of the card, in front of everything, and opens its settings. */
@@ -1053,6 +1057,7 @@ class MainActivity : Activity() {
         ImageLayers.write(st.values, all)
         renderState(st)
         layersPanel?.refresh()
+        overframeRow?.refresh()
     }
 
     private fun handleLayerImage(uri: Uri) {

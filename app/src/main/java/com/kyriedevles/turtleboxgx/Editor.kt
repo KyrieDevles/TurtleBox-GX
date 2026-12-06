@@ -612,7 +612,6 @@ class Editor(
                 f.type == "layerpanel" -> {
                     val box = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
                     layerPanel?.invoke(box)
-                    Theme.noClip(box) // the pill buttons' shadows reach past the row
                     into.addView(box, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
                 }
                 f.type == "image" -> {
@@ -763,7 +762,6 @@ class Editor(
                         // The Extended opacity is greyed out while the style is Normal.
                         val views = listOf(into.getChildAt(into.childCount - 2), into.getChildAt(into.childCount - 1))
                         dimRules.add { views.forEach { greyOut(it, (state.values["extended"] ?: "") != "on" || (state.values["extstyle"] ?: "normal") == "normal") } }
-                        dimRules.last()()
                     }
                     if (AutoFit.groupFor(f.name) != null) {
                         autoRows[f.name] = r
