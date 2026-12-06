@@ -287,7 +287,7 @@ class LayersPanel(
 
     /**
      * One layer's row. [embedded]: the Artwork menu's copy of the overframe picture, which is shown and hidden by the
-     * Overframe toggle, so it has no index, visibility dot, Duplicate or Delete.
+     * Overframe toggle, so it has no index, visibility dot or Duplicate. Delete removes the picture.
      */
     private fun layerRow(l: Layer, all: List<Layer>, embedded: Boolean = false): View {
         val isOpen = open.contains(l.id)
@@ -403,7 +403,8 @@ class LayersPanel(
             }
             val r2 = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
             if (embedded) {
-                r2.addView(activity.pillBtn("Rename", PINK) { rename(l) }, LinearLayout.LayoutParams(0, activity.dpx(38), 1f))
+                r2.addView(activity.pillBtn("Rename", PINK) { rename(l) }, LinearLayout.LayoutParams(0, activity.dpx(38), 1f).apply { rightMargin = activity.dpx(4) })
+                r2.addView(activity.pillBtn("Delete", Color.parseColor("#ff4d6d")) { delete(l) }, LinearLayout.LayoutParams(0, activity.dpx(38), 1f).apply { leftMargin = activity.dpx(4) })
             } else {
                 r2.addView(activity.pillBtn("Rename", PINK) { rename(l) }, LinearLayout.LayoutParams(0, activity.dpx(38), 1f).apply { rightMargin = activity.dpx(4) })
                 r2.addView(activity.pillBtn("Duplicate", PINK) { duplicate(l) }, LinearLayout.LayoutParams(0, activity.dpx(38), 1f).apply { leftMargin = activity.dpx(4); rightMargin = activity.dpx(4) })
