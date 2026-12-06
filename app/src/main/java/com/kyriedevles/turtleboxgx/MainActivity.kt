@@ -990,6 +990,15 @@ class MainActivity : Activity() {
         ) { back() }.show()
     }
 
+    /** The Artwork menu's editor: an Overframe Move, Eraser or Layer Effects closes it and reopens it afterwards. */
+    private var currentEditor: Editor? = null
+
+    private fun hideArtworkMenu() {
+        currentEditor?.menuDialog?.dismiss()
+    }
+
+    private fun reopenArtworkMenu() = openEditor("artwork")
+
     /** The Overframe row inside the open Artwork menu, kept so it can refresh when the picture changes. */
     private var overframeRow: LayersPanel? = null
 
@@ -1004,9 +1013,9 @@ class MainActivity : Activity() {
                 pendingLayerReplace = replaceId
                 startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), REQ_LAYER)
             },
-            startEdit = { layer, all -> beginLayerEdit(layer, all) },
-            startErase = { layer, all -> beginLayerEdit(layer, all, erase = true) },
-            editEffects = { layer -> editLayerEffects(layer) { } },
+            startEdit = { layer, all -> hideArtworkMenu(); beginLayerEdit(layer, all, onFinish = { reopenArtworkMenu() }) },
+            startErase = { layer, all -> hideArtworkMenu(); beginLayerEdit(layer, all, erase = true, onFinish = { reopenArtworkMenu() }) },
+            editEffects = { layer -> hideArtworkMenu(); editLayerEffects(layer) { reopenArtworkMenu() } },
         )
         overframeRow?.embedOverframe(box)
     }
@@ -1083,7 +1092,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun beginLayerEdit(layer: Layer, all: List<Layer>, erase: Boolean = false) {
+    private fun beginLayerEdit(layer: Layer, all: List<Layer>, erase: Boolean = false, onFinish: () -> Unit = { openLayers() }) {
         val l = layout ?: return
         val st = state ?: return
         // A text layer is moved as a picture of itself; point text that is scaled changes its Size px.
@@ -1230,7 +1239,7 @@ class MainActivity : Activity() {
                 editingLayerId = null
                 editWindow = null
                 renderState(st)
-                openLayers()
+                onFinish()
             },
             eraseOnly = erase,
         )
@@ -1436,7 +1445,7 @@ class MainActivity : Activity() {
             return
         }
         syncText(l, st)
-        Editor(
+        currentEditor = Editor(
             this, l, st,
             onChanged = { renderState(st) },
             pickImage = { key ->
@@ -1482,7 +1491,7 @@ class MainActivity : Activity() {
                     a.close()
                 }
             },
-        ).open(click)
+        ).also { it.open(click) }
     }
 
     /** A tap on the card, as fractions of its width and height: open the topmost tappable element. */

@@ -127,6 +127,9 @@ class Editor(
     private fun find(name: String): DataDef? =
         layout.datas[name] ?: layout.datas.values.firstOrNull { it.name.equals(name, ignoreCase = true) }
 
+    /** The menu dialog this editor opened, so a nested edit can close it and bring it back. */
+    var menuDialog: AlertDialog? = null
+
     fun open(click: String) {
         val d = find(click) ?: return
         if (d.type == "image" || d.type == "fontfile") {
@@ -1042,6 +1045,7 @@ class Editor(
             }
             .create()
         dlgRef = dlg
+        menuDialog = dlg
         val fitListener: () -> Unit = { refreshFit() }
         AutoFit.listener = fitListener
         val probeListener: (TextProbe.Preview) -> Unit = { p ->
