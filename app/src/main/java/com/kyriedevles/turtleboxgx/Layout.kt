@@ -49,12 +49,12 @@ class Element(val kind: String, val attrs: MutableMap<String, String>, val order
     var text: String = ""
     val index: Float get() = attrs["index"]?.toFloatOrNull() ?: 0f
 
-    /** A setting for this card: the first `<name>` child whose condition holds, else [fallback] (the attribute). The value is raw. */
+    /** A setting for this card: the first `<name>` child whose condition holds, else [fallback] (the attribute). Placeholders are filled in. */
     fun resolve(name: String, ctx: Ctx, fallback: String? = attrs[name]): String? {
         conds[name]?.let { list ->
-            for (c in list) if (c.whenExpr == null || Expr.eval(c.whenExpr, ctx)) return c.value
+            for (c in list) if (c.whenExpr == null || Expr.eval(c.whenExpr, ctx)) return ctx.sub(c.value)
         }
-        return fallback
+        return fallback?.let { ctx.sub(it) }
     }
 
     /** The index for this card: the first `<index>` child that holds (its value may use {{placeholders}}), else the index attribute. */
