@@ -11,6 +11,9 @@ class DataDef(val name: String, val default: String?, val type: String?, val des
     /** Dropdown choices as (label, value). */
     val items = ArrayList<Pair<String, String>>()
 
+    /** `<item when="...">` conditions for a multi_select entry, keyed by the entry's value (shown only while true). */
+    val itemWhen = HashMap<String, String>()
+
     /** Name of a multi_select entry opened by a gear button beside this field (its settings panel). */
     var gear: String? = null
 
@@ -130,7 +133,9 @@ object LayoutParser {
                         }
                         n == "item" && curData != null -> {
                             val label = p.getAttributeValue(null, "name") ?: ""
-                            curData?.items?.add(Pair(label, p.getAttributeValue(null, "value") ?: label))
+                            val value = p.getAttributeValue(null, "value") ?: label
+                            curData?.items?.add(Pair(label, value))
+                            p.getAttributeValue(null, "when")?.let { w -> curData?.itemWhen?.put(value, w) }
                         }
                         n == "bool" && !inLayout -> {
                             val name = p.getAttributeValue(null, "name")

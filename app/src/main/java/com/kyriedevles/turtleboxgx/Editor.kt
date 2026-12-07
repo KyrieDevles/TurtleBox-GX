@@ -130,6 +130,12 @@ class Editor(
     /** The menu dialog this editor opened, so a nested edit can close it and bring it back. */
     var menuDialog: AlertDialog? = null
 
+    /** A menu entry whose `<item>` has a `when` is listed only while it holds. Checked when the menu opens. */
+    private fun entryShown(d: DataDef, value: String): Boolean {
+        val w = d.itemWhen[value] ?: return true
+        return try { Expr.eval(w, Ctx(layout, state.values)) } catch (e: Exception) { true }
+    }
+
     fun open(click: String) {
         val d = find(click) ?: return
         if (d.type == "image" || d.type == "fontfile") {
@@ -140,7 +146,7 @@ class Editor(
             openToggleGrid(d)
             return
         }
-        val fields = if (d.type == "multi_select") d.items.mapNotNull { find(it.second) } else listOf(d)
+        val fields = if (d.type == "multi_select") d.items.filter { entryShown(d, it.second) }.mapNotNull { find(it.second) } else listOf(d)
         if (fields.isEmpty()) return
         // An item whose value starts with # is a section heading (<item name="Spacing" value="#"/>): it is shown above the next field.
         // Headings work inside the collapsible sections too (Word spacing, Leading... in Paragraph).
