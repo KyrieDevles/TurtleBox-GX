@@ -60,6 +60,7 @@ class Ctx(private val layout: Layout, private val values: Map<String, String>) {
  * Tiny evaluator for the layout's conditions, e.g.
  * `{{is_rush}} == false and '{{cardtype}}' != 'normal'`.
  * Supports ==, !=, and, or, not, parentheses, quoted strings, {{variables}} and bare words.
+ * Numbers can also be compared with >, >=, <, <= (a value that is not a number never matches).
  */
 object Expr {
     private class Tok(val isOp: Boolean, val text: String)
@@ -97,13 +98,25 @@ object Expr {
                     out.add(Tok(true, "!="))
                     i += 2
                 }
+                s.startsWith(">=", i) -> {
+                    out.add(Tok(true, ">="))
+                    i += 2
+                }
+                s.startsWith("<=", i) -> {
+                    out.add(Tok(true, "<="))
+                    i += 2
+                }
+                c == '>' || c == '<' -> {
+                    out.add(Tok(true, c.toString()))
+                    i++
+                }
                 c == '(' || c == ')' -> {
                     out.add(Tok(true, c.toString()))
                     i++
                 }
                 else -> {
                     var j = i
-                    while (j < s.length && !s[j].isWhitespace() && s[j] !in "()=!'\"") j++
+                    while (j < s.length && !s[j].isWhitespace() && s[j] !in "()=!<>'\"") j++
                     if (j == i) j = i + 1
                     val word = s.substring(i, j)
                     when (word.lowercase()) {
@@ -168,7 +181,26 @@ object Expr {
                 val r = operand()
                 return unresolved(left) || unresolved(r) || !left.equals(r, ignoreCase = true)
             }
+            for (op in listOf(">=", "<=", ">", "<")) {
+                if (isOp(op)) {
+                    p++
+                    val r = operand()
+                    return unresolved(left) || unresolved(r) || compareNumbers(left, r, op)
+                }
+            }
             return left.equals("true", ignoreCase = true)
+        }
+
+        /** Numeric comparison; a value that is not a number never matches. */
+        private fun compareNumbers(a: String, b: String, op: String): Boolean {
+            val x = a.trim().toDoubleOrNull() ?: return false
+            val y = b.trim().toDoubleOrNull() ?: return false
+            return when (op) {
+                ">" -> x > y
+                ">=" -> x >= y
+                "<" -> x < y
+                else -> x <= y
+            }
         }
 
         private fun unresolved(x: String) = x.startsWith("{{") && x.endsWith("}}")
