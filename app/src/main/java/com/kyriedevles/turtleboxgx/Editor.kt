@@ -928,7 +928,7 @@ class Editor(
                 }
                 paintCell()
                 cell.setOnClickListener {
-                    val list = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(8), dp(4), dp(8), dp(4)) }
+                    val list = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(10), dp(16), dp(14)) }
                     var dlg: AlertDialog? = null
                     for ((name, v) in f.items) {
                         val on = v == chosen
@@ -954,8 +954,9 @@ class Editor(
                                 dlg?.dismiss()
                             }
                         }
-                        list.addView(line, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+                        list.addView(line, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
                     }
+                    Theme.noClip(list) // the rows' glow reaches past them; the padding gives it room inside the scroll view
                     dlg = AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
                         .setTitle(f.desc ?: f.name)
                         .setView(ScrollView(activity).apply { addView(list) })
