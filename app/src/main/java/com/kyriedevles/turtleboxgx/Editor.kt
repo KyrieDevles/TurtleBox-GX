@@ -1261,7 +1261,7 @@ class Editor(
             }
         }
         for ((label, v, oo) in cells) {
-            val pic = oo?.let { pictureFor(it.second) }
+            val pic = if (v == d.master) null else oo?.let { pictureFor(it.second) } // the master (Border) stays a labelled button
             if (oo != null && pic != null) {
                 val iv = android.widget.ImageView(activity).apply {
                     scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
