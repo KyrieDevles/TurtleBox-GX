@@ -1235,6 +1235,13 @@ class Editor(
             columnCount = cols
             setPadding(dp(14), dp(6), dp(14), dp(6))
         }
+        // icon="linkmarker/{v}.png": {v} is each field's "on" value. A cell with a picture shows the picture's own
+        // shape as a dim silhouette when off and the full-colour picture when on; cells without one stay buttons.
+        fun pictureFor(on: String): android.graphics.Bitmap? {
+            val path = d.icon?.replace("{v}", on) ?: return null
+            return try { loadBitmap?.invoke(path) } catch (e: Exception) { null }
+        }
+        val pics = ArrayList<Pair<android.widget.ImageView, String>>()
         val views = ArrayList<Pair<TextView, String>>()
         fun isOn(v: String): Boolean {
             val oo = find(v)?.offOn() ?: return false
@@ -1248,8 +1255,38 @@ class Editor(
                 val shape = if (on) Theme.on(cut = dp(14).toFloat(), shadow = dp(7).toFloat()) else Theme.off(cut = dp(14).toFloat(), shadow = dp(7).toFloat())
                 tv.background = shape
             }
+            for ((iv, v) in pics) {
+                if (isOn(v)) { iv.clearColorFilter(); iv.alpha = 1f }
+                else { iv.setColorFilter(Theme.plane3, android.graphics.PorterDuff.Mode.SRC_IN); iv.alpha = 1f }
+            }
         }
         for ((label, v, oo) in cells) {
+            val pic = oo?.let { pictureFor(it.second) }
+            if (oo != null && pic != null) {
+                val iv = android.widget.ImageView(activity).apply {
+                    scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                    setImageBitmap(pic)
+                    setPadding(dp(4), dp(4), dp(4), dp(4))
+                    contentDescription = label
+                    setOnClickListener {
+                        val turnOn = !isOn(v)
+                        state.values[v] = if (turnOn) oo.second else oo.first
+                        val m = d.master
+                        if (turnOn && m != null && m != v) {
+                            find(m)?.offOn()?.let { state.values[m] = it.second }
+                        }
+                        paint()
+                        live()
+                    }
+                }
+                pics.add(iv to v)
+                val lp = android.widget.GridLayout.LayoutParams(
+                    android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED),
+                    android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED, 1f),
+                ).apply { width = 0; height = dp(72); setMargins(dp(4), dp(4), dp(4), dp(4)) }
+                grid.addView(iv, lp)
+                continue
+            }
             val tv = TextView(activity).apply {
                 text = label
                 gravity = Gravity.CENTER
@@ -1279,7 +1316,17 @@ class Editor(
         paint()
         val dlg = AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
             .setTitle(d.desc?.takeIf { it.isNotBlank() } ?: d.name)
-            .setView(ScrollView(activity).apply { addView(grid) })
+            .setView(ScrollView(activity).apply {
+                if (pics.isEmpty()) addView(grid) else {
+                    // Same frame as the picture rows (Evolve Factor slots).
+                    grid.background = Theme.bar(dp(11).toFloat(), dp(1).toFloat() * 1.5f, dp(4).toFloat())
+                    grid.setPadding(dp(8), dp(8), dp(8), dp(8))
+                    val wrap = LinearLayout(activity).apply { setPadding(dp(16), dp(10), dp(16), dp(12)) }
+                    wrap.addView(grid, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                    Theme.noClip(wrap)
+                    addView(wrap)
+                }
+            })
             .setPositiveButton("Done") { _, _ -> onChanged() }
             .setNegativeButton("Cancel") { _, _ ->
                 for ((k, v) in before) state.values[k] = v
