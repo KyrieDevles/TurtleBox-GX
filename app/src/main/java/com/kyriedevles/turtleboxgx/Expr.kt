@@ -61,6 +61,8 @@ class Ctx(private val layout: Layout, private val values: Map<String, String>) {
  * `{{is_rush}} == false and '{{cardtype}}' != 'normal'`.
  * Supports ==, !=, and, or, not, parentheses, quoted strings, {{variables}} and bare words.
  * Numbers can also be compared with >, >=, <, <= (a value that is not a number never matches).
+ * `x in (a, b, c)` is true when x equals one of the items; `contains`, `startswith` and `endswith` compare text.
+ * All text comparisons ignore case.
  */
 object Expr {
     private class Tok(val isOp: Boolean, val text: String)
@@ -110,17 +112,18 @@ object Expr {
                     out.add(Tok(true, c.toString()))
                     i++
                 }
-                c == '(' || c == ')' -> {
+                c == '(' || c == ')' || c == ',' -> {
                     out.add(Tok(true, c.toString()))
                     i++
                 }
                 else -> {
                     var j = i
-                    while (j < s.length && !s[j].isWhitespace() && s[j] !in "()=!<>'\"") j++
+                    while (j < s.length && !s[j].isWhitespace() && s[j] !in "()=!<>,'\"") j++
                     if (j == i) j = i + 1
                     val word = s.substring(i, j)
                     when (word.lowercase()) {
-                        "and", "or", "not" -> out.add(Tok(true, word.lowercase()))
+                        "and", "or", "not", "in", "contains", "startswith", "endswith" ->
+                            out.add(Tok(true, word.lowercase()))
                         else -> out.add(Tok(false, word))
                     }
                     i = j
@@ -186,6 +189,34 @@ object Expr {
                     p++
                     val r = operand()
                     return unresolved(left) || unresolved(r) || compareNumbers(left, r, op)
+                }
+            }
+            if (isOp("in")) {
+                p++
+                if (isOp("(")) p++
+                val items = ArrayList<String>()
+                while (p < t.size && !isOp(")")) {
+                    if (isOp(",")) {
+                        p++
+                    } else if (t[p].isOp) {
+                        break
+                    } else {
+                        items.add(t[p++].text)
+                    }
+                }
+                if (isOp(")")) p++
+                return unresolved(left) || items.any { it.equals(left, ignoreCase = true) }
+            }
+            for (op in listOf("contains", "startswith", "endswith")) {
+                if (isOp(op)) {
+                    p++
+                    val r = operand()
+                    if (unresolved(left) || unresolved(r)) return true
+                    return when (op) {
+                        "contains" -> left.contains(r, ignoreCase = true)
+                        "startswith" -> left.startsWith(r, ignoreCase = true)
+                        else -> left.endsWith(r, ignoreCase = true)
+                    }
                 }
             }
             return left.equals("true", ignoreCase = true)
