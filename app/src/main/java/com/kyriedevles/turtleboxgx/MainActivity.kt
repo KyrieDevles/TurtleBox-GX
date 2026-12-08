@@ -680,7 +680,13 @@ class MainActivity : Activity() {
                 Tile("atkdef", "Stats", "stats", null, false), Tile("cardbg", "Frame", "frame", null, false),
             )
         } else {
-            t
+            // <tile when="..."> shows only on cards where the condition is true.
+            val l = layout
+            val st = state
+            t.filter { tile ->
+                val w = tile.whenExpr ?: return@filter true
+                if (l == null || st == null) true else Expr.eval(w, Ctx(l, st.values))
+            }
         }
         return if (base.none { it.menu == "@layers" }) base + Tile("@layers", "Layers", "layers", null, false) else base
     }

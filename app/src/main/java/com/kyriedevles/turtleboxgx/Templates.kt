@@ -210,6 +210,7 @@ object Templates {
                         e.setAttribute("label", c.getAttribute("label").ifBlank { menu })
                         e.setAttribute("icon", c.getAttribute("icon").ifBlank { "dot" })
                         if (c.hasAttribute("status")) e.setAttribute("status", c.getAttribute("status"))
+                        if (c.hasAttribute("when")) e.setAttribute("when", c.getAttribute("when"))
                         e.setAttribute("tpl", "1")
                         val before = c.getAttribute("before")
                         val ref = if (before.isBlank()) null else kids(tiles).firstOrNull { it.getAttribute("menu") == before }

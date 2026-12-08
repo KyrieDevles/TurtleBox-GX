@@ -80,7 +80,7 @@ class Element(val kind: String, val attrs: MutableMap<String, String>, val order
 }
 
 /** One tile of the Card page's edit dock: opens the menu `menu` (or `@layers`). `status` may hold {{names}}. */
-class Tile(val menu: String, val label: String, val icon: String, val status: String?, val fromTemplate: Boolean)
+class Tile(val menu: String, val label: String, val icon: String, val status: String?, val fromTemplate: Boolean, val whenExpr: String? = null)
 
 class Layout(
     val width: Float,
@@ -166,6 +166,7 @@ object LayoutParser {
                                         p.getAttributeValue(null, "icon") ?: "dot",
                                         p.getAttributeValue(null, "status"),
                                         p.getAttributeValue(null, "tpl") == "1",
+                                        p.getAttributeValue(null, "when")?.takeIf { it.isNotBlank() },
                                     ),
                                 )
                             }
