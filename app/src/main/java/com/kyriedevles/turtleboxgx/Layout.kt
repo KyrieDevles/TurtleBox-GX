@@ -17,6 +17,16 @@ class DataDef(val name: String, val default: String?, val type: String?, val des
     /** Name of a multi_select entry opened by a gear button beside this field (its settings panel). */
     var gear: String? = null
 
+    /**
+     * Picture choices: `icon` is a picture path where {v} stands for the choice's value (evfactor/evfactor-{v}.png), `iconcrop`
+     * the part of that picture to show as x,y,width,height in its own pixels. Fields that follow each other in a menu and
+     * share a `row` id are shown as one joined row of pictures, under `rowlabel`.
+     */
+    var icon: String? = null
+    var iconCrop: FloatArray? = null
+    var row: String? = null
+    var rowLabel: String? = null
+
     /** type="togglegrid": number of columns, and an optional cell that switches on when any other cell does. */
     var columns: Int = 0
     var master: String? = null
@@ -127,6 +137,10 @@ object LayoutParser {
                                 d.gear = p.getAttributeValue(null, "gear")
                                 d.columns = p.getAttributeValue(null, "columns")?.toIntOrNull() ?: 0
                                 d.master = p.getAttributeValue(null, "master")
+                                d.icon = p.getAttributeValue(null, "icon")?.takeIf { it.isNotBlank() }
+                                d.iconCrop = p.getAttributeValue(null, "iconcrop")?.split(',')?.mapNotNull { it.trim().toFloatOrNull() }?.takeIf { it.size == 4 }?.toFloatArray()
+                                d.row = p.getAttributeValue(null, "row")?.takeIf { it.isNotBlank() }
+                                d.rowLabel = p.getAttributeValue(null, "rowlabel")
                                 datas[name] = d
                                 curData = if (p.isEmptyElementTag) null else d
                             }

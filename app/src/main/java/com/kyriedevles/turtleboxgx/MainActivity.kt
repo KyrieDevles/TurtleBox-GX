@@ -1465,6 +1465,10 @@ class MainActivity : Activity() {
             onBox = { name, after -> beginBoxEdit(name, after) },
             layerPanel = { box -> overframePanel(box) },
             importFile = { kind, done -> importForEffects(kind, done) },
+            loadBitmap = { path ->
+                val a = Assets(zipFile, st.files, cacheDir, selectedTemplate.ifBlank { null }, templateAssetDir())
+                try { a.bitmap(path) } finally { a.close() }
+            },
             onTop = { topY ->
                 if (topY < 0) {
                     cardView.insetBottom = 0

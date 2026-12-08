@@ -107,6 +107,8 @@ class Editor(
     private val importFile: ((String, (String?) -> Unit) -> Unit)? = null,
     /** Fills a box with an image layer's row (the Overframe picture), for the layer type menu entry. */
     private val layerPanel: ((LinearLayout) -> Unit)? = null,
+    /** Loads a picture from the card, template or layout assets (for picture choices). */
+    private val loadBitmap: ((String) -> android.graphics.Bitmap?)? = null,
 ) {
     /** Sections that have an on/off switch in their header, and the value each switch sets. */
     private val switchFor = mapOf("extgroup" to "extended", "overgroup" to "overframe")
@@ -877,7 +879,112 @@ class Editor(
                 }
             }
         }
-        for (f in fields) build(f)
+        // A joined row of picture cells, one per field (Evolve Factor slots): each shows the picture of the chosen value;
+        // tapping a cell lists the choices with their pictures.
+        val iconCache = HashMap<String, android.graphics.Bitmap?>()
+        fun iconFor(f: DataDef, v: String): android.graphics.Bitmap? = iconCache.getOrPut(f.name + "|" + v) {
+            val path = f.icon?.replace("{v}", v) ?: return@getOrPut null
+            val src = try { loadBitmap?.invoke(path) } catch (e: Exception) { null } ?: return@getOrPut null
+            val c = f.iconCrop
+            if (c == null) src else try {
+                val x = c[0].toInt().coerceIn(0, src.width - 1)
+                val y = c[1].toInt().coerceIn(0, src.height - 1)
+                val w = c[2].toInt().coerceIn(1, src.width - x)
+                val h = c[3].toInt().coerceIn(1, src.height - y)
+                android.graphics.Bitmap.createBitmap(src, x, y, w, h).also { if (it !== src) src.recycle() }
+            } catch (e: Exception) { src }
+        }
+        fun buildIconRow(group: List<DataDef>) {
+            group.first().rowLabel?.takeIf { it.isNotBlank() }?.let { into.addView(label(it)) }
+            val bar = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                background = Theme.bar(dp(11).toFloat(), dp(1).toFloat() * 1.5f, dp(4).toFloat())
+                setPadding(dp(3), dp(3), dp(3), dp(3))
+            }
+            for (f in group) {
+                track(f.name)
+                var chosen = state.values[f.name] ?: ctx.value(f.name)
+                val img = android.widget.ImageView(activity).apply { scaleType = android.widget.ImageView.ScaleType.FIT_CENTER }
+                val cap = TextView(activity).apply {
+                    setTextColor(Theme.muted)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+                    gravity = Gravity.CENTER
+                    text = f.desc?.takeIf { it.isNotBlank() } ?: f.name
+                }
+                val cell = LinearLayout(activity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    setPadding(0, dp(6), 0, dp(4))
+                    background = Theme.segment(false, dp(8).toFloat())
+                    addView(img, LinearLayout.LayoutParams(dp(40), dp(40)))
+                    addView(cap)
+                }
+                fun paintCell() {
+                    val name = f.items.firstOrNull { it.second == chosen }?.first ?: chosen
+                    val bmp = iconFor(f, chosen)
+                    if (bmp != null) img.setImageBitmap(bmp) else img.setImageDrawable(null)
+                    cell.contentDescription = (f.desc ?: f.name) + ": " + name
+                    if (bmp == null) cap.text = name else cap.text = f.desc?.takeIf { it.isNotBlank() } ?: f.name
+                }
+                paintCell()
+                cell.setOnClickListener {
+                    val list = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(8), dp(4), dp(8), dp(4)) }
+                    var dlg: AlertDialog? = null
+                    for ((name, v) in f.items) {
+                        val on = v == chosen
+                        val line = LinearLayout(activity).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            setPadding(dp(10), dp(4), dp(10), dp(4))
+                            background = Theme.choice(on, dp(10).toFloat(), dp(1).toFloat() * 1.5f, dp(5).toFloat())
+                            val pic = android.widget.ImageView(activity).apply { scaleType = android.widget.ImageView.ScaleType.FIT_CENTER }
+                            iconFor(f, v)?.let { pic.setImageBitmap(it) }
+                            addView(pic, LinearLayout.LayoutParams(dp(36), dp(36)))
+                            addView(TextView(activity).apply {
+                                text = name
+                                setTextColor(if (on) Theme.onPink else Color.WHITE)
+                                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                                setPadding(dp(12), 0, 0, 0)
+                            })
+                            setOnClickListener {
+                                chosen = v
+                                state.values[f.name] = v
+                                paintCell()
+                                liveApply()
+                                dlg?.dismiss()
+                            }
+                        }
+                        list.addView(line, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+                    }
+                    dlg = AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
+                        .setTitle(f.desc ?: f.name)
+                        .setView(ScrollView(activity).apply { addView(list) })
+                        .create()
+                    dlg.show()
+                    style(dlg)
+                }
+                bar.addView(cell, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            }
+            into.addView(bar, row())
+        }
+
+        // Fields with a picture (`icon`) that follow each other and share a `row` id are one joined row of pictures.
+        run {
+            var i = 0
+            while (i < fields.size) {
+                val f = fields[i]
+                val rid = f.row
+                if (rid != null && f.icon != null && f.items.isNotEmpty()) {
+                    var j = i
+                    while (j < fields.size && fields[j].row == rid && fields[j].icon != null && fields[j].items.isNotEmpty()) j++
+                    buildIconRow(fields.subList(i, j))
+                    i = j
+                } else {
+                    build(f)
+                    i++
+                }
+            }
+        }
 
         // The preview and its tools sit above the scrolling menu, so they stay in view.
         val selPanel = LinearLayout(activity).apply {
