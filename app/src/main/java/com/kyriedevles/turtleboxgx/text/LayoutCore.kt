@@ -943,7 +943,7 @@ fun chooseFitStep(
     if (policy.force in 1..steps.size) return at(policy.force - 1)
     val first = steps.indices.firstOrNull { fitsHeight(at(it).result) }
     if (first != null) {
-        var pick = first
+        var pick: Int = first
         // Squeezed past the preferred amount: a later step that fits with less squeeze wins.
         if (policy.preferPct > 0f && at(pick).result.scaleX * 100f < policy.preferPct - 0.01f) {
             ((pick + 1) until steps.size).firstOrNull { j ->
