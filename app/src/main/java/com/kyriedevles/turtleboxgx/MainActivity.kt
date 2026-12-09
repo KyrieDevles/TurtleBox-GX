@@ -1939,7 +1939,9 @@ class MainActivity : Activity() {
     // ---- built-in layout: the APK can carry the layout XML and zip; Set up copies them into a folder the user picks ----
 
     private fun bundledFiles(): List<String> = try {
-        val base = assets.list("")?.filter { it.endsWith(".xml") || it.endsWith(".zip") }?.sorted() ?: emptyList()
+        // Only the app's own "layouts" folder: the root of the assets also lists the phone's own files on some
+        // makers' Android (Honor / Huawei: wifi_policy.xml, dialects.xml ...), which must never be copied.
+        val base = assets.list("layouts")?.filter { it.endsWith(".xml") || it.endsWith(".zip") }?.sorted()?.map { "layouts/$it" } ?: emptyList()
         // DLC templates ride along in assets/templates and are copied into the folder's templates folder.
         val dlc = assets.list("templates")?.filter { it.endsWith(".xml") || it.endsWith(".zip") }?.sorted()?.map { "templates/$it" } ?: emptyList()
         base + dlc
