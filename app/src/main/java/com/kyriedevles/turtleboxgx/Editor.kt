@@ -667,12 +667,13 @@ class Editor(
                             list.addView(line, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
                         }
                         Theme.noClip(list)
-                        dlg = AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
+                        val made = AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
                             .setTitle(f.desc?.takeIf { it.isNotBlank() } ?: "Font")
                             .setView(ScrollView(activity).apply { addView(list) })
                             .create()
-                        dlg.show()
-                        style(dlg)
+                        dlg = made
+                        made.show()
+                        style(made)
                     }
                     into.addView(b, row())
                 }
@@ -780,7 +781,7 @@ class Editor(
                     b.setOnClickListener {
                         val names = f.items.map { it.first }.toTypedArray()
                         val at = f.items.indexOfFirst { it.second == chosen }
-                        val dlg = AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
+                        val val made = AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
                             .setSingleChoiceItems(names, at) { dd, which ->
                                 chosen = f.items[which].second
                                 b.text = f.items[which].first
@@ -1007,8 +1008,9 @@ class Editor(
                         .setTitle(f.desc ?: f.name)
                         .setView(ScrollView(activity).apply { addView(list) })
                         .create()
-                    dlg.show()
-                    style(dlg)
+ dlg = made
+ made.show()
+ style(made)
                 }
                 bar.addView(cell, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             }
