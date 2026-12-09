@@ -1220,15 +1220,9 @@ class Editor(
                     } else super.requestChildFocus(child, focused)
                 }
             }.apply { clipChildren = false; clipToPadding = false; setPadding(dp(8), dp(6), dp(8), dp(6)); addView(box); isVerticalFadingEdgeEnabled = false }
-        // A docked menu has a pill handle on top: drag it up or down to resize, all the way up to cover the card.
-        val gripBox = LinearLayout(activity).apply {
-            gravity = Gravity.CENTER
-            setPadding(0, dp(6), 0, dp(6))
-            addView(View(activity).apply { background = android.graphics.drawable.GradientDrawable().apply { setColor(pink); cornerRadius = dp(3).toFloat() } }, LinearLayout.LayoutParams(dp(44), dp(5)))
-        }
+        // A docked menu is resized by dragging the chevron in its top strip (or the title) up or down, all the way up to cover the card.
         val content: View = if (restores.isNotEmpty()) LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            addView(gripBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             if (probeName != null) addView(selPanel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         } else scroll
@@ -1293,12 +1287,17 @@ class Editor(
                 }
                 true
             }
-            gripBox.setOnTouchListener(drag)
             dlg.findViewById<TextView>(activity.resources.getIdentifier("alertTitle", "id", "android"))?.setOnTouchListener(drag)
+            // The strip and the space around the title also drag.
+            var inZone = false
+            dragWin?.decorView?.setOnTouchListener { v, ev ->
+                if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) inZone = ev.y < dp(56)
+                if (inZone) drag.onTouch(v, ev) else false
+            }
         }
         dlg.window?.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
         dlg.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-        style(dlg)
+        Theme.styleDialog(activity, dlg, docked = restores.isNotEmpty())
     }
 
 

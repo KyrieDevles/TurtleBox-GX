@@ -73,18 +73,24 @@ object Theme {
     fun off(cut: Float = 0f, slant: Float = 0f, shadow: Float = 0f) = CutDrawable(intArrayOf(plane3), cutTR = cut, slant = slant, shadow = shadow)
 
     /** The dialog plane: dark with the metallic strip on top and the top-right corner cut. */
-    fun dialog(cut: Float, stripPx: Float) = CutDrawable(intArrayOf(plane), cutTR = cut, strip = stripPx, opaque = true)
+    fun dialog(cut: Float, stripPx: Float, notchPx: Float = 0f) = CutDrawable(intArrayOf(plane), cutTR = cut, strip = stripPx, opaque = true, notch = notchPx)
 
     /** Frames a dialog like the edit menus: charcoal plane, metallic strip, cut corner, spaced-caps title, cut-corner buttons. */
-    fun styleDialog(activity: android.app.Activity, dlg: android.app.AlertDialog) {
+    fun styleDialog(activity: android.app.Activity, dlg: android.app.AlertDialog, docked: Boolean = false) {
         val density = activity.resources.displayMetrics.density
         fun dp(v: Int): Int = (v * density).toInt()
-        dlg.window?.setBackgroundDrawable(dialog(dp(22).toFloat(), dp(4).toFloat()))
+        // A docked menu (drag to resize) has a gap in its top strip with a double chevron in it.
+        dlg.window?.setBackgroundDrawable(dialog(dp(22).toFloat(), dp(4).toFloat(), if (docked) dp(72).toFloat() else 0f))
         dlg.findViewById<android.widget.TextView>(activity.resources.getIdentifier("alertTitle", "id", "android"))?.apply {
             setTextColor(hot)
             isAllCaps = true
             letterSpacing = 0.12f
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15f)
             typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+        }
+        // Less room above and below the title.
+        dlg.findViewById<View>(activity.resources.getIdentifier("title_template", "id", "android"))?.let { t ->
+            t.setPadding(t.paddingLeft, dp(if (docked) 16 else 12), t.paddingRight, dp(4))
         }
         fun cutButton(b: android.widget.Button?, on: Boolean) {
             b ?: return
@@ -163,6 +169,8 @@ class CutDrawable(
     private val opaque: Boolean = false,
     private val cutBR: Float = 0f,
     private val stripBottom: Boolean = false,
+    /** Width of a gap cut into the middle of the top strip, with a double up-chevron in it (0 = none). */
+    private val notch: Float = 0f,
 ) : Drawable() {
     private var shadowBmp: Bitmap? = null
     private var shadowPad = 0
@@ -250,6 +258,33 @@ class CutDrawable(
             c.clipPath(body)
             if (stripBottom) c.drawRect(0f, h - strip, w, h, bar) else c.drawRect(0f, 0f, w, strip, bar)
             c.restore()
+            if (notch > 0f && !stripBottom) {
+                // The strip stops for the handle: a gap in the plane's colour, the double chevron inside it.
+                c.save()
+                c.clipPath(body)
+                fill.shader = null
+                fill.color = Theme.glassed(colors[0], opaque)
+                val cx = w / 2f
+                c.drawRect(cx - notch / 2f, 0f, cx + notch / 2f, strip + 1f, fill)
+                val cw = notch * 0.36f
+                val ch = notch * 0.085f
+                val sp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = notch * 0.034f
+                    strokeCap = Paint.Cap.ROUND
+                    strokeJoin = Paint.Join.ROUND
+                    color = Color.parseColor("#ff4fa3")
+                }
+                var y = strip * 0.9f
+                repeat(2) {
+                    val path = Path().apply {
+                        moveTo(cx - cw / 2f, y + ch); lineTo(cx, y); lineTo(cx + cw / 2f, y + ch)
+                    }
+                    c.drawPath(path, sp)
+                    y += ch * 1.25f
+                }
+                c.restore()
+            }
         }
         if (leftBar > 0f) {
             bar.shader = LinearGradient(0f, 0f, 0f, h, Color.parseColor("#ff5fa8"), Theme.deep, Shader.TileMode.CLAMP)

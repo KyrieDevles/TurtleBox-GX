@@ -1165,23 +1165,15 @@ class NameStyleEditor(
             addView(modeRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) })
             addView(tabScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(4) })
         }
-        // A short pill handle: drag it (or the title) up or down to resize the panel.
-        val grip = View(activity).apply {
-            background = GradientDrawable().apply { setColor(pink); cornerRadius = dp(3).toFloat() }
-        }
-        val gripBox = LinearLayout(activity).apply {
-            gravity = Gravity.CENTER
-            setPadding(0, dp(8), 0, dp(4))
-            addView(grip, LinearLayout.LayoutParams(dp(44), dp(5)))
-        }
+        // Drag the chevron in the top strip (or the title) up or down to resize the panel.
         val titleTv = TextView(activity).apply {
             text = "NAME STYLE"
             letterSpacing = 0.12f
             setTextColor(Theme.hot)
             paint.shader = android.graphics.LinearGradient(0f, 0f, dp(170).toFloat(), 0f, Theme.metal, null, android.graphics.Shader.TileMode.CLAMP)
             typeface = Typeface.DEFAULT_BOLD
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            setPadding(0, dp(6), 0, dp(6))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setPadding(0, dp(14), 0, dp(6))
         }
         fun textBtn(t: String, c: Int) = TextView(activity).apply {
             text = t
@@ -1219,7 +1211,6 @@ class NameStyleEditor(
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), 0, dp(14), 0)
             clipToPadding = false
-            addView(gripBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(titleRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             if (!land) addView(head)
             addView(ScrollView(activity).apply { clipChildren = false; clipToPadding = false; setPadding(dp(14), dp(10), dp(14), dp(16)); addView(box); Theme.unclip(this) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { leftMargin = -dp(14); rightMargin = -dp(14) })
@@ -1251,7 +1242,7 @@ class NameStyleEditor(
         w?.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
         w?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN)
         w?.setGravity(Gravity.BOTTOM)
-        w?.setBackgroundDrawable(Theme.dialog(dp(22).toFloat(), dp(4).toFloat()))
+        w?.setBackgroundDrawable(Theme.dialog(dp(22).toFloat(), dp(4).toFloat(), dp(72).toFloat()))
         var startY = 0f
         var startH = 0
         val drag = View.OnTouchListener { _, ev ->
@@ -1268,8 +1259,12 @@ class NameStyleEditor(
             }
             true
         }
-        gripBox.setOnTouchListener(drag)
         titleTv.setOnTouchListener(drag)
+        var inZone = false
+        w?.decorView?.setOnTouchListener { v, ev ->
+            if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) inZone = ev.y < dp(56)
+            if (inZone) drag.onTouch(v, ev) else false
+        }
     }
 
     private var panelH = 0
