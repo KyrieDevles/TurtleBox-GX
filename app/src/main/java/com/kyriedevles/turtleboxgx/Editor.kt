@@ -667,13 +667,12 @@ class Editor(
                             list.addView(line, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
                         }
                         Theme.noClip(list)
-                        val made = AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
+                        dlg = AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
                             .setTitle(f.desc?.takeIf { it.isNotBlank() } ?: "Font")
                             .setView(ScrollView(activity).apply { addView(list) })
                             .create()
-                        dlg = made
-                        made.show()
-                        style(made)
+                        dlg?.show()
+                        dlg?.let { style(it) }
                     }
                     into.addView(b, row())
                 }
@@ -781,7 +780,7 @@ class Editor(
                     b.setOnClickListener {
                         val names = f.items.map { it.first }.toTypedArray()
                         val at = f.items.indexOfFirst { it.second == chosen }
-                        val val made = AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
+                        val dlg = AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
                             .setSingleChoiceItems(names, at) { dd, which ->
                                 chosen = f.items[which].second
                                 b.text = f.items[which].first
@@ -1008,9 +1007,8 @@ class Editor(
                         .setTitle(f.desc ?: f.name)
                         .setView(ScrollView(activity).apply { addView(list) })
                         .create()
- dlg = made
- made.show()
- style(made)
+                    dlg?.show()
+                    dlg?.let { style(it) }
                 }
                 bar.addView(cell, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             }
