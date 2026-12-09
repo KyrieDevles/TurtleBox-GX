@@ -113,7 +113,7 @@ class Editor(
     /** Sections that have an on/off switch in their header, and the value each switch sets. */
     /** Sections with an on/off switch in their header: `switch="field"` on the multi_select, or the built-in two. */
     private val builtInSwitch = mapOf("extgroup" to "extended", "overgroup" to "overframe")
-    private fun switchOf(g: DataDef): String? = (g.switch ?: builtInSwitch[g.name])?.takeIf { find(it)?.offOn() != null }
+    private fun switchOf(g: DataDef): String? = (g.switch ?: g.master ?: builtInSwitch[g.name])?.takeIf { find(it)?.offOn() != null }
 
     companion object {
         /** The height the user last dragged a docked menu to, kept for the session (0 = half the screen). */

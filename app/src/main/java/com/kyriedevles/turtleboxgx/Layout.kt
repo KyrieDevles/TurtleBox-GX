@@ -27,6 +27,12 @@ class DataDef(val name: String, val default: String?, val type: String?, val des
 
     /** A multi_select section's header switch: the name of a two-state field (`switch="effbg"`). Off greys the section out. */
     var switch: String? = null
+
+    /**
+     * Like [switch], and also a master switch for the card: while it is off, every setting inside the section (nested
+     * sections included) counts as its default on the card. The values are kept for when it is turned back on.
+     */
+    var master: String? = null
     var row: String? = null
     var rowLabel: String? = null
 
@@ -93,7 +99,25 @@ class Layout(
     val elements: List<Element>,
     val styleInfo: Map<String, String>,
     val tiles: List<Tile> = emptyList(),
-)
+) {
+    /** For each setting inside a section with `master="field"`: the master fields that turn it off (outermost first). */
+    val mutedBy: Map<String, List<String>> by lazy {
+        val m = HashMap<String, MutableList<String>>()
+        fun walk(g: DataDef, master: String, seen: HashSet<String>) {
+            for (v in g.items.map { it.second }) {
+                if (!seen.add(v)) continue
+                val f = datas[v] ?: continue
+                if (v != master) m.getOrPut(v) { ArrayList() }.add(master)
+                if (f.type == "multi_select") walk(f, master, seen)
+            }
+        }
+        for (g in datas.values) {
+            val ms = g.master ?: continue
+            if (g.type == "multi_select") walk(g, ms, HashSet())
+        }
+        m
+    }
+}
 
 object LayoutParser {
     class ParseError(message: String, val line: Int, val column: Int) : Exception(message)
@@ -142,6 +166,7 @@ object LayoutParser {
                                 d.master = p.getAttributeValue(null, "master")
                                 d.icon = p.getAttributeValue(null, "icon")?.takeIf { it.isNotBlank() }
                                 d.switch = p.getAttributeValue(null, "switch")?.trim()?.takeIf { it.isNotEmpty() }
+                                d.master = p.getAttributeValue(null, "master")?.trim()?.takeIf { it.isNotEmpty() }
                                 d.iconCrop = p.getAttributeValue(null, "iconcrop")?.split(',')?.mapNotNull { it.trim().toFloatOrNull() }?.takeIf { it.size == 4 }?.toFloatArray()
                                 d.row = p.getAttributeValue(null, "row")?.takeIf { it.isNotBlank() }
                                 d.rowLabel = p.getAttributeValue(null, "rowlabel")

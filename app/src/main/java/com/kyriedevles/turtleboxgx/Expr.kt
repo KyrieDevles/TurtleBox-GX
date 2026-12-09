@@ -23,7 +23,9 @@ class Ctx(private val layout: Layout, private val values: Map<String, String>) {
             val result = if (boolExpr != null) {
                 if (Expr.eval(boolExpr, this)) "true" else "false"
             } else {
-                val raw = values[name] ?: layout.datas[name]?.default ?: ""
+                // Inside a section whose master switch is off, a setting counts as its default.
+                val muted = layout.mutedBy[name]?.any { ms -> layout.datas[ms]?.offOn()?.let { value(ms) != it.second } ?: false } == true
+                val raw = (if (muted) null else values[name]) ?: layout.datas[name]?.default ?: ""
                 sub(raw)
             }
             cache[name] = result
