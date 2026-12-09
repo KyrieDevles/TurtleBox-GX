@@ -635,25 +635,42 @@ class Editor(
                     // or Import font… (a .ttf / .otf from the phone, saved in the card's file).
                     track(f.name)
                     val all = TextLayers.fontItems(layout, state.files.keys.filter { it.endsWith(".ttf", true) || it.endsWith(".otf", true) } + FontCatalog.layoutFonts)
-                    val labels = listOf("Layout font (as in the XML)") + all.map { it.first } + listOf("Import font…")
+                    val labels = listOf("Layout font (as in the XML)") + all.map { it.first }
                     val values = listOf("") + all.map { it.second }
                     fun nameOf(v: String) = if (v.isBlank()) "Layout font (as in the XML)" else all.firstOrNull { it.second == v }?.first ?: v.substringAfterLast('/').substringBeforeLast('.')
                     var chosen = current
                     val b = hotButton(nameOf(chosen) + "  ▾")
                     b.setOnClickListener {
-                        val dlg = AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
-                            .setTitle(f.desc?.takeIf { it.isNotBlank() } ?: "Font")
-                            .setSingleChoiceItems(labels.toTypedArray(), values.indexOf(chosen).coerceAtLeast(0)) { dd, which ->
-                                dd.dismiss()
-                                if (which == labels.size - 1) {
-                                    commitAll(commits); dlgRef?.dismiss(); pickImage(f.name)
-                                } else {
-                                    chosen = values[which]
-                                    state.values[f.name] = chosen
-                                    b.text = nameOf(chosen) + "  ▾"
+                        var dlg: AlertDialog? = null
+                        val list = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(10), dp(16), dp(14)) }
+                        // Import font…: a pill button at the top of the list.
+                        val imp = hotButton("+  Import font…")
+                        imp.setOnClickListener { dlg?.dismiss(); commitAll(commits); dlgRef?.dismiss(); pickImage(f.name) }
+                        list.addView(imp, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4); bottomMargin = dp(6) })
+                        for ((k, label) in labels.withIndex()) {
+                            val v = values[k]
+                            val on = v == chosen
+                            val line = TextView(activity).apply {
+                                text = label
+                                setTextColor(if (on) Theme.onPink else Color.WHITE)
+                                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                                setPadding(dp(16), dp(12), dp(16), dp(12))
+                                background = Theme.choice(on, dp(10).toFloat(), dp(1).toFloat() * 1.5f, dp(5).toFloat())
+                                setOnClickListener {
+                                    chosen = v
+                                    state.values[f.name] = v
+                                    b.text = nameOf(v) + "  ▾"
                                     liveApply()
+                                    dlg?.dismiss()
                                 }
-                            }.create()
+                            }
+                            list.addView(line, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
+                        }
+                        Theme.noClip(list)
+                        dlg = AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
+                            .setTitle(f.desc?.takeIf { it.isNotBlank() } ?: "Font")
+                            .setView(ScrollView(activity).apply { addView(list) })
+                            .create()
                         dlg.show()
                         style(dlg)
                     }
