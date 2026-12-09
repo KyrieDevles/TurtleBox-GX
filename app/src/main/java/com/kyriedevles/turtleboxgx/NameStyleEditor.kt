@@ -1067,7 +1067,11 @@ class NameStyleEditor(
                 "custom" -> {
                     tabRow.removeAllViews()
                     // Photoshop's Layer Style list order (after the text's own colour and font).
+                    // Font: the text's Font row (Characters) sets the font now. The tab stays only for a style that
+                    // already has one, so it can be cleared; never for image layers (style_il…).
+                    val showFont = !key.startsWith("style_il") && !st.v["font"].isNullOrEmpty()
                     for (s in listOf("Color", "Font", "Emboss", "Outline", "Inner Shadow", "Inner Glow", "Satin", "Colour Overlay", "Gradient", "Pattern", "Glow", "Shadow")) {
+                        if (s == "Font" && !showFont) continue
                         val open = section == s
                         val toggleKey = when (s) { "Shadow" -> "shadow"; "Satin" -> "satin"; "Colour Overlay" -> "coverlay"; "Inner Shadow" -> "ishadow"; "Inner Glow" -> "iglow"; "Glow" -> "glow"; "Outline" -> "outline"; "Gradient" -> "grad"; "Emboss" -> "emboss"; else -> null }
                         val tg = SkewToggle(activity)
