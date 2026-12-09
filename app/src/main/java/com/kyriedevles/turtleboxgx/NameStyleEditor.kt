@@ -1188,25 +1188,13 @@ class NameStyleEditor(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             addView(titleTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            addView(cancelTv)
+            addView(Theme.actionPlate(activity, { cancelTv.performClick() }, { doneTv.performClick() }), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30)))
         }
         // In landscape there is little height, so the preview and tabs scroll with everything else.
         panelH = if (lastH > 0) lastH else if (land) (screenH * 0.86f).toInt() else (screenH * 0.6f).toInt()
-        val bottomBar = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(14), dp(14), dp(12))
-            background = Theme.dock(0f, dp(3).toFloat(), dp(8).toFloat())
-            (saveBtn.parent as? ViewGroup)?.removeView(saveBtn)
-            addView(saveBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)).apply { rightMargin = dp(10) })
-            addView(doneTv.apply {
-                text = "DONE"
-                letterSpacing = 0.12f
-                gravity = Gravity.CENTER
-                setTextColor(Theme.onPink)
-                background = Theme.on(cut = dp(10).toFloat(), shadow = dp(6).toFloat())
-            }, LinearLayout.LayoutParams(0, dp(44), 1f))
-        }
+        // Save preset sits at the end of the list now that CANCEL and DONE are at the top.
+        (saveBtn.parent as? ViewGroup)?.removeView(saveBtn)
+        box.addView(saveBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(10) })
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), 0, dp(14), 0)
@@ -1214,7 +1202,6 @@ class NameStyleEditor(
             addView(titleRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             if (!land) addView(head)
             addView(ScrollView(activity).apply { clipChildren = false; clipToPadding = false; setPadding(dp(14), dp(10), dp(14), dp(16)); addView(box); Theme.unclip(this) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { leftMargin = -dp(14); rightMargin = -dp(14) })
-            addView(bottomBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6); leftMargin = -dp(14); rightMargin = -dp(14) })
         }
         if (land) box.addView(head, 0)
         box.setPadding(0, dp(2), 0, dp(4))

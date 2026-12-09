@@ -105,9 +105,58 @@ object Theme {
             var p = b.parent
             repeat(2) { (p as? android.view.ViewGroup)?.let { g -> unclip(g) }; p = p?.parent }
         }
+        if (docked) {
+            // Docked menus: CANCEL and DONE sit on a slim plate beside the title; the bottom buttons go.
+            val pos = dlg.getButton(android.app.AlertDialog.BUTTON_POSITIVE)
+            val neg = dlg.getButton(android.app.AlertDialog.BUTTON_NEGATIVE)
+            val tt = dlg.findViewById<android.view.ViewGroup>(activity.resources.getIdentifier("title_template", "id", "android"))
+            if (pos != null && tt is android.widget.LinearLayout && tt.findViewWithTag<View>("plate") == null) {
+                tt.orientation = android.widget.LinearLayout.HORIZONTAL
+                tt.gravity = android.view.Gravity.CENTER_VERTICAL
+                dlg.findViewById<View>(activity.resources.getIdentifier("alertTitle", "id", "android"))?.let { t ->
+                    t.layoutParams = android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                }
+                val plate = actionPlate(activity, neg?.let { b -> { b.performClick(); Unit } }, { pos.performClick() })
+                plate.tag = "plate"
+                tt.addView(plate, android.widget.LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.WRAP_CONTENT, dp(30)).apply { leftMargin = dp(8) })
+                tt.setPadding(tt.paddingLeft, tt.paddingTop, dp(16), tt.paddingBottom)
+                dlg.findViewById<View>(activity.resources.getIdentifier("buttonPanel", "id", "android"))?.visibility = View.GONE
+                return
+            }
+        }
         cutButton(dlg.getButton(android.app.AlertDialog.BUTTON_POSITIVE), true)
         cutButton(dlg.getButton(android.app.AlertDialog.BUTTON_NEGATIVE), false)
         cutButton(dlg.getButton(android.app.AlertDialog.BUTTON_NEUTRAL), false)
+    }
+
+    /**
+     * The slim black plate with a pink gradient line along its bottom that holds CANCEL and DONE at the top right
+     * of a panel. [onCancel] null leaves only DONE.
+     */
+    fun actionPlate(ctx: android.content.Context, onCancel: (() -> Unit)?, onDone: () -> Unit): android.widget.LinearLayout {
+        val density = ctx.resources.displayMetrics.density
+        fun dp(v: Int): Int = (v * density).toInt()
+        fun label(t: String, c: Int, click: () -> Unit) = android.widget.TextView(ctx).apply {
+            text = t
+            setTextColor(c)
+            letterSpacing = 0.12f
+            gravity = android.view.Gravity.CENTER
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(dp(14), 0, dp(14), dp(2))
+            setOnClickListener { click() }
+        }
+        return android.widget.LinearLayout(ctx).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            background = CutDrawable(intArrayOf(Color.parseColor("#141215")), cutTL = dp(8).toFloat(), strip = dp(2).toFloat(), stripBottom = true, opaque = true)
+            val lp = { android.widget.LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.WRAP_CONTENT, dp(30)) }
+            if (onCancel != null) {
+                addView(label("CANCEL", Color.parseColor("#b9aab3"), onCancel), lp())
+                addView(View(ctx).apply { setBackgroundColor(Color.parseColor("#4a2238")) }, android.widget.LinearLayout.LayoutParams(dp(1), dp(16)))
+            }
+            addView(label("DONE", hot, onDone), lp())
+        }
     }
 
     /** The top bar: the dock turned upside down, with the metallic strip along its bottom edge and a cut bottom-right corner. */
