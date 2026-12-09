@@ -118,7 +118,7 @@ object Theme {
                 }
                 val plate = actionPlate(activity, neg?.let { b -> { b.performClick(); Unit } }, { pos.performClick() })
                 plate.tag = "plate"
-                tt.addView(plate, android.widget.LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.WRAP_CONTENT, dp(30)).apply { leftMargin = dp(8) })
+                tt.addView(plate, android.widget.LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)).apply { leftMargin = dp(8) })
                 tt.setPadding(tt.paddingLeft, tt.paddingTop, dp(16), tt.paddingBottom)
                 dlg.findViewById<View>(activity.resources.getIdentifier("buttonPanel", "id", "android"))?.visibility = View.GONE
                 return
@@ -143,17 +143,19 @@ object Theme {
             gravity = android.view.Gravity.CENTER
             typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
             setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f)
-            setPadding(dp(14), 0, dp(14), dp(2))
+            setPadding(dp(16), 0, dp(16), 0)
             setOnClickListener { click() }
         }
         return android.widget.LinearLayout(ctx).apply {
             orientation = android.widget.LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
-            background = CutDrawable(intArrayOf(Color.parseColor("#141215")), cutTL = dp(8).toFloat(), strip = dp(2).toFloat(), stripBottom = true, opaque = true)
-            val lp = { android.widget.LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.WRAP_CONTENT, dp(30)) }
+            // Same plate as the template pill: dark octagon with the pink gradient edge.
+            background = field(dp(10).toFloat(), dp(1).toFloat().coerceAtLeast(1f) * 1.5f, dp(5).toFloat())
+            post { var p = parent; repeat(3) { (p as? android.view.ViewGroup)?.let { g -> unclip(g) }; p = p?.parent } }
+            val lp = { android.widget.LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)) }
             if (onCancel != null) {
-                addView(label("CANCEL", Color.parseColor("#b9aab3"), onCancel), lp())
-                addView(View(ctx).apply { setBackgroundColor(Color.parseColor("#4a2238")) }, android.widget.LinearLayout.LayoutParams(dp(1), dp(16)))
+                addView(label("CANCEL", muted, onCancel), lp())
+                addView(View(ctx).apply { setBackgroundColor(Color.argb(110, 255, 107, 179)) }, android.widget.LinearLayout.LayoutParams(dp(1), dp(14)))
             }
             addView(label("DONE", hot, onDone), lp())
         }

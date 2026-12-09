@@ -1188,7 +1188,7 @@ class NameStyleEditor(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             addView(titleTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            addView(Theme.actionPlate(activity, { cancelTv.performClick() }, { doneTv.performClick() }), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30)))
+            addView(Theme.actionPlate(activity, { cancelTv.performClick() }, { doneTv.performClick() }), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)))
         }
         // In landscape there is little height, so the preview and tabs scroll with everything else.
         panelH = if (lastH > 0) lastH else if (land) (screenH * 0.86f).toInt() else (screenH * 0.6f).toInt()
