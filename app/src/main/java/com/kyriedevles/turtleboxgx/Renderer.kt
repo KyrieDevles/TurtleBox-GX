@@ -449,7 +449,7 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
 
     private fun drawImage(c: Canvas, e: Element, opacity: Float = 1f) {
         val size = pick(e.sizes) ?: return
-        val rect = RectF(size.left, size.top, size.left + size.width, size.top + size.height)
+        var rect = RectF(size.left, size.top, size.left + size.width, size.top + size.height)
         val click = e.resolve("click", ctx)
         e.resolve("background", ctx)?.let { bg ->
             try {
@@ -480,6 +480,19 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
         }
         val sw = (crop?.width() ?: bmp.width).toFloat()
         val sh = (crop?.height() ?: bmp.height).toFloat()
+        // With a crop, <size> may leave out width and/or height: the piece keeps the scale it has on a full-card
+        // picture (card width / picture width), or the missing side follows the given one, so its shape is kept.
+        if (crop != null && (size.width <= 0f || size.height <= 0f)) {
+            val k0 = layout.width / bmp.width
+            val w = when {
+                size.width > 0f -> size.width
+                size.height > 0f -> size.height * sw / sh
+                else -> sw * k0
+            }
+            val h = if (size.height > 0f) size.height else w * sh / sw
+            rect = RectF(size.left, size.top, size.left + w, size.top + h)
+            dest = rect
+        }
         val fit = e.resolve("scaleType", ctx).equals("FIT_CENTER", ignoreCase = true)
         if ((fit || crop != null) && sw > 0f && sh > 0f) {
             val k = if (fit) minOf(rect.width() / sw, rect.height() / sh) else maxOf(rect.width() / sw, rect.height() / sh)
