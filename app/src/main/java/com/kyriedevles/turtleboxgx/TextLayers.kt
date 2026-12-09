@@ -19,7 +19,7 @@ object TextLayers {
 
     const val DEFAULT_SIZE = 24f
 
-    private val ownKeys = listOf("text", "mode", "font", "fontimport", "color", "style")
+    private val ownKeys = listOf("text", "mode", "font", "color", "style")
 
     /** Folder (inside the card's files) that imported fonts are kept in. */
     const val FONT_DIR = "fonts/"
@@ -104,11 +104,9 @@ object TextLayers {
             }
             def("text_$t", "Text", "text", "Text")
             def("mode_$t", "point", null, "Type", listOf("Point text" to "point", "Box text" to "box"))
-            // Rebuilt every time, so newly imported fonts show up.
-            val fonts = fontItems(layout, fontFiles)
+            // One Font row: a list of the layout's and the card's fonts with Import font… at its top (type "fontchoice").
             datas.remove("font_$t")
-            if (fonts.isNotEmpty()) def("font_$t", defaultFont(layout), null, "Font", fonts) else def("font_$t", "", "text", "Font file")
-            def("fontimport_$t", "", "fontfile", "Font from your phone (.ttf / .otf)")
+            def("font_$t", defaultFont(layout), "fontchoice", "Font")
             def("color_$t", "#000000", "color", "Colour")
             def("style_$t", "auto", "namestyle", "Layer Effects")
             def("box_$t", "", "box", "Move / resize text box…")

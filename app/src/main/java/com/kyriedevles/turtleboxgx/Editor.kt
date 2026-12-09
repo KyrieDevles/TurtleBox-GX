@@ -635,10 +635,14 @@ class Editor(
                     // or Import font… (a .ttf / .otf from the phone, saved in the card's file).
                     track(f.name)
                     val all = TextLayers.fontItems(layout, state.files.keys.filter { it.endsWith(".ttf", true) || it.endsWith(".otf", true) } + FontCatalog.layoutFonts)
-                    val labels = listOf("Layout font (as in the XML)") + all.map { it.first }
-                    val values = listOf("") + all.map { it.second }
-                    fun nameOf(v: String) = if (v.isBlank()) "Layout font (as in the XML)" else all.firstOrNull { it.second == v }?.first ?: v.substringAfterLast('/').substringBeforeLast('.')
-                    var chosen = current
+                    // "Layout font" only where the setting can fall back to the element's <font> (default ""); a text
+                    // layer always has a font of its own.
+                    val xml = f.default.isNullOrBlank()
+                    val labels = (if (xml) listOf("Layout font (as in the XML)") else emptyList()) + all.map { it.first }
+                    val values = (if (xml) listOf("") else emptyList()) + all.map { it.second }
+                    fun nameOf(v: String) = if (v.isBlank()) "Layout font (as in the XML)" else all.firstOrNull { it.second == v || it.first == v }?.first ?: v.substringAfterLast('/').substringBeforeLast('.')
+                    // Older values may be a namefonts label; compare by file.
+                    var chosen = all.firstOrNull { it.first == current }?.second ?: current
                     val b = hotButton(nameOf(chosen) + "  ▾")
                     b.setOnClickListener {
                         var dlg: AlertDialog? = null
