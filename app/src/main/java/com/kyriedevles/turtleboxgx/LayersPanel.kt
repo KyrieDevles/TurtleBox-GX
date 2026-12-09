@@ -472,20 +472,16 @@ class LayersPanel(
         d.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dlg = d
         val title = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        title.addView(activity.tv("Layers", 16f, HOT, true).apply { isAllCaps = true; letterSpacing = 0.12f }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        title.addView(activity.tv("Layers", 15f, HOT, true).apply { isAllCaps = true; letterSpacing = 0.12f }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         title.addView(activity.tv("DONE", 13f, PINK, true).apply { setPadding(activity.dpx(10), activity.dpx(8), activity.dpx(10), activity.dpx(8)); setOnClickListener { d.dismiss() } })
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(activity.dpx(14), activity.dpx(4), activity.dpx(14), activity.dpx(12))
-            background = Theme.dialog(activity.dpx(22).toFloat(), activity.dpx(4).toFloat())
+            background = Theme.dialog(activity.dpx(22).toFloat(), activity.dpx(4).toFloat(), activity.dpx(52).toFloat())
         }
-        // Docked like the other menus: a pill handle on top, drag it to resize (the height is shared with them).
-        val grip = LinearLayout(activity).apply {
-            gravity = Gravity.CENTER
-            setPadding(0, activity.dpx(6), 0, activity.dpx(6))
-            addView(View(activity).apply { background = GradientDrawable().apply { setColor(PINK); cornerRadius = activity.dpx(3).toFloat() } }, LinearLayout.LayoutParams(activity.dpx(44), activity.dpx(5)))
-        }
-        root.addView(grip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        // Docked like the other menus: drag the chevron in the top strip (or the title) to resize (the height is shared with them).
+        val grip = View(activity)
+        root.addView(grip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, activity.dpx(14)))
         root.addView(title)
         val adds = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
         adds.addView(activity.pillBtn("+  Image", PINK) { pickImage(null) }, LinearLayout.LayoutParams(0, activity.dpx(40), 1f).apply { rightMargin = activity.dpx(5) })
