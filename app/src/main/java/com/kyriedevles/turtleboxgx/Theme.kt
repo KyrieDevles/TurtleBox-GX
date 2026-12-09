@@ -90,7 +90,7 @@ object Theme {
         }
         // Less room above and below the title.
         dlg.findViewById<View>(activity.resources.getIdentifier("title_template", "id", "android"))?.let { t ->
-            t.setPadding(t.paddingLeft, dp(if (docked) 20 else 12), t.paddingRight, dp(4))
+            t.setPadding(t.paddingLeft, dp(if (docked) 16 else 12), t.paddingRight, dp(4))
         }
         fun cutButton(b: android.widget.Button?, on: Boolean) {
             b ?: return
@@ -276,7 +276,7 @@ class CutDrawable(
                     strokeJoin = Paint.Join.ROUND
                     color = Color.parseColor("#ff5fa8")
                 }
-                var y = strip * 0.6f + sp.strokeWidth
+                var y = strip * 0.15f + sp.strokeWidth
                 repeat(2) {
                     val path = Path().apply {
                         moveTo(cx - cw / 2f, y + ch); lineTo(cx, y); lineTo(cx + cw / 2f, y + ch)
