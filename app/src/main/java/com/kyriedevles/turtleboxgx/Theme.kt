@@ -80,7 +80,7 @@ object Theme {
         val density = activity.resources.displayMetrics.density
         fun dp(v: Int): Int = (v * density).toInt()
         // A docked menu (drag to resize) has a gap in its top strip with a double chevron in it.
-        dlg.window?.setBackgroundDrawable(dialog(dp(22).toFloat(), dp(4).toFloat(), if (docked) dp(72).toFloat() else 0f))
+        dlg.window?.setBackgroundDrawable(dialog(dp(22).toFloat(), dp(4).toFloat(), if (docked) dp(52).toFloat() else 0f))
         dlg.findViewById<android.widget.TextView>(activity.resources.getIdentifier("alertTitle", "id", "android"))?.apply {
             setTextColor(hot)
             isAllCaps = true
@@ -90,7 +90,7 @@ object Theme {
         }
         // Less room above and below the title.
         dlg.findViewById<View>(activity.resources.getIdentifier("title_template", "id", "android"))?.let { t ->
-            t.setPadding(t.paddingLeft, dp(if (docked) 16 else 12), t.paddingRight, dp(4))
+            t.setPadding(t.paddingLeft, dp(if (docked) 14 else 12), t.paddingRight, dp(4))
         }
         fun cutButton(b: android.widget.Button?, on: Boolean) {
             b ?: return
@@ -266,17 +266,18 @@ class CutDrawable(
                 fill.color = Theme.glassed(colors[0], opaque)
                 val cx = w / 2f
                 c.drawRect(cx - notch / 2f, 0f, cx + notch / 2f, strip + 1f, fill)
-                val cw = notch * 0.40f
-                val ch = notch * 0.11f
-                val gapY = notch * 0.125f
+                // Two wide, flat chevrons level with the bar.
+                val cw = notch * 0.64f
+                val ch = notch * 0.07f
+                val gapY = notch * 0.085f
                 val sp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     style = Paint.Style.STROKE
-                    strokeWidth = notch * 0.03f
-                    strokeCap = Paint.Cap.ROUND
-                    strokeJoin = Paint.Join.ROUND
-                    color = Color.parseColor("#ff5fa8")
+                    strokeWidth = notch * 0.045f
+                    strokeCap = Paint.Cap.BUTT
+                    strokeJoin = Paint.Join.MITER
+                    color = Color.parseColor("#ff3fa0")
                 }
-                var y = strip * 0.15f + sp.strokeWidth
+                var y = sp.strokeWidth * 0.6f
                 repeat(2) {
                     val path = Path().apply {
                         moveTo(cx - cw / 2f, y + ch); lineTo(cx, y); lineTo(cx + cw / 2f, y + ch)
