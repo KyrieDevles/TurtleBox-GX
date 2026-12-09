@@ -24,6 +24,9 @@ class DataDef(val name: String, val default: String?, val type: String?, val des
      */
     var icon: String? = null
     var iconCrop: FloatArray? = null
+
+    /** A multi_select section's header switch: the name of a two-state field (`switch="effbg"`). Off greys the section out. */
+    var switch: String? = null
     var row: String? = null
     var rowLabel: String? = null
 
@@ -138,6 +141,7 @@ object LayoutParser {
                                 d.columns = p.getAttributeValue(null, "columns")?.toIntOrNull() ?: 0
                                 d.master = p.getAttributeValue(null, "master")
                                 d.icon = p.getAttributeValue(null, "icon")?.takeIf { it.isNotBlank() }
+                                d.switch = p.getAttributeValue(null, "switch")?.trim()?.takeIf { it.isNotEmpty() }
                                 d.iconCrop = p.getAttributeValue(null, "iconcrop")?.split(',')?.mapNotNull { it.trim().toFloatOrNull() }?.takeIf { it.size == 4 }?.toFloatArray()
                                 d.row = p.getAttributeValue(null, "row")?.takeIf { it.isNotBlank() }
                                 d.rowLabel = p.getAttributeValue(null, "rowlabel")

@@ -111,7 +111,9 @@ class Editor(
     private val loadBitmap: ((String) -> android.graphics.Bitmap?)? = null,
 ) {
     /** Sections that have an on/off switch in their header, and the value each switch sets. */
-    private val switchFor = mapOf("extgroup" to "extended", "overgroup" to "overframe")
+    /** Sections with an on/off switch in their header: `switch="field"` on the multi_select, or the built-in two. */
+    private val builtInSwitch = mapOf("extgroup" to "extended", "overgroup" to "overframe")
+    private fun switchOf(g: DataDef): String? = (g.switch ?: builtInSwitch[g.name])?.takeIf { find(it)?.offOn() != null }
 
     companion object {
         /** The height the user last dragged a docked menu to, kept for the session (0 = half the screen). */
@@ -447,18 +449,20 @@ class Editor(
                 }
                 // A section with an on/off switch in its header (Extended, Overframe): off greys out the whole section,
                 // and turning one on turns the other off.
-                val switchKey = switchFor[f.name]
+                val switchKey = switchOf(f)
                 val headRow: View = if (switchKey == null) head else {
+                    val (offV, onV) = find(switchKey)!!.offOn()!!
                     val t = SkewToggle(activity)
                     t.setOnClickListener {
-                        val on = (state.values[switchKey] ?: ctx.value(switchKey)) == "on"
-                        state.values[switchKey] = if (on) "" else "on"
-                        exclusive(switchKey, if (on) "" else "on")
+                        val on = (state.values[switchKey] ?: ctx.value(switchKey)) == onV
+                        track(switchKey)
+                        state.values[switchKey] = if (on) offV else onV
+                        exclusive(switchKey, if (on) offV else onV)
                         dimRules.forEach { it() }
                         liveApply()
                     }
                     dimRules.add {
-                        val on = (state.values[switchKey] ?: ctx.value(switchKey)) == "on"
+                        val on = (state.values[switchKey] ?: ctx.value(switchKey)) == onV
                         t.on = on
                         t.invalidate()
                         for (i in 0 until body.childCount) greyOut(body.getChildAt(i), !on)
@@ -480,7 +484,7 @@ class Editor(
                 into = body
                 depth++
                 // The switch items are drawn by the header, not as rows.
-                for (m in f.items.mapNotNull { find(it.second) }.filter { m -> switchFor.values.none { it == m.name } }) {
+                for (m in f.items.mapNotNull { find(it.second) }.filter { m -> m.name != switchKey }) {
                     val t = into
                     val n0 = t.childCount
                     build(m)
