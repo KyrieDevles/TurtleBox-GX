@@ -73,6 +73,9 @@ object TextMenu {
     private val stepsRows = listOf(
         Spec("fitsteps", "on", "Fit steps", listOf("Steps" to "on", "Smooth fit" to "off")),
         Spec("fitstatus", "", "Status"),
+        Spec("fitforce", "0", "Use step (0 = automatic)"),
+        Spec("fitlone", "", "Avoid a lone last word", listOf("Off" to "", "On" to "on")),
+        Spec("fitprefer", "0", "Prefer less squeeze: next step if squeezed below % (0 = off)"),
         Spec("fitsqueeze", "64.5 / 66.5 / 68.5", "Squeeze limit % (1 / 2 / 3+ paragraphs)"),
         Spec("#When Fit steps is off", "", ""),
     )

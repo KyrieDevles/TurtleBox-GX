@@ -153,6 +153,8 @@ class NewTextEngine(
     private val fitSteps: List<FitStep> = emptyList(),
     /** Squeeze limits in % for texts of 1, 2 and 3+ paragraphs, used with [fitSteps]. */
     private val squeezeLimits: List<Float> = emptyList(),
+    /** Use step / avoid a lone last word / prefer less squeeze. */
+    private val fitPolicy: FitPolicy = FitPolicy(),
 ) {
     // <br> is a forced line break inside a paragraph (like Photoshop's Shift+Enter): the line before it is not stretched.
     private val parsed = parseRich(rawText.replace("<br>", "\u2028", ignoreCase = true))
@@ -235,6 +237,23 @@ class NewTextEngine(
         return buildMaterials(matPaint(bodySize)).height.toFloat() * materialsLinePct / 100f
     }
 
+    /**
+     * True when a paragraph of two or more lines ends on a line holding a single short word (under 40% of the width).
+     */
+    private fun hasLoneWord(r: LayoutResult): Boolean {
+        for ((i, ln) in r.lines.withIndex()) {
+            if (i == 0) continue
+            val endsPara = ln.end >= text.length || text[ln.end] == '\n' || (ln.end > 0 && text[ln.end - 1] == '\n')
+            if (!endsPara) continue
+            val prev = r.lines[i - 1]
+            val prevEndsPara = prev.end >= text.length || text[prev.end] == '\n' || (prev.end > 0 && text[prev.end - 1] == '\n')
+            if (prevEndsPara) continue
+            val body = text.substring(ln.start.coerceIn(0, text.length), ln.end.coerceIn(0, text.length)).trim()
+            if (body.isNotEmpty() && !body.contains(' ') && !body.contains('\u00a0') && ln.width < r.wrapWidth * 0.4f) return true
+        }
+        return false
+    }
+
     /** Chooses the size and squeeze and lays the text out. Returns the height used, materials row included. */
     fun fit(): Float {
         placedAlign = 0
@@ -246,6 +265,8 @@ class NewTextEngine(
                 fitSteps, squeezeLimitFor(paragraphs, squeezeLimits), baseOptions, baseSize,
                 { o -> makeCore(o).also { it.align = 0 } },
                 { res -> res.textHeight + materialsHeight(res.size) <= boxHeight + 0.01f },
+                fitPolicy,
+                { res -> hasLoneWord(res) },
             )
             core = chosen.core
             r = chosen.result

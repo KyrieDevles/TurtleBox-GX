@@ -671,15 +671,21 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
         // Fit steps: <fitsteps>on</fitsteps> with <fitstep1>..<fitstep6> ("size px / leading px / tracking") and
         // <fitsqueeze> (squeeze limits in % for 1 / 2 / 3+ paragraphs).
         val steps = if (ctx.sub(e.options["fitsteps"] ?: "").trim().equals("on", ignoreCase = true))
-            (1..6).mapNotNull { com.kyriedevles.turtleboxgx.text.parseFitStep(ctx.sub(e.options["fitstep$it"] ?: "")) }
+            (1..com.kyriedevles.turtleboxgx.text.MAX_FIT_STEPS).mapNotNull { com.kyriedevles.turtleboxgx.text.parseFitStep(ctx.sub(e.options["fitstep$it"] ?: "")) }
         else emptyList()
+        // <fitforce> (1-based step, 0 = automatic), <fitlone>on</fitlone>, <fitprefer> (squeeze %, 0 = off).
+        val policy = com.kyriedevles.turtleboxgx.text.FitPolicy(
+            force = ctx.sub(e.options["fitforce"] ?: "").trim().toFloatOrNull()?.toInt() ?: 0,
+            avoidLone = ctx.sub(e.options["fitlone"] ?: "").trim().equals("on", ignoreCase = true),
+            preferPct = ctx.sub(e.options["fitprefer"] ?: "").trim().toFloatOrNull()?.coerceIn(0f, 100f) ?: 0f,
+        )
         val squeeze = ctx.sub(e.options["fitsqueeze"] ?: "").split('/', ',', ' ', ';').mapNotNull { it.trim().toFloatOrNull() }.filter { it > 0f }
         if (newOneLine) {
             drawOneLine(c, e, body, paint, size, opt, fontLookup, nameFx, h, v)
             drawn++
             return
         }
-        val engine = com.kyriedevles.turtleboxgx.text.NewTextEngine(body, paint, size.width, size.height, opt, mats, matPct, matWidthPct, matLinePct, fontLookup, steps, squeeze)
+        val engine = com.kyriedevles.turtleboxgx.text.NewTextEngine(body, paint, size.width, size.height, opt, mats, matPct, matWidthPct, matLinePct, fontLookup, steps, squeeze, policy)
         val used = engine.fit()
         publishFit(e, opt, engine, steps.size)
         val top = size.top + (size.height - used).coerceAtLeast(0f) * v
@@ -816,7 +822,7 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
      * (`<sizepx>{{sizepx_effect}}</sizepx>` and so on). Only boxes that have fit steps written in take part.
      */
     private fun publishFit(e: Element, opt: TextOptions, engine: com.kyriedevles.turtleboxgx.text.NewTextEngine, stepCount: Int) {
-        val hasSteps = (1..6).any { com.kyriedevles.turtleboxgx.text.parseFitStep(ctx.sub(e.options["fitstep$it"] ?: "")) != null }
+        val hasSteps = (1..com.kyriedevles.turtleboxgx.text.MAX_FIT_STEPS).any { com.kyriedevles.turtleboxgx.text.parseFitStep(ctx.sub(e.options["fitstep$it"] ?: "")) != null }
         if (!hasSteps) return
         val refRx = Regex("^\\s*\\{\\{\\s*([A-Za-z0-9_]+)\\s*\\}\\}\\s*$")
         fun ref(key: String): String? = e.options[key]?.let { refRx.find(it)?.groupValues?.get(1) }

@@ -877,8 +877,22 @@ fun extractFixedLines(text: String, styles: IntArray): FixedResult {
  */
 class FitChoice(val core: LayoutCore, val result: LayoutResult, val step: Int, val tracking: Float)
 
-/** One preset of the fit steps: font size and leading in card px, tracking in 1/1000 em. */
-class FitStep(val sizePx: Float, val leadingPx: Float, val tracking: Float)
+/**
+ * One preset of the fit steps: font size and leading in card px, tracking in 1/1000 em, and optionally this step's own
+ * squeeze limit in % (0 = the box's limit).
+ */
+class FitStep(val sizePx: Float, val leadingPx: Float, val tracking: Float, val squeezePct: Float = 0f)
+
+/** The most fit steps a box can have (`<fitstep1>` .. `<fitstep12>`). */
+const val MAX_FIT_STEPS = 12
+
+/**
+ * How the fit step is picked besides "the first one that fits":
+ * [force] 1-based step to always use (0 = automatic); [avoidLone] moves on to the next step when the chosen one leaves a
+ * lone word on a paragraph's last line and the next one does not; [preferPct] (0 = off) moves on when the chosen step is
+ * squeezed below that % and a later step fits squeezed less.
+ */
+class FitPolicy(val force: Int = 0, val avoidLone: Boolean = false, val preferPct: Float = 0f)
 
 /**
  * Parses "12.58 / 12.83 / 7" (size px / leading px / tracking). Commas, slashes and spaces all separate. Returns null for
@@ -887,7 +901,7 @@ class FitStep(val sizePx: Float, val leadingPx: Float, val tracking: Float)
 fun parseFitStep(raw: String?): FitStep? {
     val p = raw?.split('/', ',', ' ', ';')?.mapNotNull { it.trim().toFloatOrNull() } ?: return null
     if (p.size < 2 || p[0] <= 0f || p[1] <= 0f) return null
-    return FitStep(p[0], p[1], p.getOrElse(2) { 0f })
+    return FitStep(p[0], p[1], p.getOrElse(2) { 0f }, p.getOrElse(3) { 0f }.coerceAtLeast(0f))
 }
 
 /**
@@ -907,24 +921,47 @@ fun chooseFitStep(
     baseSize: Float,
     make: (LayoutOptions) -> LayoutCore,
     fitsHeight: (LayoutResult) -> Boolean,
+    policy: FitPolicy = FitPolicy(),
+    hasLoneWord: (LayoutResult) -> Boolean = { false },
 ): FitChoice {
     require(steps.isNotEmpty())
-    for ((i, st) in steps.withIndex()) {
+    fun limitOf(st: FitStep) = if (st.squeezePct > 0f) st.squeezePct / 100f else squeezeLimit
+    val tried = HashMap<Int, FitChoice>()
+    fun at(i: Int): FitChoice = tried.getOrPut(i) {
+        val st = steps[i]
         val pct = st.sizePx * 100f / baseSize
         val o = base.copy(
             fontScale = 0f, minSizePct = pct, maxSizePct = pct, minLines = 0f,
-            condense = squeezeLimit, fitMode = 1,
+            condense = limitOf(st), fitMode = 1,
             leadingPx = if (base.leadingPx > 0f) base.leadingPx else st.leadingPx, leadingRatio = 0f,
             letterSpace = base.letterSpace + st.tracking / 1000f,
         )
         val core = make(o)
-        val r = core.layout()
-        if (fitsHeight(r)) return FitChoice(core, r, i, o.letterSpace * 1000f)
+        FitChoice(core, core.layout(), i, o.letterSpace * 1000f)
+    }
+    // A step chosen by hand is used whether it fits or not (what does not fit is hidden, as overset text).
+    if (policy.force in 1..steps.size) return at(policy.force - 1)
+    val first = steps.indices.firstOrNull { fitsHeight(at(it).result) }
+    if (first != null) {
+        var pick = first
+        // Squeezed past the preferred amount: a later step that fits with less squeeze wins.
+        if (policy.preferPct > 0f && at(pick).result.scaleX * 100f < policy.preferPct - 0.01f) {
+            ((pick + 1) until steps.size).firstOrNull { j ->
+                val r = at(j).result
+                fitsHeight(r) && r.scaleX * 100f >= policy.preferPct - 0.01f
+            }?.let { pick = it }
+        }
+        // A lone word left on a last line: the next step, if it fits and does not leave one.
+        if (policy.avoidLone && hasLoneWord(at(pick).result) && pick + 1 < steps.size) {
+            val n = at(pick + 1)
+            if (fitsHeight(n.result) && !hasLoneWord(n.result)) pick += 1
+        }
+        return at(pick)
     }
     val last = steps.last()
     val o = base.copy(
         fontScale = 0f, maxSizePct = last.sizePx * 100f / baseSize, minSizePct = 0f, minLines = 0f,
-        condense = squeezeLimit, fitMode = 1,
+        condense = limitOf(last), fitMode = 1,
         leadingPx = 0f, leadingRatio = if (base.leadingPx > 0f) 0f else last.leadingPx / last.sizePx,
         letterSpace = base.letterSpace + last.tracking / 1000f,
     ).let { if (base.leadingPx > 0f) it.copy(leadingPx = base.leadingPx) else it }
