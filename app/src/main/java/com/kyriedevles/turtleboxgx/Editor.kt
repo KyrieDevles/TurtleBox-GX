@@ -638,9 +638,9 @@ class Editor(
                     // "Layout font" only where the setting can fall back to the element's <font> (default ""); a text
                     // layer always has a font of its own.
                     val xml = f.default.isNullOrBlank()
-                    val labels = (if (xml) listOf("Layout font (as in the XML)") else emptyList()) + all.map { it.first }
+                    val labels = (if (xml) listOf("Default") else emptyList()) + all.map { it.first }
                     val values = (if (xml) listOf("") else emptyList()) + all.map { it.second }
-                    fun nameOf(v: String) = if (v.isBlank()) "Layout font (as in the XML)" else all.firstOrNull { it.second == v || it.first == v }?.first ?: v.substringAfterLast('/').substringBeforeLast('.')
+                    fun nameOf(v: String) = if (v.isBlank()) "Default" else all.firstOrNull { it.second == v || it.first == v }?.first ?: v.substringAfterLast('/').substringBeforeLast('.')
                     // Older values may be a namefonts label; compare by file.
                     var chosen = all.firstOrNull { it.first == current }?.second ?: current
                     val b = hotButton(nameOf(chosen) + "  ▾")
