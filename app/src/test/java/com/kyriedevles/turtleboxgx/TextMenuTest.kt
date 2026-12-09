@@ -53,7 +53,7 @@ class TextMenuTest {
         assertNull(datas["tracking_flavor"])
         assertFalse(datas["advancedmenu_flavor"]!!.items.any { it.second == "tracking_flavor" })
         val fit = datas["fitmenu_flavor"]!!.items.map { it.second }
-        assertEquals(listOf("fitsteps_flavor", "fitstatus_flavor", "fitsqueeze_flavor", "#", "fitmode_flavor", "condense", "maxsize_flavor", "minsize_flavor"), fit)
+        assertEquals(listOf("fitsteps_flavor", "fitstatus_flavor", "fitforce_flavor", "fitlone_flavor", "fitprefer_flavor", "fitsqueeze_flavor", "#", "fitmode_flavor", "condense", "maxsize_flavor", "minsize_flavor"), fit)
         assertEquals("sizepx_flavor", datas["fitstatus_flavor"]!!.default)
         assertEquals("fitstatus", datas["fitstatus_flavor"]!!.type)
         assertEquals(listOf("flavortext", "flavorbox", "fitmenu_flavor", "advancedmenu_flavor", "paragraphmenu_flavor"), datas["flavormenu"]!!.items.map { it.second })

@@ -233,5 +233,43 @@ class RealFontTest {
         assertEquals(-5f, parseFitStep("10.65,11.14,-5")!!.tracking, 1e-5f)
         assertEquals(0f, parseFitStep("9.74/9.74")!!.tracking, 1e-5f)
         assertTrue(parseFitStep("") == null && parseFitStep(null) == null && parseFitStep("abc") == null)
+        assertEquals(70f, parseFitStep("12 / 12 / 0 / 70")!!.squeezePct, 1e-5f)
+    }
+
+    private fun choose(text: String, policy: FitPolicy, steps: List<FitStep> = effectSteps, lone: (LayoutResult) -> Boolean = { false }): FitChoice =
+        chooseFitStep(steps, 0.645f, effectBase, 12f,
+            { o -> LayoutCore(Source(text, IntArray(text.length)), matrix, 353.7f, 78.05f, o, { 0f }, 12f) },
+            { r -> r.textHeight <= 78.05f + 0.01f }, policy, lone)
+
+    @Test
+    fun aForcedStepIsUsedEvenWhenAnEarlierOneFits() {
+        val c = choose(spellEffect, FitPolicy(force = 3))
+        assertEquals(2, c.step)
+        assertEquals(effectSteps[2].sizePx, c.result.size, 0.01f)
+    }
+
+    @Test
+    fun preferLessSqueezeMovesToALaterStep() {
+        val text = endymionEffect.joinToString(" ")
+        val plain = choose(text, FitPolicy())
+        assertEquals(0, plain.step)
+        val c = choose(text, FitPolicy(preferPct = 85f))
+        assertTrue("step ${c.step}", c.step > 0)
+        assertTrue(c.result.scaleX >= 0.85f - 0.001f)
+    }
+
+    @Test
+    fun aLoneWordMovesToTheNextStepWhenThatFixesIt() {
+        // Pretend the first step leaves a lone word and the second does not.
+        val c = choose(spellEffect, FitPolicy(avoidLone = true), lone = { r -> r.size > effectSteps[1].sizePx + 0.01f })
+        assertEquals(1, c.step)
+    }
+
+    @Test
+    fun aStepsOwnSqueezeLimitIsUsed() {
+        val text = endymionEffect.joinToString(" ")
+        val tight = effectSteps.mapIndexed { i, s -> if (i == 0) FitStep(s.sizePx, s.leadingPx, s.tracking, 95f) else s }
+        val c = choose(text, FitPolicy(), tight)
+        assertTrue("step ${c.step}", c.step > 0)
     }
 }
