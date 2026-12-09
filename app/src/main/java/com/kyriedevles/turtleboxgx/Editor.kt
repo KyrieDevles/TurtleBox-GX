@@ -1226,6 +1226,8 @@ class Editor(
             if (probeName != null) addView(selPanel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         } else scroll
+        // The tool chips' shadows reach past their rows.
+        if (content !== scroll) Theme.noClip(selPanel)
         val dlg = AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
             .setTitle(d.desc?.takeIf { it.isNotBlank() } ?: d.name)
             .setView(content)
