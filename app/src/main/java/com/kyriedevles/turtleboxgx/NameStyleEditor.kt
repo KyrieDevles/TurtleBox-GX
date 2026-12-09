@@ -1173,7 +1173,7 @@ class NameStyleEditor(
             paint.shader = android.graphics.LinearGradient(0f, 0f, dp(170).toFloat(), 0f, Theme.metal, null, android.graphics.Shader.TileMode.CLAMP)
             typeface = Typeface.DEFAULT_BOLD
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            setPadding(0, dp(14), 0, dp(6))
+            setPadding(0, dp(34), 0, dp(6))
         }
         fun textBtn(t: String, c: Int) = TextView(activity).apply {
             text = t
@@ -1242,7 +1242,7 @@ class NameStyleEditor(
         w?.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
         w?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN)
         w?.setGravity(Gravity.BOTTOM)
-        w?.setBackgroundDrawable(Theme.dialog(dp(22).toFloat(), dp(4).toFloat(), dp(72).toFloat()))
+        w?.setBackgroundDrawable(Theme.dialog(dp(22).toFloat(), dp(4).toFloat(), dp(96).toFloat()))
         var startY = 0f
         var startH = 0
         val drag = View.OnTouchListener { _, ev ->
