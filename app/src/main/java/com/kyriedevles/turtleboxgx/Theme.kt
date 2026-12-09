@@ -120,6 +120,7 @@ object Theme {
                 plate.tag = "plate"
                 tt.addView(plate, android.widget.LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)).apply { leftMargin = dp(8) })
                 tt.setPadding(tt.paddingLeft, tt.paddingTop, dp(16), tt.paddingBottom)
+                (tt.parent as? android.view.ViewGroup)?.let { unclip(it) }
                 dlg.findViewById<View>(activity.resources.getIdentifier("buttonPanel", "id", "android"))?.visibility = View.GONE
                 return
             }
@@ -151,7 +152,8 @@ object Theme {
             gravity = android.view.Gravity.CENTER_VERTICAL
             // Same plate as the template pill: dark octagon with the pink gradient edge.
             background = field(dp(10).toFloat(), dp(1).toFloat().coerceAtLeast(1f) * 1.5f, dp(5).toFloat())
-            post { var p = parent; repeat(3) { (p as? android.view.ViewGroup)?.let { g -> unclip(g) }; p = p?.parent } }
+            // Only the row it sits in lets the shadow out: unclipping further up would let a panel's list scroll over its header.
+            post { (parent as? android.view.ViewGroup)?.let { unclip(it) } }
             val lp = { android.widget.LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)) }
             if (onCancel != null) {
                 addView(label("CANCEL", muted, onCancel), lp())
