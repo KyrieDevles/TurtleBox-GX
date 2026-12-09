@@ -654,11 +654,9 @@ class Editor(
                         for ((k, label) in labels.withIndex()) {
                             val v = values[k]
                             val on = v == chosen
-                            val line = TextView(activity).apply {
-                                text = label
-                                setTextColor(if (on) Theme.onPink else Color.WHITE)
-                                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-                                setPadding(dp(16), dp(12), dp(16), dp(12))
+                            val line = LinearLayout(activity).apply {
+                                orientation = LinearLayout.HORIZONTAL
+                                gravity = Gravity.CENTER_VERTICAL
                                 background = Theme.choice(on, dp(10).toFloat(), dp(1).toFloat() * 1.5f, dp(5).toFloat())
                                 setOnClickListener {
                                     chosen = v
@@ -667,6 +665,46 @@ class Editor(
                                     liveApply()
                                     dlg?.dismiss()
                                 }
+                            }
+                            line.addView(TextView(activity).apply {
+                                text = label
+                                setTextColor(if (on) Theme.onPink else Color.WHITE)
+                                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                                setPadding(dp(16), dp(12), dp(8), dp(12))
+                            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                            // Fonts imported into the card can be deleted from it (the layout's own fonts cannot).
+                            if (v.startsWith(TextLayers.FONT_DIR, ignoreCase = true) && state.files.containsKey(v)) {
+                                line.addView(TextView(activity).apply {
+                                    text = "✕"
+                                    contentDescription = "Delete $label"
+                                    gravity = Gravity.CENTER
+                                    setTextColor(if (on) Theme.onPink else Theme.muted)
+                                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                                    setPadding(dp(14), dp(12), dp(16), dp(12))
+                                    setOnClickListener {
+                                        val ask = AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
+                                            .setTitle("Delete ${nameOf(v)}?")
+                                            .setMessage("It is removed from this card's file. Text that uses it goes back to its usual font.")
+                                            .setNegativeButton("Cancel", null)
+                                            .setPositiveButton("Delete") { _, _ ->
+                                                // Cancel on the menu puts the font and the settings back.
+                                                val bytes = state.files.remove(v)
+                                                if (bytes != null) restores.add { state.files[v] = bytes }
+                                                for (k in state.values.filterValues { it == v }.keys.toList()) {
+                                                    track(k)
+                                                    state.values.remove(k)
+                                                }
+                                                if (chosen == v) {
+                                                    chosen = state.values[f.name] ?: ctx.value(f.name)
+                                                    b.text = nameOf(chosen) + "  ▾"
+                                                }
+                                                list.removeView(line)
+                                                liveApply()
+                                            }.create()
+                                        ask.show()
+                                        style(ask)
+                                    }
+                                })
                             }
                             list.addView(line, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
                         }
