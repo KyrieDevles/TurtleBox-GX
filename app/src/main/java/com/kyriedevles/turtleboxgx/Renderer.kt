@@ -365,7 +365,8 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
             val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val c = Canvas(bmp)
             val paint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG)
-            (fontFile ?: font?.name)?.let { f -> assets.font(f)?.let { paint.typeface = it } }
+            val picked = e?.let { ctx.sub(it.options["fontpick"] ?: "").trim().takeIf { v -> v.isNotEmpty() } }
+            (fontFile ?: picked ?: font?.name)?.let { f -> assets.font(f)?.let { paint.typeface = it } }
             paint.color = color ?: try {
                 Color.parseColor(ctx.sub(e?.let { pick(it.colors) } ?: "#000000").trim())
             } catch (ex: Exception) {
@@ -504,7 +505,10 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
         val font = pick(e.fonts)
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG)
         if (android.os.Build.VERSION.SDK_INT >= 33) paint.hinting = Paint.HINTING_OFF
-        font?.let { f ->
+        // <fontpick>{{font_id}}</fontpick> (the Font row of a <textmenu> menu): a chosen font file wins over <font name>.
+        val picked = ctx.sub(e.options["fontpick"] ?: "").trim().takeIf { it.isNotEmpty() }
+        if (picked != null) assets.font(picked)?.let { paint.typeface = it }
+        if (picked == null) font?.let { f ->
             val tf = assets.font(f.name)
             if (tf != null) paint.typeface = tf
             if (f.name.contains("LINK", ignoreCase = true)) notes.add("LINK font ${f.name}: ${if (tf != null) "loaded" else "NOT loaded"}, text \"$text\"")

@@ -1461,7 +1461,7 @@ class MainActivity : Activity() {
                     startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), REQ_LAYER)
                 } else {
                     pendingImageKey = key
-                    val font = l.datas[key]?.type == "fontfile"
+                    val font = l.datas[key]?.type == "fontfile" || l.datas[key]?.type == "fontchoice"
                     startActivityForResult(
                         Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(if (font) "*/*" else "image/*"),
                         if (font) REQ_FONT else REQ_IMAGE,
@@ -2278,6 +2278,10 @@ class MainActivity : Activity() {
                     renderState(st)
                     toast("Imported ${name.substringBeforeLast('.')}")
                     TextLayers.ownerOf(key)?.let { openEditor("layermenu_" + TextLayers.tm(it)) }
+                    // A <textmenu> box's Font row: reopen that box's menu.
+                    if (l.datas[key]?.type == "fontchoice") {
+                        l.elements.firstOrNull { it.options["fontpick"]?.contains("{{$key}}") == true }?.attrs?.get("click")?.let { openEditor(it) }
+                    }
                 } catch (e: Exception) {
                     toast(e.message ?: "Could not import that font.")
                 }

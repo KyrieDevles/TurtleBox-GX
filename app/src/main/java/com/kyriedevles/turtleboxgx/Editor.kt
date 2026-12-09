@@ -258,7 +258,7 @@ class Editor(
         }
         // ---- Highlighted text (TextPreviewView): Characters then edits only the highlighted letters, as inline tags ----
         val probeName = fields.firstOrNull {
-            it.items.isEmpty() && it.type != "image" && it.type != "fontfile" && it.type != "box" && it.type != "fitstatus" && sliderRange(it.name) == null &&
+            it.items.isEmpty() && it.type != "image" && it.type != "fontfile" && it.type != "fontchoice" && it.type != "box" && it.type != "fitstatus" && sliderRange(it.name) == null &&
                 (it.name.endsWith("text", ignoreCase = true) || it.name.startsWith("text_tl") ||
                     // the text of any <textmenu> box (one-line ones like the card name too)
                     layout.elements.any { el -> el.options.containsKey("textmenu") && el.text.contains("{{${it.name}}}") })
@@ -616,7 +616,7 @@ class Editor(
                 paintStatus()
                 return
             }
-            val inlineSlider = f.items.isEmpty() && f.type != "image" && f.type != "fontfile" && sliderRange(f.name) != null
+            val inlineSlider = f.items.isEmpty() && f.type != "image" && f.type != "fontfile" && f.type != "fontchoice" && sliderRange(f.name) != null
             if (!inlineSlider) into.addView(label(f.desc?.takeIf { it.isNotBlank() } ?: f.name))
             val current = state.values[f.name] ?: ctx.value(f.name)
             when {
@@ -628,6 +628,35 @@ class Editor(
                 f.type == "image" -> {
                     val b = hotButton("Choose image…")
                     b.setOnClickListener { commitAll(commits); pickImage(f.name) }
+                    into.addView(b, row())
+                }
+                f.type == "fontchoice" -> {
+                    // A <textmenu> box's font: the element's own <font>, a layout font, a font imported into the card,
+                    // or Import font… (a .ttf / .otf from the phone, saved in the card's file).
+                    track(f.name)
+                    val all = TextLayers.fontItems(layout, state.files.keys.filter { it.endsWith(".ttf", true) || it.endsWith(".otf", true) } + FontCatalog.layoutFonts)
+                    val labels = listOf("Layout font (as in the XML)") + all.map { it.first } + listOf("Import font…")
+                    val values = listOf("") + all.map { it.second }
+                    fun nameOf(v: String) = if (v.isBlank()) "Layout font (as in the XML)" else all.firstOrNull { it.second == v }?.first ?: v.substringAfterLast('/').substringBeforeLast('.')
+                    var chosen = current
+                    val b = hotButton(nameOf(chosen) + "  ▾")
+                    b.setOnClickListener {
+                        val dlg = AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
+                            .setTitle(f.desc?.takeIf { it.isNotBlank() } ?: "Font")
+                            .setSingleChoiceItems(labels.toTypedArray(), values.indexOf(chosen).coerceAtLeast(0)) { dd, which ->
+                                dd.dismiss()
+                                if (which == labels.size - 1) {
+                                    commitAll(commits); dlgRef?.dismiss(); pickImage(f.name)
+                                } else {
+                                    chosen = values[which]
+                                    state.values[f.name] = chosen
+                                    b.text = nameOf(chosen) + "  ▾"
+                                    liveApply()
+                                }
+                            }.create()
+                        dlg.show()
+                        style(dlg)
+                    }
                     into.addView(b, row())
                 }
                 f.type == "fontfile" -> {

@@ -12,7 +12,8 @@ package com.kyriedevles.turtleboxgx
  * ```
  *
  * For the id `flavor` it adds, when they are not already there:
- * - the settings `sizepx_flavor`, `tracking_flavor`, `halign_flavor`, ... with Photoshop's defaults;
+ * - the settings `sizepx_flavor`, `tracking_flavor`, `halign_flavor`, ... with Photoshop's defaults, and `font_flavor`
+ *   (type "fontchoice": "" = the element's own `<font>`, else a font file; set through `<fontpick>`);
  * - the option tags on the element (`<sizepx>{{sizepx_flavor}}</sizepx>`, ...) and `<align>{{halign_flavor}}</align>`;
  * - the sections `fitmenu_flavor`, `advancedmenu_flavor` (Characters) and `paragraphmenu_flavor`;
  * - a movable box (`box_flavor`, unless the element has `boxdata`);
@@ -28,6 +29,8 @@ object TextMenu {
     private val offOn = listOf("Off" to "off", "On" to "on")
 
     private val characters = listOf(
+        // The box's font: "" keeps the element's own <font>; otherwise a font file (layout or imported into the card).
+        Spec("fontpick", "", "Font"),
         Spec("allcaps", "off", "All Caps", offOn),
         Spec("italic", "off", "Faux Italic", offOn),
         Spec("sizepx", "0", "Font Size (px)"),
@@ -97,6 +100,13 @@ object TextMenu {
                 if (s.key == "halign") {
                     if (e.aligns.isNotEmpty()) return e.aligns.singleOrNull()?.takeIf { it.whenExpr == null }?.let { ref(it.value) }
                     e.aligns.add(Cond(null, "{{halign_$id}}"))
+                } else if (s.key == "fontpick") {
+                    val have = e.options["fontpick"]
+                    if (have != null && ref(have) == null) return null
+                    if (have == null) e.options["fontpick"] = "{{font_$id}}"
+                    val name = ref(e.options["fontpick"]) ?: "font_$id"
+                    if (name !in datas) datas[name] = DataDef(name, "", "fontchoice", s.desc)
+                    return name
                 } else if (s.key == "fitstatus") {
                     val name = "fitstatus_$id"
                     val size = ref(e.options["sizepx"]) ?: "sizepx_$id"
