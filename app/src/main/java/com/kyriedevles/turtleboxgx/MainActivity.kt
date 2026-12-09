@@ -2440,8 +2440,32 @@ class MainActivity : Activity() {
                 } else {
                     folderName = dir.name ?: ""
                     val files = dir.listFiles()
-                    val xml = files.firstOrNull { it.isFile && it.name?.endsWith(".xml", true) == true }
-                    val zip = files.firstOrNull { it.isFile && it.name?.endsWith(".zip", true) == true }
+                    // The layout is the XML that has a ZIP of the same name (yugioh-9-en.xml + yugioh-9-en.zip); other
+                    // .xml / .zip files in the folder (old copies, base.zip, stray files) are ignored. Without a pair:
+                    // the first XML that looks like a layout, and the first ZIP.
+                    val xmls = files.filter { it.isFile && it.name?.endsWith(".xml", true) == true }.sortedBy { it.name?.lowercase() }
+                    val zips = files.filter { it.isFile && it.name?.endsWith(".zip", true) == true }.sortedBy { it.name?.lowercase() }
+                    fun stem(n: String?) = (n ?: "").substringBeforeLast('.').lowercase()
+                    val paired = xmls.firstOrNull { x -> zips.any { stem(it.name) == stem(x.name) } }
+                    val xml = paired ?: xmls.firstOrNull { x ->
+                        try {
+                            contentResolver.openInputStream(x.uri)!!.bufferedReader(Charsets.UTF_8).use { r ->
+                                val head = CharArray(4096).let { b -> String(b, 0, maxOf(0, r.read(b))) }
+                                head.contains("<styleinfo") || head.contains("<style ") || head.contains("<data ")
+                            }
+                        } catch (e: Exception) { false }
+                    } ?: xmls.firstOrNull()
+                    // The layout names its own ZIP in <styleinfo><url>; then the same name as the XML; then the first.
+                    val urlName = try {
+                        xml?.let { x ->
+                            contentResolver.openInputStream(x.uri)!!.bufferedReader(Charsets.UTF_8).use { r ->
+                                val head = CharArray(8192).let { b -> String(b, 0, maxOf(0, r.read(b))) }
+                                Regex("<url>\\s*([^<]+?)\\s*</url>").find(head)?.groupValues?.get(1)?.substringAfterLast('/')
+                            }
+                        }
+                    } catch (e: Exception) { null }
+                    val zip = zips.firstOrNull { urlName != null && it.name.equals(urlName, true) }
+                        ?: zips.firstOrNull { stem(it.name) == stem(xml?.name) } ?: zips.firstOrNull()
                     if (xml == null) {
                         xmlName = ""
                         xmlUri = null
