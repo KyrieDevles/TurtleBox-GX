@@ -271,7 +271,7 @@ object LayoutParser {
                 val t = p.nextText()
                 if (whenExpr == null) e.text = t else e.conds.getOrPut("text") { ArrayList() }.add(Cond(whenExpr, t))
             }
-            "click", "background", "opacity", "singleline", "line-space-scale", "keepWord", "scaleType" ->
+            "click", "background", "opacity", "singleline", "line-space-scale", "keepWord", "scaleType", "crop" ->
                 e.conds.getOrPut(n) { ArrayList() }.add(Cond(whenExpr, p.nextText().trim()))
             else -> if (p.isEmptyElementTag.not()) e.options[n] = p.nextText().trim()
         }

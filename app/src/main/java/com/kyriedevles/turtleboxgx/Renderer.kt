@@ -470,15 +470,32 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
         }
         val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
         var dest = rect
-        if (e.resolve("scaleType", ctx).equals("FIT_CENTER", ignoreCase = true) && bmp.width > 0 && bmp.height > 0) {
-            val k = minOf(rect.width() / bmp.width, rect.height() / bmp.height)
-            val w = bmp.width * k
-            val h = bmp.height * k
+        // <crop>left,top,width,height</crop>: only that part of the picture (in its own pixels) is drawn. It keeps its
+        // shape: scaled to cover the box and trimmed to it (or fitted inside it with scaleType FIT_CENTER).
+        val crop = parseBox(e.resolve("crop", ctx))?.let { b ->
+            android.graphics.Rect(
+                b.left.toInt().coerceIn(0, bmp.width - 1), b.top.toInt().coerceIn(0, bmp.height - 1),
+                (b.left + b.width).toInt().coerceIn(1, bmp.width), (b.top + b.height).toInt().coerceIn(1, bmp.height),
+            ).takeIf { it.width() > 0 && it.height() > 0 }
+        }
+        val sw = (crop?.width() ?: bmp.width).toFloat()
+        val sh = (crop?.height() ?: bmp.height).toFloat()
+        val fit = e.resolve("scaleType", ctx).equals("FIT_CENTER", ignoreCase = true)
+        if ((fit || crop != null) && sw > 0f && sh > 0f) {
+            val k = if (fit) minOf(rect.width() / sw, rect.height() / sh) else maxOf(rect.width() / sw, rect.height() / sh)
+            val w = sw * k
+            val h = sh * k
             dest = RectF(rect.centerX() - w / 2f, rect.centerY() - h / 2f, rect.centerX() + w / 2f, rect.centerY() + h / 2f)
         }
         if (opacity < 1f) paint.alpha = (opacity.coerceIn(0f, 1f) * 255).toInt()
         blendOf(e)?.let { if (android.os.Build.VERSION.SDK_INT >= 29) paint.blendMode = it }
-        c.drawBitmap(bmp, null, dest, paint)
+        if (crop != null && !fit) {
+            c.save()
+            c.clipRect(rect)
+            c.drawBitmap(bmp, crop, dest, paint)
+            c.restore()
+            dest = rect
+        } else c.drawBitmap(bmp, crop, dest, paint)
         click?.let { hits.add(Hit(it, dest)) }
         drawn++
     }
