@@ -80,7 +80,7 @@ object Theme {
         val density = activity.resources.displayMetrics.density
         fun dp(v: Int): Int = (v * density).toInt()
         // A docked menu (drag to resize) has a gap in its top strip with a double chevron in it.
-        dlg.window?.setBackgroundDrawable(dialog(dp(22).toFloat(), dp(4).toFloat(), if (docked) dp(96).toFloat() else 0f))
+        dlg.window?.setBackgroundDrawable(dialog(dp(22).toFloat(), dp(4).toFloat(), if (docked) dp(72).toFloat() else 0f))
         dlg.findViewById<android.widget.TextView>(activity.resources.getIdentifier("alertTitle", "id", "android"))?.apply {
             setTextColor(hot)
             isAllCaps = true
@@ -90,7 +90,7 @@ object Theme {
         }
         // Less room above and below the title.
         dlg.findViewById<View>(activity.resources.getIdentifier("title_template", "id", "android"))?.let { t ->
-            t.setPadding(t.paddingLeft, dp(if (docked) 34 else 12), t.paddingRight, dp(4))
+            t.setPadding(t.paddingLeft, dp(if (docked) 20 else 12), t.paddingRight, dp(4))
         }
         fun cutButton(b: android.widget.Button?, on: Boolean) {
             b ?: return
