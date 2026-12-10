@@ -98,4 +98,16 @@ class TextMenuTest {
         assertEquals("{{tracking_name}}", e.options["tracking"])
         assertEquals("Character", datas["advancedmenu_name"]!!.desc)
     }
+
+    @Test
+    fun fitPresetFillsStepsAndHandWrittenWins() {
+        val datas = LinkedHashMap<String, DataDef>()
+        val e = textEl("textmenu" to "dz", "fitpreset" to "effect", "fitstep2" to "11 / 11 / 0", "fitstep3" to "")
+        TextMenu.expand(datas, listOf(e))
+        assertEquals("12.58 / 12.83 / 7", e.options["fitstep1"])
+        assertEquals("11 / 11 / 0", e.options["fitstep2"])
+        assertEquals("9.74 / 9.74 / 0", e.options["fitstep3"])
+        assertEquals("{{fitsteps_dz}}", e.options["fitsteps"])
+        assertTrue(datas["fitmenu_dz"]!!.items.any { it.second == "fitforce_dz" })
+    }
 }

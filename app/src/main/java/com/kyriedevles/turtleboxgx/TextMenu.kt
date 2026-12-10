@@ -91,10 +91,30 @@ object TextMenu {
 
     private fun ref(v: String?): String? = v?.let { refRx.find(it)?.groupValues?.get(1) }
 
+    /**
+     * Named fit-step presets for `<fitpreset>name</fitpreset>`: the template's Effect and Pendulum steps
+     * (size px / leading px / tracking).
+     */
+    val fitPresets: Map<String, List<String>> = mapOf(
+        "effect" to listOf("12.58 / 12.83 / 7", "10.65 / 11.14 / -5", "9.74 / 9.74 / 0", "8.65 / 8.65 / 0", "7.77 / 7.77 / 0"),
+        "pendulum" to listOf("12.61 / 12.64 / 0", "10.1 / 10.48 / 0", "8.8 / 9.01 / 0", "7.61 / 7.93 / 0"),
+    )
+
+    /** Fills `<fitstepN>` from the element's `<fitpreset>`; a step written by hand (non-blank) wins. */
+    private fun applyFitPreset(e: Element) {
+        val steps = fitPresets[e.options["fitpreset"]?.trim()?.lowercase() ?: return] ?: return
+        for ((i, v) in steps.withIndex()) {
+            val k = "fitstep${i + 1}"
+            if (e.options[k].isNullOrBlank()) e.options[k] = v
+        }
+        if (e.options["textmenu"] == null) e.options.putIfAbsent("fitsteps", "on")
+    }
+
     /** Adds what every `<textmenu>` element needs to [datas] and to the element itself. */
     fun expand(datas: MutableMap<String, DataDef>, elements: List<Element>) {
         for (e in elements) {
             if (e.kind != "text") continue
+            applyFitPreset(e)
             val id = e.options["textmenu"]?.trim()?.takeIf { it.matches(Regex("[A-Za-z0-9_]+")) } ?: continue
             val hasSteps = e.options.containsKey("fitstep1")
 
