@@ -489,6 +489,13 @@ class Editor(
                     val n0 = t.childCount
                     build(m)
                     if (probeName != null && isBoxOnly(m.name)) boxOnly[m.name] = (n0 until t.childCount).map { t.getChildAt(it) }
+                    // A row whose <item> has a `when` shows and hides live as the menu's values change.
+                    if (f.itemWhen[m.name] != null) {
+                        val views = (n0 until t.childCount).map { t.getChildAt(it) }
+                        val rule = { val on = entryShown(f, m.name); views.forEach { it.visibility = if (on) View.VISIBLE else View.GONE } }
+                        dimRules.add(rule)
+                        rule()
+                    }
                 }
                 depth--
                 into = saved

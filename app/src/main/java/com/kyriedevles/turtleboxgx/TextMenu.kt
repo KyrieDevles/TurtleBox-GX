@@ -162,6 +162,16 @@ object TextMenu {
             // Settings and option tags first (Characters before Fit, so Status finds the size setting).
             group("advancedmenu_$id", "Character", characters)
             group("fitmenu_$id", if (hasSteps) "Fit steps" else "Fit", if (hasSteps) stepsRows + fitRows else fitRows)
+            // With fit steps, the smooth-fit rows show only while Fit steps is set to Smooth fit.
+            if (hasSteps) {
+                val g = datas["fitmenu_$id"]
+                val stepsKey = ref(e.options["fitsteps"])
+                if (g != null && stepsKey != null) {
+                    val cond = "'{{$stepsKey}}' != 'on'"
+                    val smooth = fitRows.mapNotNull { r -> ref(e.options[r.key]) ?: e.options[r.key]?.let { null } ?: "${r.key}_$id".takeIf { it in datas } }
+                    for (n in smooth) if (g.items.any { it.second == n }) g.itemWhen.putIfAbsent(n, cond)
+                }
+            }
             group("paragraphmenu_$id", "Paragraph", paragraph)
 
             val box = e.attrs["boxdata"] ?: "box_$id".also { b ->
