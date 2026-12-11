@@ -51,6 +51,7 @@ jobs:
           echo "Using $js"
           cp "$js" site/turtlebox.js
           ls -la site/turtlebox.js
+          head -c 300 site/turtlebox.js; echo; echo ...; tail -c 300 site/turtlebox.js; echo
           gh release download Assets --dir site/layout --pattern '*.xml' --pattern '*.zip' --clobber || echo "No Assets release."
           gh release download Templates --dir site/templates --pattern '*.xml' --pattern '*.zip' --clobber || echo "No Templates release."
           gh api "repos/${{ github.repository }}/releases/tags/Assets" > assets.json || echo '{"assets":[]}' > assets.json
@@ -87,13 +88,6 @@ jobs:
           EOF
           touch site/.nojekyll
           du -sh site site/*
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: web-js
-          path: |
-            site/turtlebox.js
-            site/site.json
 
       - uses: actions/configure-pages@v5
         if: github.ref == 'refs/heads/main'
