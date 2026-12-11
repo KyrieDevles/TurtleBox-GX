@@ -1,8 +1,7 @@
 package com.kyriedevles.turtleboxgx
 
-import org.xmlpull.v1.XmlPullParser
-import org.xmlpull.v1.XmlPullParserFactory
-import java.io.StringReader
+import com.kyriedevles.turtleboxgx.xml.XPull
+import com.kyriedevles.turtleboxgx.xml.XmlError
 
 class Rect4(val left: Float, val top: Float, val width: Float, val height: Float)
 class FontSpec(val name: String, val style: String, val size: Float)
@@ -124,8 +123,7 @@ object LayoutParser {
     class ParseError(message: String, val line: Int, val column: Int) : Exception(message)
 
     fun parse(xml: String): Layout {
-        val p = XmlPullParserFactory.newInstance().newPullParser()
-        p.setInput(StringReader(xml.trimStart('﻿')))
+        val p = try { XPull(xml) } catch (e: XmlError) { throw ParseError(e.message ?: "XML error", e.line, e.column) }
         var width = 421f
         var height = 613f
         val datas = LinkedHashMap<String, DataDef>()
@@ -140,8 +138,8 @@ object LayoutParser {
         var curDepth = 0
         try {
             var event = p.eventType
-            while (event != XmlPullParser.END_DOCUMENT) {
-                if (event == XmlPullParser.START_TAG) {
+            while (event != XPull.END_DOCUMENT) {
+                if (event == XPull.START_TAG) {
                     val n = p.name
                     val c = cur
                     if (c != null) {
@@ -207,7 +205,7 @@ object LayoutParser {
                             curDepth = p.depth
                         }
                     }
-                } else if (event == XmlPullParser.END_TAG) {
+                } else if (event == XPull.END_TAG) {
                     val c = cur
                     if (c != null && p.depth == curDepth && p.name == c.kind) {
                         elements.add(c)
@@ -222,7 +220,7 @@ object LayoutParser {
                 }
                 event = p.next()
             }
-        } catch (e: org.xmlpull.v1.XmlPullParserException) {
+        } catch (e: XmlError) {
             throw ParseError(e.message ?: "XML error", p.lineNumber, p.columnNumber)
         }
         try {
@@ -262,13 +260,13 @@ object LayoutParser {
         return Layout(width, height, datas, bools, elements, styleInfo, tiles)
     }
 
-    private fun attrsOf(p: XmlPullParser): MutableMap<String, String> {
+    private fun attrsOf(p: XPull): MutableMap<String, String> {
         val m = HashMap<String, String>()
-        for (i in 0 until p.attributeCount) m[p.getAttributeName(i)] = p.getAttributeValue(i)
+        for (i in 0 until p.attributeCount.coerceAtLeast(0)) m[p.getAttributeName(i)] = p.getAttributeValue(i)
         return m
     }
 
-    private fun child(e: Element, p: XmlPullParser) {
+    private fun child(e: Element, p: XPull) {
         val whenExpr = p.getAttributeValue(null, "when")
         when (val n = p.name) {
             "size" -> e.sizes.add(

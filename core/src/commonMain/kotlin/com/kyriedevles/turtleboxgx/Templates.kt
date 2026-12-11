@@ -1,16 +1,9 @@
 package com.kyriedevles.turtleboxgx
 
-import org.w3c.dom.Document
-import org.w3c.dom.Element
-import org.w3c.dom.Node
-import org.xml.sax.InputSource
-import java.io.StringReader
-import java.io.StringWriter
-import javax.xml.parsers.DocumentBuilderFactory
-import javax.xml.transform.OutputKeys
-import javax.xml.transform.TransformerFactory
-import javax.xml.transform.dom.DOMSource
-import javax.xml.transform.stream.StreamResult
+import com.kyriedevles.turtleboxgx.xml.MiniXml
+import com.kyriedevles.turtleboxgx.xml.XComment
+import com.kyriedevles.turtleboxgx.xml.XElement
+import com.kyriedevles.turtleboxgx.xml.XNode
 
 /**
  * Template patches. A template is a small XML file (`templates/<name>.xml`) whose root is `<template>`; it is merged
@@ -35,14 +28,11 @@ object Templates {
     class Info(val name: String, val label: String, val xml: String, val description: String = "", val author: String = "", val version: String = "")
     class Result(val xml: String, val notes: List<String>)
 
-    private fun parse(xml: String): Document {
-        val f = DocumentBuilderFactory.newInstance()
-        return f.newDocumentBuilder().parse(InputSource(StringReader(xml.trimStart('﻿'))))
-    }
+    private fun parse(xml: String): XElement = MiniXml.parse(xml)
 
     fun info(name: String, xml: String): Info {
         return try {
-            val r = parse(xml).documentElement
+            val r = parse(xml)
             Info(name, r.getAttribute("label").ifBlank { name }, xml, r.getAttribute("description"), r.getAttribute("author"), r.getAttribute("version"))
         } catch (e: Exception) {
             Info(name, name, xml)
@@ -51,35 +41,24 @@ object Templates {
 
     fun slug(s: String) = s.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
 
-    private fun kids(e: Element): List<Element> {
-        val out = ArrayList<Element>()
-        var n: Node? = e.firstChild
-        while (n != null) {
-            if (n is Element) out.add(n)
-            n = n.nextSibling
-        }
-        return out
-    }
+    private fun kids(e: XElement): List<XElement> = e.kids()
 
     fun apply(base: String, t: Info): Result {
         val notes = ArrayList<String>()
-        val doc = parse(base)
-        val root = doc.documentElement
-        val troot = parse(t.xml).documentElement
-        val tdoc = troot.ownerDocument
+        val root = parse(base)
+        val troot = parse(t.xml)
         for (a in listOf("width", "height")) if (troot.hasAttribute(a)) root.setAttribute(a, troot.getAttribute(a))
         val layoutEl = kids(root).firstOrNull { it.tagName == "layout" } ?: return Result(base, listOf("The base layout has no <layout>."))
 
         // Targets: id attribute, or the comment above the element.
-        val targets = LinkedHashMap<String, Element>()
+        val targets = LinkedHashMap<String, XElement>()
         var comment: String? = null
         var elementNo = 0
         val labelCount = HashMap<String, Int>()
-        var n: Node? = layoutEl.firstChild
-        while (n != null) {
+        for (n in layoutEl.children.toList()) {
             when {
-                n.nodeType == Node.COMMENT_NODE -> comment = slug(n.nodeValue ?: "").ifBlank { null }
-                n is Element && (n.tagName == "image" || n.tagName == "text") -> {
+                n is XComment -> comment = slug(n.text).ifBlank { null }
+                n is XElement && (n.tagName == "image" || n.tagName == "text") -> {
                     val id = n.getAttribute("id").ifBlank { comment }
                     if (id != null) {
                         val k = (labelCount[id] ?: 0) + 1
@@ -91,9 +70,8 @@ object Templates {
                     elementNo++
                     comment = null
                 }
-                n is Element -> comment = null
+                n is XElement -> comment = null
             }
-            n = n.nextSibling
         }
 
         // The auto flag.
@@ -102,7 +80,7 @@ object Templates {
         if (existing != null) {
             existing.setAttribute("value", "true")
         } else {
-            val b = doc.createElement("bool")
+            val b = XElement("bool")
             b.setAttribute("name", flag)
             b.setAttribute("value", "true")
             root.insertBefore(b, layoutEl)
@@ -116,11 +94,7 @@ object Templates {
                         notes.add("template ${t.name}: no element '${c.getAttribute("target")}'")
                         continue
                     }
-                    val attrs = c.attributes
-                    for (i in 0 until attrs.length) {
-                        val a = attrs.item(i)
-                        if (a.nodeName != "target") el.setAttribute(a.nodeName, a.nodeValue)
-                    }
+                    for ((an, av) in c.attrs) if (an != "target") el.setAttribute(an, av)
                     val parts = kids(c)
                     val replacing = parts.filter { !it.hasAttribute("mode") }
                     val adding = parts.filter { it.hasAttribute("mode") }
@@ -129,16 +103,16 @@ object Templates {
                     for (tag in replacing.map { it.tagName }.distinct()) {
                         kids(el).filter { it.tagName == tag }.forEach { el.removeChild(it) }
                     }
-                    for (p in replacing) el.appendChild(doc.importNode(p, true))
+                    for (p in replacing) el.appendChild(p.copy())
                     for (p in adding) {
-                        val copy = doc.importNode(p, true) as Element
+                        val copy = p.copy()
                         val mode = copy.getAttribute("mode")
                         copy.removeAttribute("mode")
                         val same = kids(el).filter { it.tagName == copy.tagName }
                         when {
                             same.isEmpty() -> el.appendChild(copy)
                             mode == "prepend" -> el.insertBefore(copy, same.first())
-                            else -> el.insertBefore(copy, same.last().nextSibling)
+                            else -> el.insertBefore(copy, el.nextSiblingOf(same.last()))
                         }
                     }
                 }
@@ -149,12 +123,12 @@ object Templates {
                         continue
                     }
                     kids(el).filter { it.tagName == "visible" }.forEach { el.removeChild(it) }
-                    val v = doc.createElement("visible")
-                    v.appendChild(doc.createTextNode("false"))
+                    val v = XElement("visible")
+                    v.appendChild(com.kyriedevles.turtleboxgx.xml.XText("false"))
                     el.appendChild(v)
                 }
                 "add" -> for (a in kids(c)) {
-                    val copy = doc.importNode(a, true)
+                    val copy = a.copy()
                     if (a.tagName == "data" || a.tagName == "bool") {
                         val dup = kids(root).any { it.tagName == a.tagName && it.getAttribute("name") == a.getAttribute("name") }
                         if (dup) notes.add("template ${t.name}: '${a.getAttribute("name")}' already exists, skipped") else root.insertBefore(copy, layoutEl)
@@ -164,7 +138,7 @@ object Templates {
                 }
                 "set" -> for (a in kids(c)) {
                     if (a.tagName != "data" && a.tagName != "bool") continue
-                    val copy = doc.importNode(a, true)
+                    val copy = a.copy()
                     val old = kids(root).firstOrNull { it.tagName == a.tagName && it.getAttribute("name") == a.getAttribute("name") }
                     if (old != null) {
                         root.replaceChild(copy, old)
@@ -187,13 +161,13 @@ object Templates {
                 }
                 "add-tile", "hide-tile" -> {
                     // The Card page's edit dock. <tiles> is created with the five default tiles if the base has none.
-                    val tiles: Element = kids(root).firstOrNull { it.tagName == "tiles" } ?: run {
-                        val tiles = doc.createElement("tiles")
+                    val tiles: XElement = kids(root).firstOrNull { it.tagName == "tiles" } ?: run {
+                        val tiles = XElement("tiles")
                         for ((m, l, i) in listOf(
                             Triple("cardtextmenu", "Effect text", "text"), Triple("cardname", "Name", "name"),
                             Triple("atkdef", "Stats", "stats"), Triple("cardbg", "Frame", "frame"),
                         )) {
-                            val e = doc.createElement("tile")
+                            val e = XElement("tile")
                             e.setAttribute("menu", m); e.setAttribute("label", l); e.setAttribute("icon", i)
                             tiles.appendChild(e)
                         }
@@ -205,7 +179,7 @@ object Templates {
                         val old = kids(tiles).firstOrNull { it.getAttribute("menu") == menu }
                         if (old == null) notes.add("template ${t.name}: no tile '$menu' to hide") else tiles.removeChild(old)
                     } else if (kids(tiles).none { it.getAttribute("menu") == menu }) {
-                        val e = doc.createElement("tile")
+                        val e = XElement("tile")
                         e.setAttribute("menu", menu)
                         e.setAttribute("label", c.getAttribute("label").ifBlank { menu })
                         e.setAttribute("icon", c.getAttribute("icon").ifBlank { "dot" })
@@ -225,7 +199,7 @@ object Templates {
                     if (m == null || v.isBlank()) {
                         notes.add("template ${t.name}: no menu '$menuName' for add-item")
                     } else if (v.startsWith("#") || kids(m).none { it.tagName == "item" && it.getAttribute("value") == v }) {
-                        val item = doc.createElement("item")
+                        val item = XElement("item")
                         item.setAttribute("name", c.getAttribute("name").ifBlank { v })
                         item.setAttribute("value", v)
                         val before = c.getAttribute("before")
@@ -240,17 +214,12 @@ object Templates {
                 else -> notes.add("template ${t.name}: unknown <${c.tagName}> ignored")
             }
         }
-        val tf = TransformerFactory.newInstance().newTransformer()
-        tf.setOutputProperty(OutputKeys.ENCODING, "UTF-8")
-        tf.setOutputProperty(OutputKeys.INDENT, "no")
-        val sw = StringWriter()
         // requires="a b c": names the template relies on in the base (or adds itself).
         troot.getAttribute("requires").split(Regex("[,\\s]+")).filter { it.isNotBlank() }.forEach { need ->
             val has = kids(root).any { (it.tagName == "data" || it.tagName == "bool") && it.getAttribute("name") == need }
             if (!has) notes.add("template ${t.name}: needs '$need' but the layout does not define it")
         }
-        tf.transform(DOMSource(doc), StreamResult(sw))
-        return Result(sw.toString(), notes)
+        return Result(MiniXml.serialize(root), notes)
     }
 }
 
