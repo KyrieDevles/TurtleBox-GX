@@ -347,8 +347,9 @@ object Menu {
                 }
                 when (val v = TagEdit.valueOf(raw, selA, selB, sr.tag)) {
                     is TagEdit.Value.Same -> {
-                        val own = v.v?.removeSuffix("%")?.removeSuffix("px")?.trim()?.toFloatOrNull()
-                        if (own != null) sr.row.show(own, false, if (v.v.endsWith("%")) "· selection (%)" else "· selection")
+                        val vv: String? = v.v
+                        val own = vv?.removeSuffix("%")?.removeSuffix("px")?.trim()?.toFloatOrNull()
+                        if (own != null) sr.row.show(own, false, if (vv?.endsWith("%") == true) "· selection (%)" else "· selection")
                         else sr.row.show(autoOf(sr.name)?.values?.get(sr.name) ?: boxValue(sr.name) ?: 0f, true, "· box")
                     }
                     else -> sr.row.show(null, false, "· mixed")
@@ -360,7 +361,7 @@ object Menu {
             for (cs in chipStates) {
                 val v = if (active) TagEdit.valueOf(raw, selA, selB, cs.tag) else null
                 val s = when (v) {
-                    is TagEdit.Value.Same -> if (v.v != null && (cs.on == null || v.v.equals(cs.on, true))) 2 else 0
+                    is TagEdit.Value.Same -> { val vv: String? = v.v; if (vv != null && (cs.on == null || vv.equals(cs.on, true))) 2 else 0 }
                     TagEdit.Value.Mixed -> 1
                     else -> 0
                 }
