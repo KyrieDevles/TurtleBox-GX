@@ -88,6 +88,13 @@ jobs:
           touch site/.nojekyll
           du -sh site site/*
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-js
+          path: |
+            site/turtlebox.js
+            site/site.json
+
       - uses: actions/configure-pages@v5
         if: github.ref == 'refs/heads/main'
         with:
