@@ -892,7 +892,9 @@ class Editor(
                     paintB()
                     track(f.name)
                     b.setOnClickListener {
+                        // A colour whose default is empty may be left empty again: the picker offers None.
                         ColorDialog.show(activity, f.desc?.takeIf { it.isNotBlank() }?.substringBefore(" (hex") ?: "Colour", chosen.ifEmpty { null },
+                            allowNone = f.default.isNullOrEmpty(),
                             onLive = { h -> state.values[f.name] = h; liveApply() }) { h ->
                             chosen = h ?: ""
                             state.values[f.name] = chosen

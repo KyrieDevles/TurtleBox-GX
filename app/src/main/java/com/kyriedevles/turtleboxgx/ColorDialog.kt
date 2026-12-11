@@ -72,9 +72,9 @@ object ColorDialog {
             .setTitle(title)
             .setView(android.widget.ScrollView(activity).apply { addView(root) })
             .setPositiveButton("Apply") { _, _ -> remember(activity, picked); onDone(picked) }
-            .setNegativeButton("Cancel") { _, _ -> initial?.let { onLive?.invoke(it) }; onDone(initial) }
-            .apply { if (allowNone) setNeutralButton("None") { _, _ -> onDone(null) } }
-            .setOnCancelListener { initial?.let { onLive?.invoke(it) }; onDone(initial) }
+            .setNegativeButton("Cancel") { _, _ -> onLive?.invoke(initial ?: ""); onDone(initial) }
+            .apply { if (allowNone) setNeutralButton("None") { _, _ -> onLive?.invoke(""); onDone(null) } }
+            .setOnCancelListener { onLive?.invoke(initial ?: ""); onDone(initial) }
             .create()
         dlg.show()
         Theme.styleDialog(activity, dlg)
