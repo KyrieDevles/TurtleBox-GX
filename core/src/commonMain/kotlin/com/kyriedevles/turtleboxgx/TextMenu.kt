@@ -107,7 +107,7 @@ object TextMenu {
             val k = "fitstep${i + 1}"
             if (e.options[k].isNullOrBlank()) e.options[k] = v
         }
-        if (e.options["textmenu"] == null) e.options.putIfAbsent("fitsteps", "on")
+        if (e.options["textmenu"] == null) { if ("fitsteps" !in e.options) e.options["fitsteps"] = "on" }
     }
 
     /** Adds what every `<textmenu>` element needs to [datas] and to the element itself. */
@@ -189,7 +189,7 @@ object TextMenu {
                 if (g != null && stepsKey != null) {
                     val cond = "'{{$stepsKey}}' != 'on'"
                     val smooth = fitRows.mapNotNull { r -> ref(e.options[r.key]) ?: e.options[r.key]?.let { null } ?: "${r.key}_$id".takeIf { it in datas } }
-                    for (n in smooth) if (g.items.any { it.second == n }) g.itemWhen.putIfAbsent(n, cond)
+                    for (n in smooth) if (g.items.any { it.second == n }) { if (n !in g.itemWhen) g.itemWhen[n] = cond }
                 }
             }
             group("paragraphmenu_$id", "Paragraph", paragraph)

@@ -230,7 +230,7 @@ object NameCheck {
     private val builtin = setOf("template")
 
     fun undefined(xml: String, layout: Layout): List<String> {
-        val body = xml.replace(Regex("<!--.*?-->", RegexOption.DOT_MATCHES_ALL), "")
+        val body = xml.replace(Regex("<!--[\\s\\S]*?-->"), "")
         val out = LinkedHashSet<String>()
         for (m in Regex("\\{\\{([^{}]+)\\}\\}").findAll(body)) {
             val n = m.groupValues[1].trim()

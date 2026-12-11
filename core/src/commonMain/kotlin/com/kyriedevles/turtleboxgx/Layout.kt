@@ -230,7 +230,7 @@ object LayoutParser {
                 var last: String? = null
                 var depth = 0
                 // Only top-level <image>/<text> tags are elements; a <text> inside a <text> element is its content tag.
-                for (m in Regex("<!--(.*?)-->|<(/?)([A-Za-z][A-Za-z0-9]*)[^>]*?(/?)>", RegexOption.DOT_MATCHES_ALL).findAll(xml, start)) {
+                for (m in Regex("<!--([\\s\\S]*?)-->|<(/?)([A-Za-z][A-Za-z0-9]*)[^>]*?(/?)>").findAll(xml, start)) {
                     val com = m.groups[1]?.value
                     val closing = m.groups[2]?.value == "/"
                     val tag = m.groups[3]?.value
