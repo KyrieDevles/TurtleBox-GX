@@ -546,6 +546,13 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
         } else c.drawBitmap(bmp, g.crop, g.dest, paint)
     }
 
+    /** The area an element's shape can cover (its box and its picture), so a clipped layer is no bigger than needed. */
+    private fun shapeBounds(e: Element): RectF? {
+        val size = pick(e.sizes) ?: return null
+        val g = imageGeo(e, size)
+        return RectF(g.rect).apply { union(g.dest) }
+    }
+
     /** Draws an element's background and picture plainly, as the shape another element is clipped to. */
     private fun drawShape(c: Canvas, e: Element) {
         val size = pick(e.sizes) ?: return
@@ -586,7 +593,7 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
             if (target != null) {
                 // The clip shape and the picture inside it are made in their own layer, which then goes on the card
                 // with this step's blend and opacity.
-                val saved = c.saveLayer(null, paint)
+                val saved = c.saveLayer(shapeBounds(target), paint)
                 drawShape(c, target)
                 paintPicture(c, g, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply {
                     xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_IN)
@@ -672,7 +679,8 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
             }
         }
 
-        val nameFx: Map<String, String>? = e.options["namestyle"]?.let { NameStyle.resolve(ctx.sub(it), layout, ctx.value("namepresets_user").takeIf { u -> !u.startsWith("{{") } ?: "") }
+        // <namestyle when="...">: the first matching child wins (e.g. Foil Gold for an "auto" name on a gold card).
+        val nameFx: Map<String, String>? = (e.resolve("namestyle", ctx, null) ?: e.options["namestyle"]?.let { ctx.sub(it) })?.let { NameStyle.resolve(it, layout, ctx.value("namepresets_user").takeIf { u -> !u.startsWith("{{") } ?: "") }
         if (singleLine && nameFx != null) {
             nameFx["font"]?.takeIf { it.isNotBlank() }?.let { fn ->
                 val file = layout.datas["namefonts"]?.items?.firstOrNull { it.first == fn }?.second ?: fn

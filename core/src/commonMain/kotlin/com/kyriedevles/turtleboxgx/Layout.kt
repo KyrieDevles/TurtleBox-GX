@@ -301,8 +301,9 @@ object LayoutParser {
             }
             "click", "background", "opacity", "singleline", "line-space-scale", "keepWord", "scaleType", "crop" ->
                 e.conds.getOrPut(n) { ArrayList() }.add(Cond(whenExpr, p.nextText().trim()))
-            // Image blend list, clipping to another part, and tint; a child without `when` also stays in options, as before.
-            "blend", "clipto", "tint" -> {
+            // Image blend list, clipping to another part, tint, and a text's Layer Effects; a child without `when` also stays
+            // in options, as before.
+            "blend", "clipto", "tint", "namestyle" -> {
                 val v = p.nextText().trim()
                 e.conds.getOrPut(n) { ArrayList() }.add(Cond(whenExpr, v))
                 if (whenExpr == null && n !in e.options) e.options[n] = v
