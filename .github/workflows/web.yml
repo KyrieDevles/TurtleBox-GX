@@ -1,0 +1,110 @@
+name: Deploy web
+
+# Builds the browser version (web/) and publishes it on GitHub Pages, with the layout from the "Assets" release and the
+# templates from the "Templates" release copied into the site (browsers cannot download release files directly).
+# Runs on pushes to main that touch the web or the shared engine, once a day (to pick up new Assets / Templates
+# uploads), and by hand from the Actions tab ("Run workflow").
+
+on:
+  push:
+    branches: [main]
+    paths: ["web/**", "core/**", ".github/workflows/web.yml"]
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.7
+
+      - name: Build the web app
+        run: gradle :web:compileProductionExecutableKotlinJs --stacktrace
+
+      - name: Put the site together
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          mkdir -p site/layout site/templates
+          cp web/site/* site/
+          js=$(find web/build -path '*productionExecutable*' -name 'turtlebox.js' -printf '%s %p\n' | sort -n | tail -1 | cut -d' ' -f2)
+          echo "Using $js"
+          cp "$js" site/turtlebox.js
+          ls -la site/turtlebox.js
+          gh release download Assets --dir site/layout --pattern '*.xml' --pattern '*.zip' --clobber || echo "No Assets release."
+          gh release download Templates --dir site/templates --pattern '*.xml' --pattern '*.zip' --clobber || echo "No Templates release."
+          gh api "repos/${{ github.repository }}/releases/tags/Assets" > assets.json || echo '{"assets":[]}' > assets.json
+          gh api "repos/${{ github.repository }}/releases/tags/Templates" > templates.json || echo '{"assets":[]}' > templates.json
+          python3 - <<'EOF'
+          import json, os
+          def stamps(path):
+              try:
+                  return {a["name"]: a["updated_at"].replace(":", "").replace("-", "") for a in json.load(open(path)).get("assets", [])}
+              except Exception:
+                  return {}
+          a, t = stamps("assets.json"), stamps("templates.json")
+          rel = json.load(open("assets.json")) if os.path.exists("assets.json") else {}
+          site = {"templates": []}
+          xmls = sorted(f for f in os.listdir("site/layout") if f.endswith(".xml"))
+          if xmls:
+              x = xmls[0]
+              z = x[:-4] + ".zip"
+              site["layout"] = {
+                  "xml": f"layout/{x}?v={a.get(x, '0')}",
+                  "zip": f"layout/{z}?v={a.get(z, '0')}",
+                  "label": (rel.get("name") or "Base layout"),
+              }
+          for f in sorted(os.listdir("site/templates")):
+              if not f.endswith(".xml"):
+                  continue
+              n = f[:-4]
+              e = {"name": n, "xml": f"templates/{f}?v={t.get(f, '0')}"}
+              if os.path.exists(f"site/templates/{n}.zip"):
+                  e["zip"] = f"templates/{n}.zip?v={t.get(n + '.zip', '0')}"
+              site["templates"].append(e)
+          json.dump(site, open("site/site.json", "w"), indent=1)
+          print(json.dumps(site, indent=1))
+          EOF
+          touch site/.nojekyll
+          du -sh site site/*
+
+      - uses: actions/configure-pages@v5
+        if: github.ref == 'refs/heads/main'
+        with:
+          enablement: true
+
+      - uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: site
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

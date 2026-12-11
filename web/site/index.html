@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>TurtleBox</title>
+<meta name="description" content="TurtleBox: a Yu-Gi-Oh! card maker in your browser. Works offline once loaded.">
+<meta name="theme-color" content="#1a1218">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app"><div class="loading"><div class="brand big">TURTLEBOX</div><div class="muted">Starting…</div></div></div>
+<noscript>TurtleBox needs JavaScript.</noscript>
+<script src="turtlebox.js"></script>
+<script>
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  navigator.serviceWorker.register('sw.js').catch(function(){});
+}
+</script>
+</body>
+</html>

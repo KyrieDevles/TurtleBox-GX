@@ -18,3 +18,4 @@ dependencyResolutionManagement {
 rootProject.name = "TurtleBox-GX"
 include(":app")
 include(":core")
+include(":web")
