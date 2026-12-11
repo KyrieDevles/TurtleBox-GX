@@ -98,6 +98,7 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
         c.scale(scale, scale)
         // The card can move a built-in part to another index and fade it (Layers, dashed rows).
         val ovr = ElementOverrides.read(values)
+        curOvr = ovr
         fun idx(e: Element) = ovr[ElementOverrides.nameOf(e)]?.index ?: e.indexFor(ctx)
         val sorted = layout.elements.filter { part == 0 || (part == 1) == (idx(it) <= splitZ) }.sortedWith(compareBy<Element> { idx(it) }.thenBy { it.order })
         val layers = ImageLayers.read(values).filter { it.vis && it.id != hideLayerId && (part == 0 || (part == 1) == (it.z <= splitZ)) }.sortedBy { it.z }
@@ -110,7 +111,7 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
             val op = ovr[ElementOverrides.nameOf(e)]?.opacity ?: cardOpacity(e, ctx)
             // An image with a blend mode takes its opacity on the paint: inside its own layer it would blend with
             // nothing (the card under it would not be part of that layer).
-            val blended = e.kind == "image" && blendOf(e) != null
+            val blended = e.kind == "image" && (blendOf(e) != null || e.resolve("clipto", ctx, null)?.isNotBlank() == true)
             val saved = if (op != null && op < 1f && !blended) c.saveLayerAlpha(null, (op.coerceIn(0f, 1f) * 255).toInt()) else -1
             try {
                 if (e.kind == "image") drawImage(c, e, if (blended) op ?: 1f else 1f) else drawText(c, e)
@@ -411,10 +412,16 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
      * `multiply` for a shadow or glow that should tint itself to the card under it). Android 10 and later only;
      * older phones draw it Normal. Null = Normal.
      */
-    private fun blendOf(e: Element): android.graphics.BlendMode? {
+    private fun blendOf(e: Element): android.graphics.BlendMode? =
+        BlendList.parse(e.resolve("blend", ctx, null)).firstNotNullOfOrNull { modeOf(it.mode) }
+
+    /** The steps of an image's `<blend>` (see [BlendList]); empty = draw it once, Normal. */
+    private fun blendSteps(e: Element): List<BlendList.Step> = BlendList.parse(e.resolve("blend", ctx, null))
+
+    private fun modeOf(v: String): android.graphics.BlendMode? {
         if (android.os.Build.VERSION.SDK_INT < 29) return null
-        val v = ctx.sub(e.options["blend"] ?: return null).trim().lowercase().replace(" ", "").replace("_", "").replace("-", "")
         return when (v) {
+            "normal" -> android.graphics.BlendMode.SRC_OVER
             "multiply" -> android.graphics.BlendMode.MULTIPLY
             "screen" -> android.graphics.BlendMode.SCREEN
             "overlay" -> android.graphics.BlendMode.OVERLAY
@@ -435,6 +442,45 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
         }
     }
 
+    /** The element `<clipto>` names: by its `id`, else by the comment above it ("artwork image" = `artwork-image`). */
+    private fun elementNamed(name: String): Element? {
+        val n = name.trim().lowercase()
+        return layout.elements.firstOrNull { it.attrs["id"]?.lowercase() == n }
+            ?: layout.elements.firstOrNull { it.label?.trim()?.lowercase()?.replace(Regex("\\s+"), "-") == n }
+    }
+
+    /** Whether an element is drawn on this card (its `<visible>` holds and the Layers page does not hide it). */
+    private fun shown(e: Element): Boolean {
+        val vis = e.visible
+        if (vis != null && !Expr.eval(vis, ctx)) return false
+        return curOvr[ElementOverrides.nameOf(e)]?.hidden != true
+    }
+
+    private var curOvr: Map<String, ElementOverrides.Ovr> = emptyMap()
+    private val tintCache = LinkedHashMap<String, Bitmap>()
+
+    /**
+     * `<tint>#rrggbb</tint>`: the picture dyed that colour as ygocarder dyes foil (greyscale, the colour laid on with
+     * Overlay, kept to the picture's shape). Blank or not a colour = no tint. Android 10 and later.
+     */
+    private fun tinted(e: Element, key: String, bmp: Bitmap): Bitmap {
+        val t = e.resolve("tint", ctx, null)?.trim().orEmpty().removePrefix("#")
+        if (!Regex("[0-9a-fA-F]{6}").matches(t) || android.os.Build.VERSION.SDK_INT < 29) return bmp
+        tintCache["$key|$t"]?.let { return it }
+        val out = Bitmap.createBitmap(bmp.width, bmp.height, Bitmap.Config.ARGB_8888)
+        val cv = Canvas(out)
+        val grey = android.graphics.ColorMatrix().apply { setSaturation(0f) }
+        cv.drawBitmap(bmp, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = android.graphics.ColorMatrixColorFilter(grey) })
+        cv.drawRect(0f, 0f, bmp.width.toFloat(), bmp.height.toFloat(), Paint().apply {
+            color = Color.parseColor("#$t")
+            blendMode = android.graphics.BlendMode.OVERLAY
+        })
+        cv.drawBitmap(bmp, 0f, 0f, Paint().apply { xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN) })
+        if (tintCache.size >= 6) tintCache.remove(tintCache.keys.first())
+        tintCache["$key|$t"] = out
+        return out
+    }
+
     /** Opacity the card's own settings give a background (the Extended and Overframe pictures), in 0..1, or null. */
     private fun cardOpacity(e: Element, ctx: Ctx): Float? {
         // <opacity when="...">: percent, 0 to 100, as the Extended and Overframe sliders.
@@ -447,28 +493,15 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
         return ctx.value(key).toFloatOrNull()?.div(100f)
     }
 
-    private fun drawImage(c: Canvas, e: Element, opacity: Float = 1f) {
-        val size = pick(e.sizes) ?: return
+    /** Where and how an image element's picture goes on this card. */
+    private class ImgGeo(val bmp: Bitmap?, val crop: android.graphics.Rect?, val rect: RectF, val dest: RectF, val clip: Boolean)
+
+    private fun imageGeo(e: Element, size: Rect4): ImgGeo {
         var rect = RectF(size.left, size.top, size.left + size.width, size.top + size.height)
-        val click = e.resolve("click", ctx)
-        e.resolve("background", ctx)?.let { bg ->
-            try {
-                val p = Paint().apply { color = Color.parseColor(bg) }
-                c.drawRect(rect, p)
-            } catch (ex: IllegalArgumentException) {
-            }
-        }
-        val src = pick(e.srcs)
-        if (src == null) {
-            click?.let { hits.add(Hit(it, rect)) }
-            return
-        }
-        val bmp = assets.bitmap(ctx.sub(src))
-        if (bmp == null) {
-            click?.let { hits.add(Hit(it, rect)) }
-            return
-        }
-        val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+        val src = pick(e.srcs) ?: return ImgGeo(null, null, rect, rect, false)
+        val key = ctx.sub(src)
+        val raw = assets.bitmap(key) ?: return ImgGeo(null, null, rect, rect, false)
+        val bmp = tinted(e, key, raw)
         var dest = rect
         // <crop>left,top,width,height</crop>: only that part of the picture (in its own pixels) is drawn. It keeps its
         // shape: scaled to cover the box and trimmed to it (or fitted inside it with scaleType FIT_CENTER).
@@ -500,16 +533,68 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
             val h = sh * k
             dest = RectF(rect.centerX() - w / 2f, rect.centerY() - h / 2f, rect.centerX() + w / 2f, rect.centerY() + h / 2f)
         }
-        if (opacity < 1f) paint.alpha = (opacity.coerceIn(0f, 1f) * 255).toInt()
-        blendOf(e)?.let { if (android.os.Build.VERSION.SDK_INT >= 29) paint.blendMode = it }
-        if (crop != null && !fit) {
+        return ImgGeo(bmp, crop, rect, dest, crop != null && !fit)
+    }
+
+    private fun paintPicture(c: Canvas, g: ImgGeo, paint: Paint) {
+        val bmp = g.bmp ?: return
+        if (g.clip) {
             c.save()
-            c.clipRect(rect)
-            c.drawBitmap(bmp, crop, dest, paint)
+            c.clipRect(g.rect)
+            c.drawBitmap(bmp, g.crop, g.dest, paint)
             c.restore()
-            dest = rect
-        } else c.drawBitmap(bmp, crop, dest, paint)
-        click?.let { hits.add(Hit(it, dest)) }
+        } else c.drawBitmap(bmp, g.crop, g.dest, paint)
+    }
+
+    /** Draws an element's background and picture plainly, as the shape another element is clipped to. */
+    private fun drawShape(c: Canvas, e: Element) {
+        val size = pick(e.sizes) ?: return
+        val g = imageGeo(e, size)
+        e.resolve("background", ctx)?.let { bg ->
+            try { c.drawRect(g.rect, Paint().apply { color = Color.parseColor(bg) }) } catch (ex: IllegalArgumentException) { }
+        }
+        paintPicture(c, g, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+    }
+
+    private fun drawImage(c: Canvas, e: Element, opacity: Float = 1f) {
+        // <clipto>name</clipto>: drawn only where that element is (its picture's shape, and its background box if it
+        // has one). Without a <size> of its own it covers that element's box. Not drawn when that element is not.
+        val clipName = e.resolve("clipto", ctx, null)?.trim()?.takeIf { it.isNotEmpty() }
+        val target = clipName?.let { elementNamed(it) }
+        if (clipName != null && (target == null || target === e || !shown(target))) return
+        val size = pick(e.sizes) ?: target?.let { pick(it.sizes) } ?: return
+        val g = imageGeo(e, size)
+        val click = e.resolve("click", ctx)
+        e.resolve("background", ctx)?.let { bg ->
+            try {
+                val p = Paint().apply { color = Color.parseColor(bg) }
+                c.drawRect(g.rect, p)
+            } catch (ex: IllegalArgumentException) {
+            }
+        }
+        if (g.bmp == null) {
+            click?.let { hits.add(Hit(it, g.rect)) }
+            return
+        }
+        // <blend>: one mode, or a list drawn once per entry ("color-dodge 66, multiply 64").
+        val steps = blendSteps(e).ifEmpty { listOf(BlendList.Step("normal", 1f)) }
+        for (st in steps) {
+            val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+            val a = opacity.coerceIn(0f, 1f) * st.opacity
+            if (a < 1f) paint.alpha = (a * 255).toInt()
+            modeOf(st.mode)?.let { if (android.os.Build.VERSION.SDK_INT >= 29) paint.blendMode = it }
+            if (target != null) {
+                // The clip shape and the picture inside it are made in their own layer, which then goes on the card
+                // with this step's blend and opacity.
+                val saved = c.saveLayer(null, paint)
+                drawShape(c, target)
+                paintPicture(c, g, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply {
+                    xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_IN)
+                })
+                c.restoreToCount(saved)
+            } else paintPicture(c, g, paint)
+        }
+        click?.let { hits.add(Hit(it, if (g.clip) g.rect else g.dest)) }
         drawn++
     }
 
