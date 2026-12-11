@@ -631,6 +631,54 @@ class Editor(
             if (!inlineSlider) into.addView(label(f.desc?.takeIf { it.isNotBlank() } ?: f.name))
             val current = state.values[f.name] ?: ctx.value(f.name)
             when {
+                f.type == "togglegrid" -> {
+                    // A toggle grid listed in a menu (Finish 1-13 in Foil): its on/off buttons right here. Each button
+                    // turns its own two-state field on or off; the card follows at once and Cancel puts them back.
+                    val cols = if (f.columns > 0) f.columns else 3
+                    val grid = android.widget.GridLayout(activity).apply { columnCount = cols }
+                    val cells = ArrayList<Pair<TextView, String>>()
+                    fun isOn(v: String): Boolean {
+                        val oo = find(v)?.offOn() ?: return false
+                        return (state.values[v] ?: ctx.value(v)) == oo.second
+                    }
+                    fun paintCells() {
+                        for ((tv, v) in cells) {
+                            val on = isOn(v)
+                            tv.setTextColor(if (on) Theme.onPink else Theme.muted)
+                            tv.typeface = if (on) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                            tv.background = if (on) Theme.on(cut = dp(10).toFloat(), shadow = dp(5).toFloat()) else Theme.off(cut = dp(10).toFloat(), shadow = dp(5).toFloat())
+                        }
+                    }
+                    for ((label, v) in f.items) {
+                        val oo = find(v)?.offOn()
+                        val tv = TextView(activity).apply {
+                            text = label
+                            gravity = Gravity.CENTER
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (label.length <= 2) 18f else 12f)
+                            maxLines = 2
+                        }
+                        if (oo != null) {
+                            track(v)
+                            cells.add(tv to v)
+                            tv.contentDescription = (f.desc ?: f.name) + " " + label
+                            tv.setOnClickListener {
+                                state.values[v] = if (isOn(v)) oo.first else oo.second
+                                val m = f.master
+                                if (isOn(v) && m != null && m != v) find(m)?.offOn()?.let { state.values[m] = it.second }
+                                paintCells()
+                                liveApply()
+                            }
+                        }
+                        val lp = android.widget.GridLayout.LayoutParams(
+                            android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED),
+                            android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED, 1f),
+                        ).apply { width = 0; height = dp(48); setMargins(dp(3), dp(3), dp(3), dp(3)) }
+                        grid.addView(tv, lp)
+                    }
+                    paintCells()
+                    Theme.noClip(grid)
+                    into.addView(grid, row())
+                }
                 f.type == "layerpanel" -> {
                     val box = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
                     layerPanel?.invoke(box)
