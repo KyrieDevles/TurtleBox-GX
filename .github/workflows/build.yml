@@ -65,7 +65,7 @@ jobs:
 
       # The new text engine's layout core is plain Kotlin; these tests need no phone.
       - name: Run unit tests
-        run: gradle testDebugUnitTest --stacktrace
+        run: gradle testDebugUnitTest :core:compileKotlinJs --stacktrace
 
       - name: Build debug APK
         run: gradle assembleDebug --stacktrace

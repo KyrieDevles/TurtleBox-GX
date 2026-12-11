@@ -7,7 +7,8 @@ pluginManagement {
 }
 
 dependencyResolutionManagement {
-    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    // PREFER_SETTINGS: the Kotlin/JS plugin (core module) adds its own Node download repositories.
+    repositoriesMode.set(RepositoriesMode.PREFER_SETTINGS)
     repositories {
         google()
         mavenCentral()
@@ -16,3 +17,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "TurtleBox-GX"
 include(":app")
+include(":core")

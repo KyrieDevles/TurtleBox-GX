@@ -665,7 +665,7 @@ class LayoutCore(
 
         var lo = minSize
         var hi = maxSize
-        while (Math.abs(hi - lo) > 0.001f) {
+        while (kotlin.math.abs(hi - lo) > 0.001f) {
             val mid = (lo + hi) / 2f
             if (fits(mid, phase1)) lo = mid else hi = mid
         }
