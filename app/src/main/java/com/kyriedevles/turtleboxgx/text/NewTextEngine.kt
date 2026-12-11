@@ -51,6 +51,8 @@ class PaintMetrics(
     private val fonts: (String) -> Typeface? = { null },
     /** The box's Horizontal Scale (1 = 100%). A <scale=..> run is absolute, like Photoshop's: it replaces this. */
     private val boxHScale: Float = 1f,
+    /** Finds the picture an <img=path> asks for; null draws nothing (its space stays). */
+    private val images: (String) -> android.graphics.Bitmap? = { null },
 ) : Metrics {
     private val plain = TextPaint(base).also { it.textSize = size; it.textScaleX = scaleX }
     private val boxScaleX = scaleX
@@ -100,8 +102,25 @@ class PaintMetrics(
         return p
     }
 
+    /** An inline picture's width and height in px at this size (see [RunExtra.image]). */
+    fun imageSize(ex: RunExtra): Pair<Float, Float> {
+        val run = ex.sizeAt(size)
+        val bmp = ex.image?.let { images(it) }
+        val aspect = if (bmp != null && bmp.height > 0) bmp.width.toFloat() / bmp.height else 1f
+        var w = ex.imageW * run
+        var h = ex.imageH * run
+        if (w <= 0f && h <= 0f) h = run
+        if (w <= 0f) w = h * aspect
+        if (h <= 0f) h = w / aspect
+        return w to h
+    }
+
+    fun imageOf(ex: RunExtra): android.graphics.Bitmap? = ex.image?.let { images(it) }
+
     override fun advance(text: String, from: Int, to: Int, style: Int, letterEm: Float): Float {
         val ex = extra(style)
+        // An inline picture: its own width (not squeezed by the box), plus the tracking after it.
+        if (ex?.image != null) return (to - from) * (imageSize(ex).first + letterEm * ex.sizeAt(size))
         if (ex == null || !ex.smallCaps) return exactWidth(paintFor(style, letterEm), text.substring(from, to))
         var w = 0f
         runsByCase(text, from, to) { a, b, lower ->
@@ -155,6 +174,8 @@ class NewTextEngine(
     private val squeezeLimits: List<Float> = emptyList(),
     /** Use step / avoid a lone last word / prefer less squeeze. */
     private val fitPolicy: FitPolicy = FitPolicy(),
+    /** Finds the picture an <img=path> tag asks for (a layout or card file); null leaves its space empty. */
+    private val imageLookup: (String) -> android.graphics.Bitmap? = { null },
 ) {
     // <br> is a forced line break inside a paragraph (like Photoshop's Shift+Enter): the line before it is not stretched.
     private val parsed = parseRich(rawText.replace("<br>", "\u2028", ignoreCase = true))
@@ -186,7 +207,7 @@ class NewTextEngine(
 
     private fun makeCore(o: LayoutOptions) = LayoutCore(
         Source(text, styled.styles, runSpecs, parsed.paras),
-        { size, scaleX -> PaintMetrics(paint, size, scaleX, parsed.extras, fontLookup, hs) },
+        { size, scaleX -> PaintMetrics(paint, size, scaleX, parsed.extras, fontLookup, hs, imageLookup) },
         boxWidth,
         boxHeight,
         o,
@@ -331,6 +352,22 @@ class NewTextEngine(
     }
 
     private fun drawRunPlain(c: Canvas, pm: PaintMetrics, a: Int, b: Int, x: Float, y: Float, st: Int, em: Float, ex: RunExtra?): Float {
+        if (ex?.image != null) {
+            // Inline pictures: each one with its bottom on the baseline (raised by imageY em), then its tracking.
+            val (w, h) = pm.imageSize(ex)
+            val run = pm.paintFor(st, em).textSize
+            val step = w + em * run
+            val bmp = pm.imageOf(ex)
+            if (bmp != null) {
+                val bottom = y - ex.imageY * run
+                val p = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+                for (k in 0 until (b - a)) {
+                    val left = x + k * step
+                    c.drawBitmap(bmp, null, android.graphics.RectF(left, bottom - h, left + w, bottom), p)
+                }
+            }
+            return step * (b - a)
+        }
         if (ex == null || !ex.smallCaps) {
             val p = pm.paintFor(st, em)
             c.drawText(text, a, b, x - trackLead(p), y, p)
@@ -408,7 +445,7 @@ class NewTextEngine(
     fun glyphRects(left: Float, top: Float): Array<android.graphics.RectF?> {
         val out = arrayOfNulls<android.graphics.RectF>(text.length)
         val r = result ?: return out
-        val pm = PaintMetrics(paint, r.size, r.scaleX, parsed.extras, fontLookup, hs)
+        val pm = PaintMetrics(paint, r.size, r.scaleX, parsed.extras, fontLookup, hs, imageLookup)
         val styles = styled.styles
         val bodyTop = top + matH
         var wi = 0
@@ -463,7 +500,7 @@ class NewTextEngine(
         val saved = c.save()
         if (hs != 1f) c.scale(hs, 1f, left, top)
         val bodyTop = top + matH
-        val pm = PaintMetrics(paint, r.size, r.scaleX, parsed.extras, fontLookup, hs)
+        val pm = PaintMetrics(paint, r.size, r.scaleX, parsed.extras, fontLookup, hs, imageLookup)
         val styles = styled.styles
         var wi = 0
         hiddenLines = 0

@@ -38,6 +38,15 @@ data class RunExtra(
     val fauxItalic: Boolean = false,
     /** `<kern=-20>`: kerning in 1/1000 em after each of these letters, added to the tracking (0 = none). */
     val kern: Float = 0f,
+    /**
+     * `<img=path>`: this character (U+FFFC) is a picture from the layout's files, drawn inside the line. [imageW] and
+     * [imageH] are its size in em of the run's font size (0 = from the other one and the picture's shape; both 0 =
+     * 1 em high). [imageY] raises its bottom above the baseline, in em (negative = lower).
+     */
+    val image: String? = null,
+    val imageW: Float = 0f,
+    val imageH: Float = 0f,
+    val imageY: Float = 0f,
 ) {
     /** The font size of this run when the box's size is [boxSize]. */
     fun sizeAt(boxSize: Float): Float = when {
@@ -61,6 +70,36 @@ fun paraAttrs(body: String): String? {
 }
 
 fun extraIndexOf(style: Int): Int = style ushr 2
+
+/** The character an inline picture takes in the text. */
+const val IMAGE_CHAR = '\uFFFC'
+
+/** An `<img=...>` tag's picture and size. */
+data class ImageTag(val path: String, val w: Float, val h: Float, val y: Float)
+
+private val imageOption = Regex("\\s+(w|h|y)=(-?[0-9]+(?:\\.[0-9]+)?)\\s*$", RegexOption.IGNORE_CASE)
+
+/**
+ * `<img=path>` with optional `w=`, `h=`, `y=` (em) at the end: `<img=sticon/quick-play.png h=1.4 y=-0.24>`. The path may
+ * hold spaces. Null when the tag body is not one.
+ */
+fun imageTagOf(body: String): ImageTag? {
+    val b = body.trim()
+    if (!b.startsWith("img=", ignoreCase = true)) return null
+    var rest = b.substring(4).replace("\u2060", "")
+    var w = 0f
+    var h = 0f
+    var y = 0f
+    while (true) {
+        val m = imageOption.find(rest) ?: break
+        val v = m.groupValues[2].toFloatOrNull() ?: break
+        when (m.groupValues[1].lowercase()) { "w" -> w = v; "h" -> h = v; else -> y = v }
+        rest = rest.substring(0, m.range.first)
+    }
+    val path = rest.trim()
+    if (path.isEmpty() || w < 0f || h < 0f) return null
+    return ImageTag(path, w, h, y)
+}
 
 /** The extras of a style id, or null when it has none. */
 fun extraOf(style: Int, extras: List<RunExtra>): RunExtra? =
@@ -175,6 +214,17 @@ fun parseRich(raw: String): RichText {
                     i = close + 1
                     continue
                 }
+                // <img=path>: one picture character, in the current style plus the picture.
+                val img = imageTagOf(body)
+                if (img != null) {
+                    val e = tags.extra().copy(image = img.path, imageW = img.w, imageH = img.h, imageY = img.y)
+                    val k = index.getOrPut(e) { extras.add(e); extras.size - 1 }
+                    out.append(IMAGE_CHAR)
+                    st[n] = (k shl 2) or (if (tags.bold) 1 else 0) or (if (tags.italic) 2 else 0)
+                    n++
+                    i = close + 1
+                    continue
+                }
                 if (applyTag(body, tags)) {
                     dirty = true
                     i = close + 1
@@ -246,7 +296,7 @@ private fun applyTag(body: String, t: TagState): Boolean {
     return true
 }
 
-private val knownTag = Regex("<para(\\s[^>]*)?>|</?(b|i|u|s|sup|sub|sc|caps|fauxitalic|br|color|font|size|tracking|leading|scale|baseline|vscale|fauxbold|kern)(=[^>]*)?>", RegexOption.IGNORE_CASE)
+private val knownTag = Regex("<para(\\s[^>]*)?>|<img=[^>]*>|</?(b|i|u|s|sup|sub|sc|caps|fauxitalic|br|color|font|size|tracking|leading|scale|baseline|vscale|fauxbold|kern)(=[^>]*)?>", RegexOption.IGNORE_CASE)
 
 /** Upper-cases the text but not the inline tags in it, so `<b>` and `<font=name>` keep working under All caps. */
 fun uppercaseOutsideTags(s: String): String {

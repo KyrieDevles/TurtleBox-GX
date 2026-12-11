@@ -246,10 +246,10 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
             assets.font(layout.datas["namefonts"]?.items?.firstOrNull { it.first == fn }?.second ?: fn)
         }
         val tall = 100000f
-        val probe = com.kyriedevles.turtleboxgx.text.NewTextEngine(body, p, tall, tall, opt, fontLookup = fontLookup)
+        val probe = com.kyriedevles.turtleboxgx.text.NewTextEngine(body, p, tall, tall, opt, fontLookup = fontLookup, imageLookup = inlineImage)
         probe.fit()
         val w = probe.naturalWidth.coerceAtLeast(p.textSize * 0.5f)
-        val engine = com.kyriedevles.turtleboxgx.text.NewTextEngine(body, p, w + 0.01f, tall, opt, fontLookup = fontLookup)
+        val engine = com.kyriedevles.turtleboxgx.text.NewTextEngine(body, p, w + 0.01f, tall, opt, fontLookup = fontLookup, imageLookup = inlineImage)
         engine.fit()
         val lines = body.split('\n').size
         val h = (fm.descent - fm.ascent) + (lines - 1) * lead
@@ -442,11 +442,31 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
         }
     }
 
+    /** The picture an `<img=path>` text tag asks for: a card file or a layout file. */
+    private val inlineImage: (String) -> Bitmap? = { path -> assets.bitmap(path.trim()) }
+
     /** The element `<clipto>` names: by its `id`, else by the comment above it ("artwork image" = `artwork-image`). */
     private fun elementNamed(name: String): Element? {
         val n = name.trim().lowercase()
         return layout.elements.firstOrNull { it.attrs["id"]?.lowercase() == n }
             ?: layout.elements.firstOrNull { it.label?.trim()?.lowercase()?.replace(Regex("\\s+"), "-") == n }
+    }
+
+    /**
+     * The elements a `<clipto>` value names: one name, several separated by commas, or a name ending in `*` for every
+     * element whose id starts with it (`star-*`).
+     */
+    private fun elementsNamed(value: String): List<Element> {
+        val out = ArrayList<Element>()
+        for (part in value.split(',')) {
+            val n = part.trim().lowercase()
+            if (n.isEmpty()) continue
+            if (n.endsWith("*")) {
+                val pre = n.dropLast(1)
+                layout.elements.filterTo(out) { it.attrs["id"]?.lowercase()?.startsWith(pre) == true }
+            } else elementNamed(n)?.let { out.add(it) }
+        }
+        return out.distinct()
     }
 
     /** Whether an element is drawn on this card (its `<visible>` holds and the Layers page does not hide it). */
@@ -567,8 +587,9 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
         // <clipto>name</clipto>: drawn only where that element is (its picture's shape, and its background box if it
         // has one). Without a <size> of its own it covers that element's box. Not drawn when that element is not.
         val clipName = e.resolve("clipto", ctx, null)?.trim()?.takeIf { it.isNotEmpty() }
-        val target = clipName?.let { elementNamed(it) }
-        if (clipName != null && (target == null || target === e || !shown(target))) return
+        val targets = clipName?.let { n -> elementsNamed(n).filter { it !== e && shown(it) } } ?: emptyList()
+        if (clipName != null && targets.isEmpty()) return
+        val target = targets.firstOrNull()
         val size = pick(e.sizes) ?: target?.let { pick(it.sizes) } ?: return
         val g = imageGeo(e, size)
         val click = e.resolve("click", ctx)
@@ -593,8 +614,9 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
             if (target != null) {
                 // The clip shape and the picture inside it are made in their own layer, which then goes on the card
                 // with this step's blend and opacity.
-                val saved = c.saveLayer(shapeBounds(target), paint)
-                drawShape(c, target)
+                val bounds = targets.mapNotNull { shapeBounds(it) }.reduceOrNull { a, b -> RectF(a).apply { union(b) } }
+                val saved = c.saveLayer(bounds, paint)
+                for (t in targets) drawShape(c, t)
                 paintPicture(c, g, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply {
                     xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_IN)
                 })
@@ -778,7 +800,7 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
             drawn++
             return
         }
-        val engine = com.kyriedevles.turtleboxgx.text.NewTextEngine(body, paint, size.width, size.height, opt, mats, matPct, matWidthPct, matLinePct, fontLookup, steps, squeeze, policy)
+        val engine = com.kyriedevles.turtleboxgx.text.NewTextEngine(body, paint, size.width, size.height, opt, mats, matPct, matWidthPct, matLinePct, fontLookup, steps, squeeze, policy, inlineImage)
         val used = engine.fit()
         publishFit(e, opt, engine, steps.size)
         val top = size.top + (size.height - used).coerceAtLeast(0f) * v
@@ -829,7 +851,7 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
             indentLeft = 0f, indentRight = 0f, indentFirst = 0f, spaceBefore = 0f, spaceAfter = 0f, hideOverflow = false,
         )
         val tall = 100000f
-        val probe = com.kyriedevles.turtleboxgx.text.NewTextEngine(body, paint, tall, tall, base, fontLookup = fontLookup)
+        val probe = com.kyriedevles.turtleboxgx.text.NewTextEngine(body, paint, tall, tall, base, fontLookup = fontLookup, imageLookup = inlineImage)
         probe.fit()
         val natural = probe.naturalWidth
         val hs0 = base.hScale.takeIf { it > 0f } ?: 100f
@@ -838,7 +860,7 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
         // A hair wider than the box so a line squeezed to exactly the box width does not wrap.
         val bw = maxOf(size.width, natural * squeeze) + 0.01f
         val left = size.left + (size.width - bw) * h / 2f
-        val engine = com.kyriedevles.turtleboxgx.text.NewTextEngine(body, paint, bw, tall, opt, fontLookup = fontLookup)
+        val engine = com.kyriedevles.turtleboxgx.text.NewTextEngine(body, paint, bw, tall, opt, fontLookup = fontLookup, imageLookup = inlineImage)
         engine.fit()
         val sp = TextPaint(paint).apply { textSize = paint.textSize * base.fontScale / 100f }
         val fm = sp.fontMetrics
