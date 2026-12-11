@@ -153,7 +153,7 @@ object TagEdit {
     }
 
     /** The visible text (what the highlight counts in). */
-    fun plain(raw: String): String = String(parse(raw).map { it.c }.toCharArray())
+    fun plain(raw: String): String = parse(raw).map { it.c }.toCharArray().concatToString()
 
     /**
      * Sets [tag] to [value] on visible characters [from, to), or removes it when [value] is null. Flags (b, i, u, s, sc)
