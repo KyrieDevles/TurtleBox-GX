@@ -7,7 +7,7 @@ name: Deploy web
 
 on:
   push:
-    branches: [main]
+    branches: [main, web]
     paths: ["web/**", "core/**", ".github/workflows/web.yml"]
   schedule:
     - cron: "17 4 * * *"
