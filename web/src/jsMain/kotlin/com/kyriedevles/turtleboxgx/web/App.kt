@@ -483,6 +483,7 @@ object App {
         aside.appendChild(layersBox)
         val lb = h("div", "layer-buttons")
         lb.appendChild(btn("+ Image", "oct-btn small") { Layers.addImage() })
+        lb.appendChild(btn("+ Frame", "oct-btn small") { Layers.addFrame() })
         lb.appendChild(btn("+ Text", "oct-btn small hot") { Layers.addText() })
         aside.appendChild(lb)
         cardPage.appendChild(aside)

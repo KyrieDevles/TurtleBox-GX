@@ -86,6 +86,11 @@ aside.side { background: var(--plane); border-right: 1px solid #2c2129; padding:
 .layer-row:hover { background: #251f24; }
 .layer-row.on { box-shadow: inset 2px 0 0 var(--pink); background: #2a1f27; color: var(--text); }
 .layer-kind { color: var(--pink); width: 16px; text-align: center; font-weight: 700; }
+.layer-row.child { margin-left: 18px; padding: 4px 8px; box-shadow: inset 2px 0 0 var(--pink); font-size: 13px; }
+.layer-row.child.on { background: #2a1f27; }
+.layer-order { color: var(--pink); font-weight: 700; width: 14px; text-align: center; }
+.layer-fold { color: var(--pink); width: 14px; text-align: center; cursor: pointer; }
+.layer-extra { color: var(--dim, #9a7f8f); font-size: 11px; }
 .layer-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .layer-eye { background: none; border: 0; color: var(--pink); padding: 0 4px; }
 .layer-buttons { display: flex; gap: 8px; margin-top: 4px; }
@@ -102,6 +107,9 @@ canvas.card { display: block; box-shadow: 0 20px 60px rgba(0,0,0,.6); cursor: po
 .frame { position: absolute; left: 0; top: 0; transform-origin: 0 0; outline: 1.5px dashed var(--pink); pointer-events: auto; cursor: move; touch-action: none; }
 .frame.box { outline-style: dashed; background: rgba(255, 79, 163, .06); }
 .frame.erasing { cursor: crosshair; outline-color: #ffd23f; }
+.frame.panning { cursor: grab; outline-color: #7fd3ff; }
+.frame-outline { position: absolute; left: 0; top: 0; transform-origin: 0 0; outline: 1.5px dashed rgba(255, 110, 199, .8); background: rgba(255, 20, 147, .06); pointer-events: none; }
+.frame-outline.canvas { background: none; }
 .handle { position: absolute; width: 14px; height: 14px; background: #fff; border: 2px solid var(--pink); border-radius: 2px; touch-action: none; }
 .handle.nw { left: -7px; top: -7px; cursor: nwse-resize; }
 .handle.ne { right: -7px; top: -7px; cursor: nesw-resize; }

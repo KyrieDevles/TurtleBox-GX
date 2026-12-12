@@ -14,7 +14,26 @@ object Box {
         if (key.startsWith("box_tl")) {
             // A box text layer's box is the layer itself: its frame resizes it.
             Menu.close()
-            Layers.select(key.removePrefix("box_tl"))
+            val id = key.removePrefix("box_tl")
+            val v = App.state.values
+            val t = "tl$id"
+            if (TextLayers.isPoint(v, id) && v["squeeze_$t"] == "on") {
+                // Point text with Squeeze to width: the layer's box becomes the squeeze width, on its anchored side.
+                val list = ImageLayers.read(v)
+                list.firstOrNull { it.id == id }?.let { l ->
+                    val sw = v["squeezew_$t"]?.toFloatOrNull()?.takeIf { it > 0f } ?: l.w
+                    val anchor = when ((v["halign_$t"] ?: "").lowercase()) { "hcenter", "center", "justcenter" -> 1; "right", "justright" -> 2; else -> 0 }
+                    val shift = when (anchor) { 0 -> (sw - l.w) / 2f; 2 -> (l.w - sw) / 2f; else -> 0f }
+                    val a = l.rot * kotlin.math.PI / 180.0
+                    l.cx += (shift * kotlin.math.cos(a)).toFloat()
+                    l.cy += (shift * kotlin.math.sin(a)).toFloat()
+                    l.w = sw
+                    v["squeezew_$t"] = "0"
+                    ImageLayers.write(v, list)
+                    App.changed()
+                }
+            }
+            Layers.select(id)
             Ui.toast("Drag the frame's corners to resize the text box.")
             return
         }
