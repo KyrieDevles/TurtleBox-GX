@@ -37,6 +37,7 @@ object Pick {
                     App.state.files[fileName] = png
                     App.state.values[key] = fileName
                     App.changed()
+                    Menu.refreshThumb(key)
                 }
                 val aspect = artAspect(key)
                 decode(bytes).then { bmp: dynamic ->
@@ -51,6 +52,8 @@ object Pick {
     /** Width / height of the box this picture is drawn in now, or null. */
     private fun artAspect(key: String): Float? {
         val l = App.layout ?: return null
+        // crop="w/h" (or a number) on the data: always that shape.
+        l.datas[key]?.crop?.let { return it }
         val ctx = Ctx(l, App.state.values)
         for (e in l.elements) {
             if (e.kind != "image" || e.resolve("click", ctx) != key) continue

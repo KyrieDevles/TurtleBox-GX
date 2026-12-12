@@ -91,6 +91,30 @@ object Menu {
     private var liveTimer = 0
     private var dimRules = ArrayList<() -> Unit>()
 
+    /** Thumbnails beside "Choose image…" rows, by data name. */
+    private val thumbs = HashMap<String, dynamic>()
+
+    /** Redraws the thumbnail of image row [key] from the card's saved picture (blank when none). */
+    fun refreshThumb(key: String) {
+        val th: dynamic = thumbs[key] ?: return
+        val size = 48
+        th.width = size * 2
+        th.height = size * 2
+        th.style.width = "${size}px"
+        th.style.height = "${size}px"
+        val g = th.getContext("2d")
+        g.clearRect(0, 0, size * 2, size * 2)
+        val file = App.state.values[key] ?: return
+        if (file.isBlank() || App.state.files[file] == null) return
+        val bmp: dynamic = App.assets?.image(file) ?: return
+        val bw = (bmp.width as Number).toDouble()
+        val bh = (bmp.height as Number).toDouble()
+        if (bw <= 0.0 || bh <= 0.0) return
+        val k = minOf(size * 2 / bw, size * 2 / bh)
+        g.imageSmoothingQuality = "high"
+        g.drawImage(bmp, (size * 2 - bw * k) / 2, (size * 2 - bh * k) / 2, bw * k, bh * k)
+    }
+
     private fun live() {
         window.clearTimeout(liveTimer)
         liveTimer = later(60) { dimRules.forEach { it() }; App.changed() }
@@ -265,7 +289,10 @@ object Menu {
     }
 
     private fun buildMenu(click: String, d: DataDef) {
-        val fields = if (d.type == "multi_select") d.items.filter { entryShown(d, it.second) }.mapNotNull { find(it.second) } else listOf(d)
+        // Every entry is built; one whose <item> has a `when` shows and hides live as values change (below).
+        val fields = if (d.type == "multi_select") d.items.mapNotNull { find(it.second) } else listOf(d)
+        val entryKey = HashMap<String, String>()
+        if (d.type == "multi_select") for ((_, v) in d.items) find(v)?.let { entryKey[it.name] = v }
         if (fields.isEmpty()) { idle(); return }
         val headings = HashMap<String, String>()
         val seenGroups = HashSet<String>()
@@ -546,7 +573,18 @@ object Menu {
                     into.appendChild(b2)
                     return
                 }
-                "image" -> { into.appendChild(label(desc)); into.appendChild(btn("Choose image…", "hot-btn") { Pick.forField(f.name) }); return }
+                "image" -> {
+                    // A thumbnail of the saved picture beside the button.
+                    into.appendChild(label(desc))
+                    val line = h("div", "img-line")
+                    val th = h("canvas", "img-thumb")
+                    thumbs[f.name] = th
+                    line.appendChild(th)
+                    line.appendChild(btn("Choose image…", "hot-btn") { Pick.forField(f.name) })
+                    into.appendChild(line)
+                    refreshThumb(f.name)
+                    return
+                }
                 "fontfile" -> { into.appendChild(label(desc)); into.appendChild(btn("Import font…", "hot-btn") { Pick.forField(f.name) }); return }
                 "fontchoice" -> {
                     into.appendChild(label(desc))
@@ -746,12 +784,29 @@ object Menu {
             while (i < fields.size) {
                 val f = fields[i]
                 val rid = f.row
+                // Rows of entries with a `when`: shown while any of their entries holds, re-checked on every change.
+                fun liveRows(group: List<DataDef>, block: () -> Unit) {
+                    val keys = group.map { entryKey[it.name] ?: it.name }
+                    if (keys.none { d.itemWhen[it] != null }) { block(); return }
+                    val t = into
+                    val n0 = t.childNodes.length as Int
+                    block()
+                    val tgt = if (into !== t) into else t
+                    val from = if (into !== t) 0 else n0
+                    val views = ArrayList<dynamic>()
+                    val nodes = tgt.childNodes
+                    for (k in from until (nodes.length as Int)) views.add(nodes[k])
+                    val rule = { val shown = keys.any { entryShown(d, it) }; views.forEach { it.style.display = if (shown) "" else "none" } }
+                    dimRules.add(rule)
+                    rule()
+                }
                 if (rid != null && f.icon != null && f.items.isNotEmpty()) {
                     var j = i
                     while (j < fields.size && fields[j].row == rid && fields[j].icon != null && fields[j].items.isNotEmpty()) j++
-                    buildIconRow(fields.subList(i, j))
+                    val group = fields.subList(i, j)
+                    liveRows(group) { buildIconRow(group) }
                     i = j
-                } else { build(f); i++ }
+                } else { liveRows(listOf(f)) { build(f) }; i++ }
             }
         }
 
@@ -929,13 +984,42 @@ object Menu {
         fun isOn(v: String): Boolean { val oo = find(v)?.offOn() ?: return false; return cur(v) == oo.second }
         val views = ArrayList<Pair<dynamic, String>>()
         fun paint() { for ((tv, v) in views) if (isOn(v)) tv.classList.add("on") else tv.classList.remove("on") }
-        for ((lab, v, oo) in cells) {
-            val path = if (v == d.master || oo == null) null else d.icon?.replace("{v}", oo.second)
-            val bmp = path?.let { App.assets?.image(it) }
+        // With pictures: a square board, every picture at one shared scale (their sizes relative to each other as on
+        // the card), pushed to the outer side of its cell so the set sits around the middle like on the card.
+        val pics = cells.map { (_, v, oo) -> if (v == d.master || oo == null) null else d.icon?.replace("{v}", oo.second)?.let { pth -> App.assets?.image(pth) } }
+        val square = pics.any { it != null }
+        val rows = (cells.size + cols - 1) / cols
+        val cellPx = 220 / cols
+        var maxDim = 1.0
+        for (b in pics) if (b != null) maxDim = maxOf(maxDim, (b.width as Number).toDouble(), (b.height as Number).toDouble())
+        if (square) {
+            grid.classList.add("square")
+            grid.style.gridTemplateColumns = "repeat($cols, ${cellPx}px)"
+            grid.style.gridAutoRows = "${cellPx}px"
+        }
+        for ((idx, cellDef) in cells.withIndex()) {
+            val (lab, v, oo) = cellDef
+            val bmp: dynamic = pics[idx]
             val cell = h("button", if (oo == null) "tcell empty" else "tcell")
             cell.type = "button"
             cell.title = lab
-            if (bmp != null) {
+            if (bmp != null && square) {
+                val px = cellPx * 2
+                val cv = h("canvas", "tpic board")
+                cv.width = px; cv.height = px
+                cv.style.width = "${cellPx}px"; cv.style.height = "${cellPx}px"
+                val bw = (bmp.width as Number).toDouble(); val bh = (bmp.height as Number).toDouble()
+                val k = (px - 16) / maxDim
+                val w = bw * k; val hh = bh * k
+                val r = idx / cols; val c = idx % cols
+                val x = when { cols > 1 && c == 0 -> 8.0; cols > 1 && c == cols - 1 -> px - 8 - w; else -> (px - w) / 2 }
+                val y = when { rows > 1 && r == 0 -> 8.0; rows > 1 && r == rows - 1 -> px - 8 - hh; else -> (px - hh) / 2 }
+                val g = cv.getContext("2d")
+                g.imageSmoothingQuality = "high"
+                g.drawImage(bmp, x, y, w, hh)
+                cell.appendChild(cv)
+                cell.classList.add("has-pic")
+            } else if (bmp != null) {
                 val cv = h("canvas", "tpic")
                 cv.width = 96; cv.height = 96
                 val bw = (bmp.width as Number).toDouble(); val bh = (bmp.height as Number).toDouble()

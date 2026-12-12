@@ -194,7 +194,9 @@ object App {
                     undefinedNames = NameCheck.undefined(baseXml, l)
                     layout = l
                 } else {
-                    val r = try { Templates.apply(baseXml, src.info) } catch (e: Throwable) { Templates.Result(baseXml, listOf("template $name: ${e.message}")) }
+                    val infos = LinkedHashMap<String, Templates.Info>()
+                    for ((k, v) in templates) infos[k] = v.info
+                    val r = try { Templates.applyChain(baseXml, src.info, infos) } catch (e: Throwable) { Templates.Result(baseXml, listOf("template $name: ${e.message}")) }
                     templateNotes = r.notes
                     val l = LayoutParser.parse(r.xml)
                     undefinedNames = NameCheck.undefined(r.xml, l)
@@ -409,9 +411,13 @@ object App {
     fun exportMenu() {
         val l = layout ?: return
         val shape = l.height / l.width
-        val sizes = listOf(804 to 1172) + listOf(549, 561, 813, 1122, 1388, 1626).map { w -> w to kotlin.math.round(w * shape).toInt() }
-        val labels = sizes.mapIndexed { n, it -> "${it.first} × ${it.second}" + if (n == 0) "  (official proxy)" else "" }
-        Ui.choose("Image size", labels, 3) { i ->
+        // The official proxy size only for a card of its shape; Layout size = one pixel per layout unit.
+        val proxy = kotlin.math.abs(shape - 1172f / 804f) < 0.01f
+        val lw = kotlin.math.round(l.width).toInt()
+        val lh = kotlin.math.round(l.height).toInt()
+        val sizes = listOf(lw to lh) + (if (proxy) listOf(804 to 1172) else emptyList()) + listOf(549, 561, 813, 1122, 1388, 1626).map { w -> w to kotlin.math.round(w * shape).toInt() }
+        val labels = sizes.mapIndexed { n, it -> if (n == 0) "Layout size (${it.first} × ${it.second})" else "${it.first} × ${it.second}" + if (n == 1 && proxy) "  (official proxy)" else "" }
+        Ui.choose("Image size", labels, if (proxy) 4 else 3) { i ->
             val (w, hh) = sizes[i]
             Ui.choose("Format", listOf("PNG (lossless)", "JPG high (95%)", "JPG medium (80%)", "JPG small (60%)"), 0) { f ->
                 exportImage(w, hh, intArrayOf(0, 95, 80, 60)[f])
@@ -428,7 +434,7 @@ object App {
             if (a.busy && n < 100) { later(150) { attempt(n + 1) }; return }
             val r = WebRenderer(l, Ctx(l, state.values), a, state.values)
             val big = r.render(w / l.width)
-            val outH = if (w == 804) hh else kotlin.math.round(w * l.height / l.width).toInt()
+            val outH = if (w == 804 || w == kotlin.math.round(l.width).toInt()) hh else kotlin.math.round(w * l.height / l.width).toInt()
             val out = h("canvas")
             out.width = w; out.height = outH
             val g = out.getContext("2d")
@@ -628,7 +634,7 @@ object App {
         val base = if (t.isEmpty()) listOf(
             Tile("cardtextmenu", "Effect text", "text", null, false), Tile("namemenu", "Name", "name", null, false),
             Tile("atkdef", "Stats", "stats", null, false), Tile("cardbg", "Frame", "frame", null, false),
-        ) else t.filter { tile ->
+        ).filter { l.datas.containsKey(it.menu) } else t.filter { tile ->
             val w = tile.whenExpr ?: return@filter true
             try { Expr.eval(w, Ctx(l, state.values)) } catch (e: Throwable) { true }
         }
