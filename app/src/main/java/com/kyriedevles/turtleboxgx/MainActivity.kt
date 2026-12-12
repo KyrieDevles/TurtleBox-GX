@@ -1272,7 +1272,10 @@ class MainActivity : Activity() {
                     st.values["sizepx_$t"] = fmt(size * sy)
                     st.values["leadingpx_$t"]?.toFloatOrNull()?.takeIf { it > 0f }?.let { st.values["leadingpx_$t"] = fmt(it * sy) }
                     st.values["baseline_$t"]?.toFloatOrNull()?.takeIf { it != 0f }?.let { st.values["baseline_$t"] = fmt(it * sy) }
-                    if (Math.abs(sx / sy - 1f) > 0.002f) {
+                    if (st.values["squeeze_$t"] == "on") {
+                        // Squeeze to width: the dragged width becomes the squeeze width (the text narrows to it when too long).
+                        st.values["squeezew_$t"] = fmt(layer.w)
+                    } else if (Math.abs(sx / sy - 1f) > 0.002f) {
                         val hs = st.values["hscale_$t"]?.toFloatOrNull()?.takeIf { it > 0f } ?: 100f
                         st.values["hscale_$t"] = fmt(hs * sx / sy)
                     }

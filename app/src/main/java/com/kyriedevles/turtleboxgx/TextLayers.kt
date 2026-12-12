@@ -117,6 +117,12 @@ object TextLayers {
             // Point text: Alignment (which side stays put, and how lines line up).
             val pp = DataDef("pointpara_$t", null, "multi_select", "Paragraph")
             pp.items.add("halign_$t" to "halign_$t")
+            // Squeeze to width: one line that narrows sideways once it is wider than the width (like the card name).
+            def("squeeze_$t", "off", null, "Squeeze to width", listOf("Off" to "off", "On" to "on"))
+            def("squeezew_$t", "0", "text", "Squeeze width (px, 0 = current)")
+            pp.items.add("squeeze_$t" to "squeeze_$t")
+            pp.items.add("squeezew_$t" to "squeezew_$t")
+            pp.itemWhen["squeezew_$t"] = "'{{squeeze_$t}}' == 'on'"
             datas[pp.name] = pp
             val m = DataDef("layermenu_$t", null, "multi_select", l.name)
             for (k in ownKeys) m.items.add("${k}_$t" to "${k}_$t")

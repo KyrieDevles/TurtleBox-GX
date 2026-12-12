@@ -292,7 +292,16 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
     private class PointLayout(val engine: com.kyriedevles.turtleboxgx.text.NewTextEngine, val size: Pair<Float, Float>, val width: Float, val paint: TextPaint)
     private val pointLayouts = HashMap<String, PointLayout>()
 
-    private fun pointLayout(l: Layer): PointLayout = pointLayouts.getOrPut(l.id + "|" + layerText(l)) {
+    /**
+     * Squeeze width of point text (Squeeze to width on): the widest it may be before it narrows sideways, as the card
+     * name does (down to [ONE_LINE_MIN_SQUEEZE]); 0 means the layer's current width. Null when off.
+     */
+    private fun pointSqueeze(l: Layer): Float? {
+        if (layerValue("squeeze", l) != "on") return null
+        return layerValue("squeezew", l).toFloatOrNull()?.takeIf { it > 0f } ?: l.w.takeIf { it > 0f }
+    }
+
+    private fun pointLayout(l: Layer): PointLayout = pointLayouts.getOrPut(l.id + "|" + layerText(l) + "|" + pointSqueeze(l)) {
         val p = pointPaint(l)
         val tracking = p.letterSpacing
         val hscale = p.textScaleX
@@ -312,8 +321,23 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
         val tall = 100000f
         val probe = com.kyriedevles.turtleboxgx.text.NewTextEngine(body, p, tall, tall, opt, fontLookup = fontLookup, imageLookup = inlineImage)
         probe.fit()
-        val w = probe.naturalWidth.coerceAtLeast(p.textSize * 0.5f)
-        val engine = com.kyriedevles.turtleboxgx.text.NewTextEngine(body, p, w + 0.01f, tall, opt, fontLookup = fontLookup, imageLookup = inlineImage)
+        var w = probe.naturalWidth.coerceAtLeast(p.textSize * 0.5f)
+        var useOpt = opt
+        val sw = pointSqueeze(l)
+        if (sw != null && w > sw) {
+            // Too long for its squeeze width: narrower sideways (tracking stays, so measure again once).
+            var k = sw / w
+            for (pass in 0 until 2) {
+                val kk = k.coerceIn(ONE_LINE_MIN_SQUEEZE, 1f)
+                useOpt = opt.copy(hScale = hscale * 100f * kk)
+                val pr = com.kyriedevles.turtleboxgx.text.NewTextEngine(body, p, tall, tall, useOpt, fontLookup = fontLookup, imageLookup = inlineImage)
+                pr.fit()
+                w = pr.naturalWidth.coerceAtLeast(p.textSize * 0.25f)
+                if (w <= sw + 0.01f || kk <= ONE_LINE_MIN_SQUEEZE) break
+                k = kk * sw / w
+            }
+        }
+        val engine = com.kyriedevles.turtleboxgx.text.NewTextEngine(body, p, w + 0.01f, tall, useOpt, fontLookup = fontLookup, imageLookup = inlineImage)
         engine.fit()
         val lines = body.split('\n').size
         val h = (fm.descent - fm.ascent) + (lines - 1) * lead
