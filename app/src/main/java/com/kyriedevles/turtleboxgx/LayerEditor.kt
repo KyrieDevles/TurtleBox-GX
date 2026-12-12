@@ -30,6 +30,15 @@ class LayerEditor(val layer: Layer, bmp0: Bitmap, val cardW: Float, val cardH: F
     var grid = false
     var lock = true
 
+    /** Snap to the card's edges and centre (and the canvas's, inside one) without the grid; remembered between edits. */
+    var snap = snapOn
+        set(v) { field = v; snapOn = v }
+
+    companion object {
+        /** The Snap switch's last setting (on by default). */
+        var snapOn = true
+    }
+
     /** Skew mode (Photoshop's Edit > Transform > Skew): the side handles slant the layer instead of stretching it. */
     var skew = false
 
@@ -363,10 +372,10 @@ class LayerEditor(val layer: Layer, bmp0: Bitmap, val cardW: Float, val cardH: F
 
     /** Nearest snap target for value [v]: card edges/centre first, then grid lines. Returns the delta or null. */
     private fun snapDelta(v: Float, horizontal: Boolean): Float? {
-        if (!grid) return null
+        if (!grid && !snap) return null
         var best: Float? = null
-        for (t in targetsKey(horizontal)) if (abs(t - v) <= 10f && (best == null || abs(t - v) < abs(best))) best = t - v
-        if (best != null) return best
+        if (snap) for (t in targetsKey(horizontal)) if (abs(t - v) <= 10f && (best == null || abs(t - v) < abs(best))) best = t - v
+        if (best != null || !grid) return best
         val step = cardW / 40f
         val g = (v / step).roundToInt() * step
         return if (abs(g - v) <= 4f) g - v else null
@@ -375,7 +384,7 @@ class LayerEditor(val layer: Layer, bmp0: Bitmap, val cardW: Float, val cardH: F
     private fun applyMoveSnap() {
         guideX = null
         guideY = null
-        if (!grid) return
+        if (!grid && !snap) return
         val l = layer
         val pts = listOf(-l.w / 2f to -l.h / 2f, l.w / 2f to -l.h / 2f, l.w / 2f to l.h / 2f, -l.w / 2f to l.h / 2f).map { world(l, it.first, it.second) }
         val xs = listOf(pts.minOf { it.first }, l.cx, pts.maxOf { it.first })
@@ -557,7 +566,7 @@ class LayerEditor(val layer: Layer, bmp0: Bitmap, val cardW: Float, val cardH: F
                         val unrot = abs(l0.rot % 360f) < 0.01f
                         guideX = null
                         guideY = null
-                        if (unrot && grid) {
+                        if (unrot && (grid || snap)) {
                             if (hsx != 0) snapDelta(l0.cx + tlx, true)?.let { tlx += it; guideX = l0.cx + tlx }
                             if (hsy != 0) snapDelta(l0.cy + tly, false)?.let { tly += it; guideY = l0.cy + tly }
                         }

@@ -732,6 +732,7 @@ class LayerEditWindow(
         head.addView(activity.tv(title, 13f, HOT, true).apply { setSingleLine(true); ellipsize = android.text.TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         head.addView(sw("Grid", editor.grid) { editor.grid = it; editor.changed() })
         head.addView(sw("Lock", editor.lock) { editor.lock = it }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = activity.dpx(10) })
+        head.addView(sw("Snap", editor.snap) { editor.snap = it }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = activity.dpx(10) })
         fun small(t: String, click: () -> Unit) = activity.pillBtn(t, PINK, false, click).apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f) }
         val b1 = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
         val b2 = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
