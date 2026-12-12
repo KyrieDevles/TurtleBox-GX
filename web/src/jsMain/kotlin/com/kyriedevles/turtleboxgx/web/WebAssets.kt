@@ -74,13 +74,18 @@ class WebAssets(
     val busy: Boolean get() = pending.isNotEmpty() || fontPending.isNotEmpty()
 
     /** A decoded picture (an ImageBitmap), or null when missing or not loaded yet. */
-    fun image(raw: String): dynamic {
+    /** [report] false: a menu's choice picture, which is not a missing card file when absent (e.g. a "None" icon). */
+    fun image(raw: String, report: Boolean = true): dynamic {
         val name = clean(raw)
         if (name.isEmpty()) return null
-        if (images.containsKey(name)) return images[name]
+        if (images.containsKey(name)) {
+            val hit: dynamic = images[name]
+            if (hit == null && report && !has(name)) missing.add(name)
+            return hit
+        }
         if (name in pending) return null
         if (!has(name)) {
-            missing.add(name)
+            if (report) missing.add(name)
             images[name] = null
             return null
         }

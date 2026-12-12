@@ -912,7 +912,7 @@ object Menu {
     /** The picture for a choice (icon="evfactor/evfactor-{v}.png", optional iconcrop), as a small canvas. */
     private fun iconFor(f: DataDef, v: String): dynamic {
         val path = f.icon?.replace("{v}", v) ?: return null
-        val bmp = App.assets?.image(path) ?: return null
+        val bmp = App.assets?.image(path, false) ?: return null
         val c = f.iconCrop
         val bw = (bmp.width as Number).toDouble(); val bh = (bmp.height as Number).toDouble()
         val sx = c?.get(0)?.toDouble()?.coerceIn(0.0, bw - 1) ?: 0.0
@@ -990,7 +990,7 @@ object Menu {
         fun paint() { for ((tv, v) in views) if (isOn(v)) tv.classList.add("on") else tv.classList.remove("on") }
         // With pictures: a square board, every picture at one shared scale (their sizes relative to each other as on
         // the card), pushed to the outer side of its cell so the set sits around the middle like on the card.
-        val pics = cells.map { (_, v, oo) -> if (v == d.master || oo == null) null else d.icon?.replace("{v}", oo.second)?.let { pth -> App.assets?.image(pth) } }
+        val pics = cells.map { (_, v, oo) -> if (v == d.master || oo == null) null else d.icon?.replace("{v}", oo.second)?.let { pth -> App.assets?.image(pth, false) } }
         val square = pics.any { it != null }
         val rows = (cells.size + cols - 1) / cols
         val cellPx = 220 / cols
