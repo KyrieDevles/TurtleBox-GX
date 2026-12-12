@@ -58,6 +58,7 @@ object Pages {
                 Ui.readFile(xml).then { xb ->
                     val zp: Promise<ByteArray?> = if (zip != null) Ui.readFile(zip).then { b -> b as ByteArray? } else Promise.resolve(null)
                     zp.then { zb ->
+                        backupXml()
                         Store.put("layout.xml", utf8(xb)).then {
                             (if (zb != null) Store.putBytes("layout.zip", zb) else Promise.resolve<Any?>(null)).then {
                                 Store.put("layout.custom", "1").then {
@@ -74,7 +75,7 @@ object Pages {
         if (App.layoutCustom) {
             dev.appendChild(btn("Replace the XML only…", "hot-btn") {
                 Ui.pickFiles(".xml,text/xml") { fs ->
-                    Ui.readFile(fs[0]).then { xb -> Store.put("layout.xml", utf8(xb)).then { App.autosave(); later(300) { App.start() } } }
+                    Ui.readFile(fs[0]).then { xb -> backupXml(); Store.put("layout.xml", utf8(xb)).then { App.autosave(); later(300) { App.start() } } }
                 }
             })
             dev.appendChild(btn("Back to the site's layout", "hot-btn") {
@@ -82,6 +83,34 @@ object Pages {
             })
         }
         dev.appendChild(btn("Download the XML in use", "hot-btn") { download("layout.xml", utf8Bytes(App.baseXml), "text/xml") })
+        // The XML in use before the last load or replace: put it back (the current one becomes the backup).
+        Prefs.get("layoutBackupAt")?.let { at ->
+            dev.appendChild(btn("Restore backup ($at)", "hot-btn") {
+                Ui.confirm("Restore backup?", "The layout XML saved on $at replaces the one in use (which is kept as the backup).", "Restore") {
+                    Store.get("layout.backup.xml").then { old: Any? ->
+                        if (old == null) { Ui.toast("No backup found."); return@then }
+                        val cur = App.baseXml
+                        Store.put("layout.backup.xml", cur).then {
+                            Prefs.set("layoutBackupAt", stamp())
+                            Store.put("layout.xml", old).then { Store.put("layout.custom", "1").then { App.autosave(); later(300) { App.start() } } }
+                        }
+                    }
+                }
+            })
+        }
+    }
+
+    private fun stamp(): String {
+        val d: dynamic = js("new Date()")
+        return (d.toLocaleString() as String)
+    }
+
+    /** Keeps the XML in use as the backup before it is replaced. */
+    private fun backupXml() {
+        val cur = App.baseXml
+        if (cur.isBlank()) return
+        Store.put("layout.backup.xml", cur)
+        Prefs.set("layoutBackupAt", stamp())
     }
 
     // ---- Sets (the card library) ----

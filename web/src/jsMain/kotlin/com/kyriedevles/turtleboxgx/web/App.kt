@@ -265,6 +265,56 @@ object App {
     private var renderQueued = false
     private var saveTimer = 0
 
+    // ---- Highlight: the letters selected in a text menu, marked on the card ----
+
+    private var hlName: String? = null
+    private var hlA = 0
+    private var hlB = 0
+
+    fun setHighlight(name: String?, a: Int, b: Int) {
+        if (name == hlName && a == hlA && b == hlB) return
+        hlName = name; hlA = a; hlB = b
+        if (name == null) drawHighlight(null) else scheduleRender()
+    }
+
+    /** Marks the highlighted letters (plain-text range hlA..hlB of the probed text) over the card. */
+    private fun drawHighlight(r: WebRenderer?) {
+        val ov = overlay ?: return
+        val old = ov.querySelectorAll(".hl-box")
+        for (i in 0 until (old.length as Int)) old[i].remove()
+        val name = hlName ?: return
+        if (r == null) return
+        val rects = r.probeRects ?: return
+        val engine = r.probeText
+        val raw = state.values[name] ?: return
+        val plain = com.kyriedevles.turtleboxgx.text.TagEdit.plain(raw)
+        // Plain letters to the engine's (it adds word joiners and soft breaks, and may join lines with spaces).
+        val map = IntArray(plain.length + 1) { -1 }
+        var i = 0
+        var j = 0
+        while (i < plain.length && j < engine.length) {
+            val pc = plain[i]
+            val ec = engine[j]
+            if (pc == ec || (pc == '\n' && ec.isWhitespace()) || (pc.isWhitespace() && ec.isWhitespace())) { map[i] = j; i++; j++ }
+            else if (ec == '\u2060' || ec == '\u00AD' || ec == '\u200B') j++
+            else i++
+        }
+        val s = 1.0 / cardPerPx()
+        val box = h("div", "hl-box")
+        val pl = r.probeLayer
+        if (pl != null) box.style.transform = "translate(${pl.cx * s}px, ${pl.cy * s}px) rotate(${pl.rot}deg) matrix(1, ${pl.ky}, ${pl.kx}, 1, 0, 0) scale(${if (pl.mx) -1 else 1}, ${if (pl.fy) -1 else 1})"
+        for (k in hlA until minOf(hlB, plain.length)) {
+            val e = map[k]
+            if (e < 0 || e >= rects.size) continue
+            val rc = rects[e] ?: continue
+            val d = h("div", "hl")
+            d.style.left = "${rc.left * s}px"; d.style.top = "${rc.top * s}px"
+            d.style.width = "${(rc.right - rc.left) * s}px"; d.style.height = "${(rc.bottom - rc.top) * s}px"
+            box.appendChild(d)
+        }
+        ov.appendChild(box)
+    }
+
     fun scheduleRender() {
         if (renderQueued) return
         renderQueued = true
@@ -312,6 +362,7 @@ object App {
             TextLayers.sync(l, state.values)
             val r = WebRenderer(l, Ctx(l, state.values), a, state.values)
             r.hideLayerId = hideLayerId
+            r.probeName = hlName
             val scale = renderScale()
             val w = kotlin.math.round(l.width * scale).toInt()
             val hh = kotlin.math.round(l.height * scale).toInt()
@@ -319,6 +370,7 @@ object App {
             if ((cardCanvas.height as Int) != hh) cardCanvas.height = hh
             r.renderInto(cardCanvas, scale)
             lastRenderer = r
+            drawHighlight(r)
             hits = ArrayList(r.hits)
             boxes = HashMap(r.boxes)
             fitGroups = ArrayList(r.fitGroups)

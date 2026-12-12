@@ -110,6 +110,8 @@ canvas.card { display: block; box-shadow: 0 20px 60px rgba(0,0,0,.6); cursor: po
 .frame.panning { cursor: grab; outline-color: #7fd3ff; }
 .frame-outline { position: absolute; left: 0; top: 0; transform-origin: 0 0; outline: 1.5px dashed rgba(255, 110, 199, .8); background: rgba(255, 20, 147, .06); pointer-events: none; }
 .frame-outline.canvas { background: none; }
+.hl-box { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; }
+.hl { position: absolute; background: rgba(255, 79, 163, .35); outline: 1px solid rgba(255, 79, 163, .7); }
 .handle.skew { background: var(--pink); border-color: #fff; }
 .grid-lines { position: absolute; left: 0; top: 0; pointer-events: none;
   background-image: linear-gradient(to right, rgba(255,255,255,.18) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,.18) 1px, transparent 1px),

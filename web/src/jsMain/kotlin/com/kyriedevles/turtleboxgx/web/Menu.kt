@@ -43,6 +43,7 @@ object Menu {
     fun idle() {
         current = null
         selHook = null
+        App.setHighlight(null, 0, 0)
         App.afterRender = null
         val p = App.panel
         clear(p)
@@ -364,6 +365,8 @@ object Menu {
         fun refreshSel() {
             val raw = rawText()
             val active = selActive()
+            // The highlighted letters are marked on the card too.
+            App.setHighlight(if (active) probeName else null, selA, selB)
             for (sr in selRows) {
                 if (!active) {
                     val g = autoOf(sr.name)
