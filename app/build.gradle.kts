@@ -13,6 +13,12 @@ android {
         targetSdk = 34
         versionCode = 2
         versionName = "0.2.0"
+        // The commit this build comes from (CI sets GITHUB_SHA; empty for local builds), for the in-app update check.
+        buildConfigField("String", "GIT_SHA", "\"${System.getenv("GITHUB_SHA") ?: ""}\"")
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     // One fixed key, so every build installs over the previous one.

@@ -72,6 +72,75 @@ class MainActivity : Activity() {
     private lateinit var tabIcons: List<HotIcon>
     private lateinit var tabLabels: List<TextView>
     private var tabMarks: List<View> = emptyList()
+
+    /** Pink dot on the Layouts tab: an app update or new layout files are waiting. */
+    private var layoutsDot: View? = null
+
+    /** A newer build of the app on GitHub (null = none, or not checked yet). */
+    private var appUpdate: AppUpdate.Info? = null
+    private var appUpdateBusy = -1
+
+    private fun refreshLayoutsDot() {
+        val skipped = appUpdate?.sha?.let { it == prefs.getString("update_skip", null) } ?: true
+        layoutsDot?.visibility = if (!skipped || updateCount > 0) View.VISIBLE else View.GONE
+    }
+
+    /** Asks GitHub for a newer build of the app, at most once an hour (forced from the Layouts page button). */
+    private fun checkAppUpdate(force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force && now - prefs.getLong("update_checked", 0L) < 60 * 60 * 1000L && appUpdate == null && prefs.getString("update_last", null) == null) return
+        thread {
+            val info = try { AppUpdate.check() } catch (e: Exception) { null }
+            runOnUiThread {
+                prefs.edit().putLong("update_checked", now).putString("update_last", info?.sha).apply()
+                appUpdate = info
+                refreshLayoutsDot()
+                if (tab == 1) refreshLayoutsPage()
+                if (force && info == null) toast("TurtleBox GX is up to date.")
+            }
+        }
+    }
+
+    private fun startAppUpdate(info: AppUpdate.Info) {
+        if (android.os.Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+            // Android's "Install unknown apps" for TurtleBox, once.
+            ThemedBuilder(this).setTitle("Allow updates")
+                .setMessage("To install updates, Android needs “Install unknown apps” turned on for TurtleBox GX. Turn it on, come back, and tap Update again.")
+                .setPositiveButton("Open settings") { _, _ ->
+                    try { startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))) } catch (e: Exception) { toast("Couldn't open the setting.") }
+                }
+                .setNegativeButton("Cancel", null).show()
+            return
+        }
+        appUpdateBusy = 0
+        refreshLayoutsPage()
+        thread {
+            try {
+                AppUpdate.install(this, info) { p -> runOnUiThread { appUpdateBusy = p; if (tab == 1) refreshLayoutsPage() } }
+            } catch (e: Exception) {
+                runOnUiThread { appUpdateBusy = -1; refreshLayoutsPage(); toast("Update failed: ${e.message}") }
+            }
+        }
+    }
+
+    /** Android's answer from the installer: show its confirm screen, or say what went wrong. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action != AppUpdate.ACTION_INSTALLED) return
+        val status = intent.getIntExtra(android.content.pm.PackageInstaller.EXTRA_STATUS, -999)
+        if (status == android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            @Suppress("DEPRECATION")
+            val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
+            if (confirm != null) try { startActivity(confirm) } catch (e: Exception) { toast("Couldn't open the installer.") }
+            return
+        }
+        appUpdateBusy = -1
+        if (status != android.content.pm.PackageInstaller.STATUS_SUCCESS) {
+            val msg = intent.getStringExtra(android.content.pm.PackageInstaller.EXTRA_STATUS_MESSAGE)
+            toast("Update not installed" + if (msg.isNullOrBlank()) "." else ": $msg")
+        }
+        refreshLayoutsPage()
+    }
     private var tab = 0
 
     private var layout: Layout? = null
@@ -328,6 +397,7 @@ class MainActivity : Activity() {
         showTab(savedInstanceState?.getInt("tab") ?: 0)
         refreshLayoutsPage()
         refreshSetsPage()
+        handler.postDelayed({ checkAppUpdate(); checkUpdates() }, 1500)
 
         if (crashFile.exists()) {
             val report = try { crashFile.readText() } catch (e: Exception) { "" }
@@ -574,6 +644,15 @@ class MainActivity : Activity() {
             col.addView(tx, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             wrap.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             val mark = View(this).apply { background = Theme.on(slant = dp(3).toFloat()) }
+            if (kind == "layouts") {
+                // The update dot, at the top right of the icon.
+                val dot = View(this).apply {
+                    background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(Theme.pink) }
+                    visibility = View.GONE
+                }
+                wrap.addView(dot, FrameLayout.LayoutParams(dp(9), dp(9), Gravity.CENTER_HORIZONTAL or Gravity.TOP).apply { topMargin = dp(8); leftMargin = dp(16) })
+                layoutsDot = dot
+            }
             icons.add(ic)
             labels.add(tx)
             marks.add(mark)
@@ -1701,6 +1780,7 @@ class MainActivity : Activity() {
                 val n = Downloader.count(this, items)
                 remoteItems = items
                 updateCount = n
+                refreshLayoutsDot()
                 if (tab == 1) refreshLayoutsPage()
             }
         }
@@ -1723,6 +1803,34 @@ class MainActivity : Activity() {
         buttons.addView(pill("Open folder", true) { pickFolder() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)))
         buttons.addView(pill("Reload", false) { folderUri?.let { scan(it) } ?: toast("Choose a folder first.") }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)).apply { leftMargin = dp(8) })
         folder.addView(buttons, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
+
+        // App update: a newer build of TurtleBox GX on GitHub (hidden after Later until the next build).
+        appUpdate?.takeIf { it.sha != prefs.getString("update_skip", null) || appUpdateBusy >= 0 }?.let { u ->
+            val up = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = Theme.card(dp(18).toFloat(), dp(5).toFloat(), dp(3).toFloat(), true)
+                setPadding(dp(16), dp(14), dp(16), dp(14))
+            }
+            up.addView(label("App update ready", 12f, Theme.pink, bold = true))
+            up.addView(label("Build ${u.sha.take(7)}" + (if (u.date.isNotBlank()) " · ${u.date}" else "") + (if (u.size > 0) " · ${u.size / (1024 * 1024)} MB" else ""), 13f, Color.WHITE).apply { setPadding(0, dp(2), 0, 0) })
+            if (u.notes.isNotEmpty()) {
+                val shown = u.notes.take(8)
+                up.addView(label(shown.joinToString("\n") { "• $it" } + if (u.notes.size > 8) "\n…and ${u.notes.size - 8} more" else "", 12f, Theme.muted).apply { setPadding(0, dp(6), 0, 0) })
+            }
+            val ub = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            if (appUpdateBusy >= 0) {
+                up.addView(label(if (appUpdateBusy < 100) "Downloading… $appUpdateBusy%" else "Opening the installer…", 13f, Theme.pink).apply { setPadding(0, dp(8), 0, 0) })
+            } else {
+                ub.addView(pill("Update", true) { startAppUpdate(u) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)))
+                ub.addView(pill("Later", false) {
+                    prefs.edit().putString("update_skip", u.sha).apply()
+                    refreshLayoutsDot()
+                    refreshLayoutsPage()
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)).apply { leftMargin = dp(8) })
+                up.addView(ub, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
+            }
+            add(up, 12)
+        }
         add(folder)
 
         run {
