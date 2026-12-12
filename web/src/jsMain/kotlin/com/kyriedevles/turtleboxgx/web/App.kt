@@ -527,12 +527,28 @@ object App {
         }
         header.appendChild(nav)
         header.appendChild(h("div", "grow"))
-        templateBtn = btn("TEMPLATE", "oct-btn") { Pages.templateChooser() }
+        templateBtn = btn("TEMPLATE", "oct-btn desk") { Pages.templateChooser() }
         header.appendChild(templateBtn)
-        header.appendChild(btn("NEW", "oct-btn") { newCard() })
-        header.appendChild(btn("OPEN", "oct-btn") { openSetFile() })
-        header.appendChild(btn("SAVE", "oct-btn plain") { saveMenu() })
-        header.appendChild(btn("EXPORT PNG", "oct-btn hot") { exportMenu() })
+        header.appendChild(btn("NEW", "oct-btn desk") { newCard() })
+        header.appendChild(btn("OPEN", "oct-btn desk") { openSetFile() })
+        header.appendChild(btn("SAVE", "oct-btn plain desk") { saveMenu() })
+        header.appendChild(btn("EXPORT PNG", "oct-btn hot desk") { exportMenu() })
+        // Phones: the app's header, four octagon icon buttons.
+        val icons = h("div", "top-icons mob")
+        fun iconBtn(kind: String, title: String, click: () -> Unit) {
+            val b = h("button", "icon-btn")
+            b.type = "button"
+            b.title = title
+            b.setAttribute("aria-label", title)
+            b.appendChild(Icons.el(kind))
+            on(b, "click") { click() }
+            icons.appendChild(b)
+        }
+        iconBtn("clear", "New card") { newCard() }
+        iconBtn("folder", "Open a set") { openSetFile() }
+        iconBtn("save", "Save") { saveMenu() }
+        iconBtn("download", "Export PNG") { exportMenu() }
+        header.appendChild(icons)
         shell.appendChild(header)
 
         pageBox = h("div", "pages")
@@ -540,6 +556,11 @@ object App {
 
         val aside = h("aside", "side")
         aside.appendChild(h("span", "side-title", "EDIT"))
+        // Phones: the template pill above the tiles, as in the app's dock.
+        val pillRow = h("div", "dock-pill mob")
+        templatePill = btn("TEMPLATE", "pill-btn") { Pages.templateChooser() }
+        pillRow.appendChild(templatePill)
+        aside.appendChild(pillRow)
         tilesBox = h("div", "tiles")
         aside.appendChild(tilesBox)
         aside.appendChild(h("span", "side-title gap", "LAYERS"))
@@ -576,6 +597,18 @@ object App {
         cardPage.appendChild(panel)
         pageBox.appendChild(cardPage)
         shell.appendChild(pageBox)
+        // Phones: the app's bottom bar.
+        val bottom = h("nav", "bottom-nav mob")
+        for ((id, label) in listOf("card" to "Card", "layouts" to "Layouts", "sets" to "Sets")) {
+            val b = h("button", "nav-tab")
+            b.type = "button"
+            b.setAttribute("data-page", id)
+            b.appendChild(Icons.el(id, "icon nav-icon"))
+            b.appendChild(h("span", "nav-label", label))
+            on(b, "click") { showPage(id) }
+            bottom.appendChild(b)
+        }
+        shell.appendChild(bottom)
         root.appendChild(shell)
         on(window, "resize") { applyZoom(); scheduleRender() }
         on(window, "keydown") { ev -> onKey(ev) }
@@ -594,7 +627,7 @@ object App {
 
     fun showPage(id: String) {
         page = id
-        val links: dynamic = document.querySelectorAll(".nav-link")
+        val links: dynamic = document.querySelectorAll(".nav-link, .nav-tab")
         for (i in 0 until (links.length as Int)) {
             val a: dynamic = links[i]
             if (a.getAttribute("data-page") == id) a.classList.add("on") else a.classList.remove("on")
@@ -610,16 +643,30 @@ object App {
         val p = h("div", "page-other")
         pageBox.appendChild(p)
         when (id) {
-            "layouts" -> Pages.layouts(p)
+            "layouts" -> {
+                Pages.layouts(p)
+                // Phones have no Templates tab: the templates follow on the Layouts page, as in the app.
+                if (narrow()) { val t = h("div", "mob-templates"); p.appendChild(t); Pages.templates(t) }
+            }
             "sets" -> Pages.sets(p)
             "templates" -> Pages.templates(p)
         }
     }
 
+    var templatePill: dynamic = null
+
+    fun narrow(): Boolean = (window.innerWidth as Number).toDouble() <= 960
+
     fun refreshTemplateBtn() {
         if (templateBtn == null) return
         val label = templates[template]?.info?.label ?: (layout?.styleInfo?.get("label")?.ifBlank { null } ?: "Base")
         templateBtn.textContent = "TEMPLATE › " + label.uppercase()
+        if (templatePill != null) {
+            clear(templatePill)
+            templatePill.appendChild(h("span", "pill-key", "TEMPLATE"))
+            templatePill.appendChild(h("span", "pill-sep", "›"))
+            templatePill.appendChild(h("span", "pill-val", label.uppercase()))
+        }
     }
 
     // ---- Zoom ----
@@ -736,7 +783,7 @@ object App {
         if (tilesBox == null) return
         val list = dockTiles()
         val parts = list.map { t -> listOf(t.menu, t.label, tileStatus(t) ?: "", menuChanged(t.menu).toString(), Menu.current ?: "").joinToString("\u0001") }
-        val key = parts.joinToString("\u0002")
+        val key = parts.joinToString("\u0002") + "|" + ImageLayers.read(state.values).size + "|" + Layers.panelOpen
         if (key == tilesKey) return
         tilesKey = key
         clear(tilesBox)
@@ -756,7 +803,7 @@ object App {
                     g.drawImage(bmp, (40 - bw * k) / 2, (40 - bh * k) / 2, bw * k, bh * k)
                     ic.appendChild(c)
                 } else ic.textContent = "▣"
-            } else ic.textContent = glyphs[t.icon] ?: "●"
+            } else if (Icons.has(t.icon)) ic.appendChild(Icons.el(t.icon)) else ic.textContent = glyphs[t.icon] ?: "●"
             b.appendChild(ic)
             b.appendChild(h("span", "tile-label", t.label))
             if (status != null) b.appendChild(h("span", "tile-status", status))
@@ -764,6 +811,17 @@ object App {
             on(b, "click") { Menu.open(t.menu) }
             tilesBox.appendChild(b)
         }
+        // Phones: Layers is a tile (the layer list opens in the panel), as in the app.
+        val lt = h("button", if (Layers.panelOpen) "tile mob on" else "tile mob")
+        lt.type = "button"
+        val li = h("span", "tile-icon")
+        li.appendChild(Icons.el("layers"))
+        lt.appendChild(li)
+        lt.appendChild(h("span", "tile-label", "Layers"))
+        val n = ImageLayers.read(state.values).size
+        lt.appendChild(h("span", "tile-status", if (n == 0) "none" else "$n"))
+        on(lt, "click") { Layers.openPanel() }
+        tilesBox.appendChild(lt)
     }
 }
 

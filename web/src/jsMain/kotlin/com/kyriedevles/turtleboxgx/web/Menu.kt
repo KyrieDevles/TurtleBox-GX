@@ -43,6 +43,7 @@ object Menu {
     fun idle() {
         current = null
         selHook = null
+        Layers.panelClosed()
         App.setHighlight(null, 0, 0)
         App.afterRender = null
         val p = App.panel

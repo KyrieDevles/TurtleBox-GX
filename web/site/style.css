@@ -290,3 +290,85 @@ section.panel { position: relative; min-height: 0; display: flex; flex-direction
 .page .row-line .hot-btn { width: auto; }
 .card-page, .page-other { min-width: 0; width: 100%; }
 @media (max-width: 960px) { aside.side { max-width: 100vw; } }
+
+/* ---- The Android app's look on phones (and narrow windows) ---- */
+.mob { display: none; }
+.icon { display: inline-flex; width: 22px; height: 22px; color: var(--pink); }
+.icon svg { width: 100%; height: 100%; }
+@media (max-width: 960px) {
+  .desk, .nav, .brand-sub-desk { display: none !important; }
+  .mob { display: revert; }
+  body { background: #0b0a0c url("bg_wallpaper.jpg") center / cover fixed; }
+  .shell { background: rgba(10, 8, 11, .35); }
+
+  /* Header: TURTLEBOX in the gradient, the version under it, four octagon icon buttons. */
+  header.top {
+    flex-wrap: nowrap; padding: 14px 14px 12px 22px; gap: 10px; position: relative;
+    background: rgba(28, 18, 26, .86); border-bottom: 0;
+    clip-path: polygon(0 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 16px 100%, 0 calc(100% - 16px));
+  }
+  header.top::after { content: ""; position: absolute; left: 18px; right: 18px; bottom: 6px; height: 4px; background: linear-gradient(90deg, #c8165f, #ff6fb3 50%, #c8165f); }
+  .brand-box { min-width: 0; flex: 1; }
+  .brand { font-size: clamp(18px, 6.2vw, 30px); letter-spacing: .2em; background: linear-gradient(90deg, #ff9cca, #ff4fa3 60%, #e0247a); -webkit-background-clip: text; background-clip: text; color: transparent; white-space: nowrap; overflow: hidden; }
+  .brand-sub { display: block; font-size: 15px; color: var(--soft); margin-top: 2px; }
+  .top-icons.mob { display: flex; gap: 8px; flex: none; }
+  .icon-btn {
+    position: relative; width: 50px; height: 44px; border: 0; padding: 0; display: grid; place-items: center;
+    background: var(--edge3); clip-path: var(--oct);
+  }
+  .icon-btn::before { content: ""; position: absolute; inset: 1.5px; clip-path: var(--oct); background: linear-gradient(160deg, #4a2a3c, #2a1a24); }
+  .icon-btn .icon { position: relative; width: 24px; height: 24px; }
+
+  /* The card on the wallpaper, the status line under it. */
+  main.stage { background: transparent; padding: 14px 10px 6px; }
+  .status { color: var(--soft); font-size: 13px; text-align: left; padding: 6px 12px 0; }
+
+  /* Dock: template pill, then the tiles in a sideways strip. */
+  aside.side {
+    flex-direction: column; align-items: stretch; gap: 10px; padding: 12px 14px 10px; overflow: hidden;
+    background: rgba(24, 20, 24, .92); border-top: 0; position: relative;
+  }
+  aside.side::before { content: ""; position: absolute; left: 18px; right: 18px; top: 0; height: 4px; background: linear-gradient(90deg, #c8165f, #ff6fb3 50%, #c8165f); }
+  .layers, .layer-buttons { display: none; }
+  .panel .layers, .panel .layer-buttons { display: flex; }
+  .panel .layer-buttons { flex-direction: row; gap: 8px; margin-bottom: 10px; }
+  .panel .layers { flex-direction: column; }
+  .dock-pill.mob { display: flex; }
+  .pill-btn {
+    position: relative; border: 0; height: 40px; padding: 0 20px; display: inline-flex; align-items: center; gap: 10px;
+    background: var(--edge3); clip-path: var(--oct); font-weight: 800; letter-spacing: .16em; font-size: 14px; color: var(--pink2);
+  }
+  .pill-btn::before { content: ""; position: absolute; inset: 1.5px; clip-path: var(--oct); background: linear-gradient(160deg, #4a2a3c, #2a1a24); }
+  .pill-btn > * { position: relative; }
+  .pill-sep { color: var(--pink); }
+  .tiles { flex-direction: row; gap: 10px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
+  .tiles::-webkit-scrollbar { display: none; }
+  .tile {
+    flex: none; width: 132px; min-width: 132px; height: 104px; padding: 12px 14px; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start;
+    background: var(--edge3); box-shadow: none; position: relative;
+    clip-path: polygon(16px 0, calc(100% - 16px) 0, 100% 16px, 100% calc(100% - 16px), calc(100% - 16px) 100%, 16px 100%, 0 calc(100% - 16px), 0 16px);
+  }
+  .tile::before {
+    content: ""; position: absolute; inset: 1.5px; background: linear-gradient(160deg, #3a2533, #221a20);
+    clip-path: polygon(15px 0, calc(100% - 15px) 0, 100% 15px, 100% calc(100% - 15px), calc(100% - 15px) 100%, 15px 100%, 0 calc(100% - 15px), 0 15px);
+  }
+  .tile > * { position: relative; }
+  .tile.on::before { background: linear-gradient(160deg, #5a2a44, #2e1a26); }
+  .tile .tile-icon { position: absolute; top: 12px; left: 14px; }
+  .tile .tile-icon .icon { width: 26px; height: 26px; }
+  .tile-label { color: #fff; font-weight: 700; font-size: 16px; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .tile-status { color: var(--muted); font-size: 14px; }
+  .tile-dot { position: absolute; top: 12px; right: 14px; width: 9px; height: 9px; background: var(--pink); transform: rotate(45deg); }
+
+  /* Bottom bar: Card, Layouts, Sets. */
+  .bottom-nav.mob { display: flex; flex: none; background: rgba(18, 18, 20, .9); padding: 6px 0 calc(6px + env(safe-area-inset-bottom)); }
+  .nav-tab { flex: 1; border: 0; background: none; display: flex; flex-direction: column; align-items: center; gap: 4px; color: var(--muted); padding: 4px 0; }
+  .nav-tab .icon { color: var(--muted); }
+  .nav-tab.on { color: var(--pink); font-weight: 700; }
+  .nav-tab.on .icon { color: var(--pink); }
+  .nav-label { font-size: 14px; }
+
+  /* Pages and the sliding panel on the wallpaper, slightly see-through. */
+  .page-other { background: rgba(14, 11, 14, .78); }
+  section.panel { background: rgba(26, 22, 26, .97); }
+}

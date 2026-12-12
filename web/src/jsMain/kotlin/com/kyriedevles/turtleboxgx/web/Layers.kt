@@ -48,6 +48,52 @@ object Layers {
         refresh()
     }
 
+    // ---- The layer list in the panel (phones: the Layers tile, as in the app) ----
+
+    var panelOpen = false
+    private var asideBox: dynamic = null
+    /** A layer's settings were opened from the panel's list: Done goes back to the list. */
+    private var backToPanel = false
+
+    fun openPanel() {
+        Menu.close()
+        if (asideBox == null) asideBox = App.layersBox
+        val p = App.panel
+        clear(p)
+        p.classList.add("open")
+        p.appendChild(h("div", "panel-bar"))
+        val head = h("div", "panel-head")
+        head.appendChild(h("h1", "panel-title", "LAYERS"))
+        val plate = h("div", "plate")
+        plate.appendChild(btn("DONE", "plate-btn hot") { Menu.idle() })
+        head.appendChild(plate)
+        p.appendChild(head)
+        val sc = h("div", "panel-scroll")
+        val adds = h("div", "layer-buttons")
+        adds.appendChild(btn("+ Image", "oct-btn small") { addImage() })
+        adds.appendChild(btn("+ Frame", "oct-btn small") { addFrame() })
+        adds.appendChild(btn("+ Text", "oct-btn small hot") { addText() })
+        sc.appendChild(adds)
+        val box = h("div", "layers")
+        sc.appendChild(box)
+        p.appendChild(sc)
+        App.layersBox = box
+        panelOpen = true
+        listKey = ""
+        refresh()
+        App.refreshTiles()
+    }
+
+    /** The panel was closed or reused: the list goes back to the side bar. */
+    fun panelClosed() {
+        if (!panelOpen) return
+        panelOpen = false
+        asideBox?.let { App.layersBox = it }
+        listKey = ""
+        refresh()
+        App.refreshTiles()
+    }
+
     // ---- Adding ----
 
     fun addImage() = Pick.layerImage(null)
@@ -180,6 +226,7 @@ object Layers {
             row.appendChild(eye)
             on(row, "click") {
                 select(l.id)
+                if (panelOpen) backToPanel = true
                 if (l.isText) Menu.open("layermenu_" + TextLayers.tm(l.id)) else edit(l.id)
             }
             box.appendChild(row)
@@ -619,7 +666,10 @@ object Layers {
         val head = h("div", "panel-head")
         head.appendChild(h("h1", "panel-title", l0.name.uppercase()))
         val plate = h("div", "plate")
-        fun leave() { editing = null; erasing = false; pan = false; placeOverlay(); Menu.idle() }
+        fun leave() {
+            editing = null; erasing = false; pan = false; placeOverlay(); Menu.idle()
+            if (backToPanel) { backToPanel = false; openPanel() }
+        }
         plate.appendChild(btn("CANCEL", "plate-btn") {
             values.clear(); values.putAll(beforeValues)
             App.state.files.clear(); App.state.files.putAll(beforeFiles)
