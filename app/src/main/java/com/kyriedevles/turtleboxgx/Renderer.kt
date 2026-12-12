@@ -96,6 +96,7 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
         // No fill: where no card part or layer draws, the card is transparent (hide the card background for a cut-out;
         // PNG exports keep it, JPEG ones are flattened on white).
         c.scale(scale, scale)
+        inlineShapes.clear()
         // The card can move a built-in part to another index and fade it (Layers, dashed rows).
         val ovr = ElementOverrides.read(values)
         curOvr = ovr
@@ -442,6 +443,9 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
         }
     }
 
+    /** Inline pictures each text element drew in this render (see `<clipto>name:images</clipto>`). */
+    private val inlineShapes = HashMap<Element, MutableList<Pair<Bitmap, RectF>>>()
+
     /** The picture an `<img=path>` text tag asks for: a card file or a layout file. */
     private val inlineImage: (String) -> Bitmap? = { path -> assets.bitmap(path.trim()) }
 
@@ -587,10 +591,17 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
         // <clipto>name</clipto>: drawn only where that element is (its picture's shape, and its background box if it
         // has one). Without a <size> of its own it covers that element's box. Not drawn when that element is not.
         val clipName = e.resolve("clipto", ctx, null)?.trim()?.takeIf { it.isNotEmpty() }
-        val targets = clipName?.let { n -> elementsNamed(n).filter { it !== e && shown(it) } } ?: emptyList()
-        if (clipName != null && targets.isEmpty()) return
+        // "name:images": the inline pictures (<img=...>) that text element drew, e.g. the Spell/Trap icon.
+        val parts = clipName?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
+        val imageClips = parts.filter { it.endsWith(":images", ignoreCase = true) }
+            .flatMap { n -> elementsNamed(n.dropLast(7)).filter { it !== e && shown(it) }.flatMap { inlineShapes[it] ?: emptyList() } }
+        val elementNames = parts.filterNot { it.endsWith(":images", ignoreCase = true) }.joinToString(",")
+        val targets = if (elementNames.isEmpty()) emptyList() else elementsNamed(elementNames).filter { it !== e && shown(it) }
+        if (clipName != null && targets.isEmpty() && imageClips.isEmpty()) return
         val target = targets.firstOrNull()
-        val size = pick(e.sizes) ?: target?.let { pick(it.sizes) } ?: return
+        val imageBox = imageClips.map { it.second }.reduceOrNull { a, b -> RectF(a).apply { union(b) } }
+        val size = pick(e.sizes) ?: target?.let { pick(it.sizes) }
+            ?: imageBox?.let { Rect4(it.left, it.top, it.width(), it.height()) } ?: return
         val g = imageGeo(e, size)
         val click = e.resolve("click", ctx)
         e.resolve("background", ctx)?.let { bg ->
@@ -611,12 +622,14 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
             val a = opacity.coerceIn(0f, 1f) * st.opacity
             if (a < 1f) paint.alpha = (a * 255).toInt()
             modeOf(st.mode)?.let { if (android.os.Build.VERSION.SDK_INT >= 29) paint.blendMode = it }
-            if (target != null) {
+            if (target != null || imageClips.isNotEmpty()) {
                 // The clip shape and the picture inside it are made in their own layer, which then goes on the card
                 // with this step's blend and opacity.
-                val bounds = targets.mapNotNull { shapeBounds(it) }.reduceOrNull { a, b -> RectF(a).apply { union(b) } }
+                val bounds = (targets.mapNotNull { shapeBounds(it) } + listOfNotNull(imageBox)).reduceOrNull { a, b -> RectF(a).apply { union(b) } }
                 val saved = c.saveLayer(bounds, paint)
                 for (t in targets) drawShape(c, t)
+                val mp = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+                for ((b, r) in imageClips) c.drawBitmap(b, null, r, mp)
                 paintPicture(c, g, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply {
                     xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_IN)
                 })
@@ -809,6 +822,7 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
             val block = RectF(size.left, minOf(size.top, top), size.left + size.width, maxOf(size.top + size.height, top + used))
             NameFx.drawBlock(c, block, nameFx, curScale, layout.width, layout, assets) { cv -> engine.draw(cv, size.left, top, h) }
         } else {
+            engine.imageSink = { b, r -> inlineShapes.getOrPut(e) { ArrayList() }.add(b to RectF(r)) }
             engine.draw(c, size.left, top, h)
         }
         if (engine.hiddenLines > 0) {
@@ -876,6 +890,7 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
                 engine.draw(cv, left, top, h)
             }
         } else {
+            engine.imageSink = { b, r -> inlineShapes.getOrPut(e) { ArrayList() }.add(b to RectF(r)) }
             engine.draw(c, left, top, h)
         }
         probeName?.let { pn ->

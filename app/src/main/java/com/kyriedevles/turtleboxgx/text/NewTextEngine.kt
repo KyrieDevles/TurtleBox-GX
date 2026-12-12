@@ -177,6 +177,9 @@ class NewTextEngine(
     /** Finds the picture an <img=path> tag asks for (a layout or card file); null leaves its space empty. */
     private val imageLookup: (String) -> android.graphics.Bitmap? = { null },
 ) {
+    /** Told about every inline picture as it is drawn (the picture and where it went), so a finish can clip to it. */
+    var imageSink: ((android.graphics.Bitmap, android.graphics.RectF) -> Unit)? = null
+
     // <br> is a forced line break inside a paragraph (like Photoshop's Shift+Enter): the line before it is not stretched.
     private val parsed = parseRich(rawText.replace("<br>", "\u2028", ignoreCase = true))
     // [[ ]] around a whole line: it never wraps; too long it squeezes, short it stretches to the full width.
@@ -363,7 +366,9 @@ class NewTextEngine(
                 val p = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
                 for (k in 0 until (b - a)) {
                     val left = x + k * step
-                    c.drawBitmap(bmp, null, android.graphics.RectF(left, bottom - h, left + w, bottom), p)
+                    val r = android.graphics.RectF(left, bottom - h, left + w, bottom)
+                    c.drawBitmap(bmp, null, r, p)
+                    imageSink?.invoke(bmp, r)
                 }
             }
             return step * (b - a)
