@@ -693,7 +693,9 @@ class LayersPanel(
         adds.addView(activity.pillBtn("+  Text", PINK, true) { addText() }, LinearLayout.LayoutParams(0, activity.dpx(40), 1f).apply { leftMargin = activity.dpx(4) })
         root.addView(adds, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = activity.dpx(8); bottomMargin = activity.dpx(10) })
         root.addView(ScrollView(activity).apply { clipChildren = false; clipToPadding = false; setPadding((10 * resources.displayMetrics.density).toInt(), (8 * resources.displayMetrics.density).toInt(), (10 * resources.displayMetrics.density).toInt(), (8 * resources.displayMetrics.density).toInt()); addView(list); Theme.unclip(this) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        Theme.noClip(adds) // the pill buttons' shadows reach past their row
+        // The pill buttons' and plate's shadows reach past their rows into the panel's padding (the list's
+        // ScrollView still clips, so rows never scroll over the header).
+        Theme.noClip(root)
         d.setContentView(root)
         d.setOnDismissListener {
             // Closed by Done or Back: the card gets its space back. Handed over to another tool (Move,
