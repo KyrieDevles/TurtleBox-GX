@@ -110,6 +110,10 @@ canvas.card { display: block; box-shadow: 0 20px 60px rgba(0,0,0,.6); cursor: po
 .frame.panning { cursor: grab; outline-color: #7fd3ff; }
 .frame-outline { position: absolute; left: 0; top: 0; transform-origin: 0 0; outline: 1.5px dashed rgba(255, 110, 199, .8); background: rgba(255, 20, 147, .06); pointer-events: none; }
 .frame-outline.canvas { background: none; }
+.handle.skew { background: var(--pink); border-color: #fff; }
+.grid-lines { position: absolute; left: 0; top: 0; pointer-events: none;
+  background-image: linear-gradient(to right, rgba(255,255,255,.18) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,.18) 1px, transparent 1px),
+    linear-gradient(to right, rgba(255,110,199,.45) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,110,199,.45) 1px, transparent 1px); }
 .handle { position: absolute; width: 14px; height: 14px; background: #fff; border: 2px solid var(--pink); border-radius: 2px; touch-action: none; }
 .handle.nw { left: -7px; top: -7px; cursor: nwse-resize; }
 .handle.ne { right: -7px; top: -7px; cursor: nesw-resize; }

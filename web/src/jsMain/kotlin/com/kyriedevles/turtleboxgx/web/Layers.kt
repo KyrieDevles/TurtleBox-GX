@@ -25,6 +25,12 @@ object Layers {
 
     /** Snap moves to the card's (and the canvas's) edges and centre. */
     var snap = true
+    /** A fine grid on the card; moves snap to its lines, turns to 15° and skews to 5°. */
+    var grid = false
+    /** Corners keep the shape (pictures start locked; frames, canvases and text start free). */
+    var lock = true
+    /** The side handles skew instead of stretching. */
+    var skewMode = false
     /** Image frames: a drag moves the picture inside the frame (Fill) instead of the frame. */
     private var pan = false
     /** Canvases whose layers are folded away in the list. */
@@ -230,11 +236,20 @@ object Layers {
     /** Dashed outlines of canvases and empty image frames (only while the layer list shows; never in the picture). */
     private fun drawOutlines(sel: Layer?) {
         val ov = App.overlay ?: return
-        val old = ov.querySelectorAll(".frame-outline")
+        val old = ov.querySelectorAll(".frame-outline, .grid-lines")
         for (i in 0 until (old.length as Int)) old[i].remove()
+        val s = 1.0 / App.cardPerPx()
+        val lay = App.layout
+        if (grid && sel != null && lay != null) {
+            // The grid: 40 columns across the card, every 5th line stronger.
+            val g = h("div", "grid-lines")
+            val step = lay.width / 40f * s
+            g.style.width = "${lay.width * s}px"; g.style.height = "${lay.height * s}px"
+            g.style.backgroundSize = "${step}px ${step}px, ${step}px ${step}px, ${step * 5}px ${step * 5}px, ${step * 5}px ${step * 5}px"
+            ov.insertBefore(g, ov.firstChild)
+        }
         val lb = App.layersBox
         if (lb == null || lb.offsetParent == null) return
-        val s = 1.0 / App.cardPerPx()
         val list = all()
         val selParent = sel?.let { ImageLayers.parentOf(it, list) }
         for (l in ImageLayers.topLevel(list).filter { it.vis && it.id != sel?.id && (it.isCanvas || (it.isFrame && App.state.files[it.file] == null)) || it.id == selParent?.id }) {
@@ -254,6 +269,7 @@ object Layers {
         val cv = App.cardCanvas
         ov.style.left = "${cv.offsetLeft}px"; ov.style.top = "${cv.offsetTop}px"
         ov.style.width = "${cv.offsetWidth}px"; ov.style.height = "${cv.offsetHeight}px"
+        hookSecondFinger()
         if (raw == null) {
             if (!Box.active) clear(ov)
             frame = null; frameKey = ""
@@ -262,7 +278,7 @@ object Layers {
         }
         val l = world(raw, list)
         val s = 1.0 / App.cardPerPx()
-        val key = "$id|$erasing|$pan"
+        val key = "$id|$erasing|$pan|$skewMode"
         if (frame == null || frameKey != key) {
             clear(ov)
             val f = h("div", if (erasing) "frame erasing" else if (pan) "frame panning" else "frame")
@@ -273,7 +289,12 @@ object Layers {
             if (!erasing && !pan) {
                 for (c in listOf("nw", "ne", "sw", "se")) {
                     val hd = h("div", "handle $c")
-                    on(hd, "pointerdown") { ev -> startDrag(ev, "scale") }
+                    on(hd, "pointerdown") { ev -> startDrag(ev, "scale", c) }
+                    f.appendChild(hd)
+                }
+                for (c in listOf("n", "s", "e", "w")) {
+                    val hd = h("div", if (skewMode) "handle $c skew" else "handle $c")
+                    on(hd, "pointerdown") { ev -> startDrag(ev, if (skewMode && !raw.isCanvas) "skew" else "scale", c) }
                     f.appendChild(hd)
                 }
                 val rot = h("div", "handle rot")
@@ -287,15 +308,17 @@ object Layers {
         drawOutlines(raw)
     }
 
-    /** Snap a moving box's left / centre / right (or top / middle / bottom) to the card's and the canvas's lines. */
+    /** Snap a moving box's left / centre / right (or top / middle / bottom) to the card's, the canvas's and the grid's lines. */
     private fun snapped(v: Float, half: Float, horizontal: Boolean, canvas: Layer?): Float {
         val lay = App.layout ?: return v
         val thr = (8.0 * App.cardPerPx()).toFloat()
         val t = ArrayList<Float>()
-        if (horizontal) t.addAll(listOf(0f, lay.width / 2f, lay.width)) else t.addAll(listOf(0f, lay.height / 2f, lay.height))
-        if (canvas != null && canvas.rot == 0f) {
-            if (horizontal) t.addAll(listOf(canvas.cx - canvas.w / 2f, canvas.cx, canvas.cx + canvas.w / 2f))
-            else t.addAll(listOf(canvas.cy - canvas.h / 2f, canvas.cy, canvas.cy + canvas.h / 2f))
+        if (snap) {
+            if (horizontal) t.addAll(listOf(0f, lay.width / 2f, lay.width)) else t.addAll(listOf(0f, lay.height / 2f, lay.height))
+            if (canvas != null && canvas.rot == 0f) {
+                if (horizontal) t.addAll(listOf(canvas.cx - canvas.w / 2f, canvas.cx, canvas.cx + canvas.w / 2f))
+                else t.addAll(listOf(canvas.cy - canvas.h / 2f, canvas.cy, canvas.cy + canvas.h / 2f))
+            }
         }
         var best = 0f
         var bestD = thr
@@ -303,92 +326,249 @@ object Layers {
             val d = target - (v + edge)
             if (kotlin.math.abs(d) < kotlin.math.abs(bestD)) { bestD = d; best = d }
         }
-        return if (kotlin.math.abs(bestD) < thr) v + best else v
+        if (kotlin.math.abs(bestD) < thr) return v + best
+        if (grid) {
+            // Then the grid's lines (the box's left / top edge).
+            val step = lay.width / 40f
+            val edge = v - half
+            val g = kotlin.math.round(edge / step) * step
+            if (kotlin.math.abs(g - edge) <= thr * 0.6f) return v + (g - edge)
+        }
+        return v
     }
 
-    private fun startDrag(ev: dynamic, kind: String) {
+    // ---- Gestures: one finger moves, sizes, skews or turns; a second finger pinches and turns ----
+
+    private class Gesture(
+        val id: String, val kind: String, val handle: String, val start: Layer, val parent: Layer?,
+        val px0: Float, val py0: Float,
+        /** Point text: its size settings at the start, scaled as its box is. */
+        val textStart: Map<String, String>,
+        /** A canvas's layers at the start (their positions are kept on the card while it is resized). */
+        val kidsStart: Map<String, Pair<Float, Float>>,
+    ) {
+        var cur: Layer = start.copy()
+        var moved = false
+        val pts = LinkedHashMap<Int, Pair<Float, Float>>()
+        var pinchBase: Layer? = null
+        var pinchD = 1.0
+        var pinchA = 0.0
+        var pinchMx = 0f
+        var pinchMy = 0f
+        var eraser: Eraser? = null
+        var picBmp: dynamic = null
+    }
+
+    private var gesture: Gesture? = null
+    private var secondHooked = false
+
+    /** Listens on the card area for a second finger while a layer is being moved. */
+    private fun hookSecondFinger() {
+        if (secondHooked) return
+        val wrap = App.overlay?.parentElement ?: return
+        secondHooked = true
+        wrap.addEventListener("pointerdown", { ev: dynamic ->
+            val g = gesture
+            if (g != null && g.pts.size == 1 && g.eraser == null && !g.pts.containsKey(ev.pointerId as Int)) {
+                ev.stopPropagation(); ev.preventDefault()
+                val (x, y) = App.toCard(ev.clientX as Double, ev.clientY as Double)
+                g.pts[ev.pointerId as Int] = x to y
+                beginPinch(g)
+            }
+        }, js("({capture: true})"))
+    }
+
+    private fun beginPinch(g: Gesture) {
+        val (a, b) = g.pts.values.toList()
+        g.pinchBase = g.cur.copy()
+        g.pinchD = hypot((b.first - a.first).toDouble(), (b.second - a.second).toDouble()).coerceAtLeast(1.0)
+        g.pinchA = atan2((b.second - a.second).toDouble(), (b.first - a.first).toDouble())
+        g.pinchMx = (a.first + b.first) / 2f
+        g.pinchMy = (a.second + b.second) / 2f
+    }
+
+    /** A point in [l]'s own frame (centred, unturned, unskewed, unmirrored) back on the card. */
+    private fun fromLayer(l: Layer, x: Float, y: Float): Pair<Float, Float> {
+        var px = if (l.mx) -x else x
+        var py = if (l.fy) -y else y
+        if (l.skewed) { val nx = px + l.kx * py; val ny = l.ky * px + py; px = nx; py = ny }
+        val a = l.rot * PI / 180.0
+        return (l.cx + px * cos(a) - py * sin(a)).toFloat() to (l.cy + px * sin(a) + py * cos(a)).toFloat()
+    }
+
+    private fun startDrag(ev: dynamic, kind: String, handle: String = "") {
         ev.stopPropagation()
         ev.preventDefault()
+        if (gesture != null) return
         val id = selected ?: return
         val list0 = all()
         val raw0 = list0.firstOrNull { it.id == id } ?: return
         val parent0 = ImageLayers.parentOf(raw0, list0)
         val start = world(raw0, list0)
         val (px0, py0) = App.toCard(ev.clientX as Double, ev.clientY as Double)
-        val (lx0, ly0) = toLayer(start, px0, py0)
-        val d0 = hypot(lx0.toDouble(), ly0.toDouble()).coerceAtLeast(1.0)
-        val target: dynamic = ev.currentTarget
-        target.setPointerCapture(ev.pointerId)
-        var moved = false
-        val eraser = if (kind == "erase") Eraser.begin(raw0) else null
-        eraser?.stroke(lx0, ly0, brush, hardness)
-        val picBmp: dynamic = if (kind == "pan") App.assets?.image(raw0.file) else null
-        val onMove: (dynamic) -> Unit = { e ->
-            val (px, py) = App.toCard(e.clientX as Double, e.clientY as Double)
-            moved = true
-            if (eraser != null) {
-                val (lx, ly) = toLayer(start, px, py)
-                eraser.stroke(lx, ly, brush, hardness)
-            } else {
-                val list = all()
-                val l = list.firstOrNull { it.id == id }
-                if (l != null) {
-                    val nw = start.copy()
-                    when (kind) {
-                        "move" -> {
-                            nw.cx = start.cx + (px - px0); nw.cy = start.cy + (py - py0)
-                            if (snap && e.altKey != true && nw.rot == 0f) {
-                                nw.cx = snapped(nw.cx, nw.w / 2f, true, parent0)
-                                nw.cy = snapped(nw.cy, nw.h / 2f, false, parent0)
-                            }
-                        }
-                        "pan" -> if (picBmp != null) {
-                            // Moving the picture inside an image frame (Fill).
-                            val (ax, ay) = toLayer(start, px0, py0)
-                            val (bx, by) = toLayer(start, px, py)
-                            val pr = ImageLayers.picRect(start, picBmp.width as Int, picBmp.height as Int)
-                            val ox = pr.width - start.w
-                            val oy = pr.height - start.h
-                            if (ox > 0.5f) nw.px = (start.px - 2f * (bx - ax) / ox).coerceIn(-1f, 1f)
-                            if (oy > 0.5f) nw.py = (start.py - 2f * (by - ay) / oy).coerceIn(-1f, 1f)
-                        }
-                        "scale" -> {
-                            val (lx, ly) = toLayer(start, px, py)
-                            if (l.isText || l.isFrame || l.isCanvas) {
-                                // Areas: each side follows (a canvas's layers stay where they are).
-                                nw.w = (kotlin.math.abs(lx) * 2).coerceAtLeast(8f); nw.h = (kotlin.math.abs(ly) * 2).coerceAtLeast(6f)
-                            } else {
-                                val k = (hypot(lx.toDouble(), ly.toDouble()) / d0).toFloat().coerceAtLeast(0.02f)
-                                nw.w = (start.w * k).coerceAtLeast(4f); nw.h = (start.h * k).coerceAtLeast(4f)
-                            }
-                        }
-                        "rotate" -> {
-                            var deg = (atan2((py - start.cy).toDouble(), (px - start.cx).toDouble()) * 180 / PI + 90).toFloat()
-                            if (e.shiftKey == true) deg = kotlin.math.round(deg / 15f) * 15f
-                            else listOf(0f, 90f, 180f, -90f, 270f).firstOrNull { kotlin.math.abs(deg - it) < 2f }?.let { deg = it }
-                            nw.rot = ((deg + 540f) % 360f) - 180f
-                        }
-                    }
-                    l.w = nw.w; l.h = nw.h; l.px = nw.px; l.py = nw.py
-                    val p = ImageLayers.parentOf(l, list)
-                    if (p != null) ImageLayers.setLocal(l, p, nw.cx, nw.cy, nw.rot) else { l.cx = nw.cx; l.cy = nw.cy; l.rot = nw.rot }
-                    save(list)
-                    placeOverlay()
-                    App.scheduleRender()
+        val t = TextLayers.tm(id)
+        val textStart = HashMap<String, String>()
+        if (raw0.isText && TextLayers.isPoint(values, id)) for (k in listOf("sizepx", "leadingpx", "baseline", "hscale")) values["${k}_$t"]?.let { textStart[k] = it }
+        val kids = HashMap<String, Pair<Float, Float>>()
+        if (raw0.isCanvas) for (k in ImageLayers.childrenOf(raw0, list0)) kids[k.id] = k.cx to k.cy
+        val g = Gesture(id, kind, handle, start, parent0, px0, py0, textStart, kids)
+        g.pts[ev.pointerId as Int] = px0 to py0
+        if (kind == "erase") {
+            g.eraser = Eraser.begin(raw0)
+            val (lx0, ly0) = toLayer(start, px0, py0)
+            g.eraser?.stroke(lx0, ly0, brush, hardness)
+        }
+        if (kind == "pan") g.picBmp = App.assets?.image(raw0.file)
+        gesture = g
+        lateinit var onMove: (dynamic) -> Unit
+        lateinit var onUp: (dynamic) -> Unit
+        onMove = { e ->
+            val pid = e.pointerId as Int
+            if (g.pts.containsKey(pid)) {
+                val (px, py) = App.toCard(e.clientX as Double, e.clientY as Double)
+                g.pts[pid] = px to py
+                g.moved = true
+                update(g, e)
+            }
+        }
+        onUp = { e ->
+            val pid = e.pointerId as Int
+            if (g.pts.containsKey(pid)) {
+                g.pts.remove(pid)
+                if (g.pts.isEmpty() || g.pinchBase != null) {
+                    window.removeEventListener("pointermove", onMove)
+                    window.removeEventListener("pointerup", onUp)
+                    window.removeEventListener("pointercancel", onUp)
+                    gesture = null
+                    g.eraser?.finish()
+                    if (g.moved) { dragged = true; later(50) { dragged = false }; App.changed(); if (editing == id) edit(id) }
                 }
             }
         }
-        lateinit var onUp: (dynamic) -> Unit
-        onUp = { _ ->
-            target.removeEventListener("pointermove", onMove)
-            target.removeEventListener("pointerup", onUp)
-            target.removeEventListener("pointercancel", onUp)
-            if (eraser != null) eraser.finish()
-            if (moved) { dragged = true; later(50) { dragged = false }; App.changed(); if (editing == id) edit(id) }
+        window.addEventListener("pointermove", onMove)
+        window.addEventListener("pointerup", onUp)
+        window.addEventListener("pointercancel", onUp)
+    }
+
+    /** Applies the gesture's current pointers to the layer. */
+    private fun update(g: Gesture, e: dynamic) {
+        val start = g.start
+        val pinch = g.pinchBase
+        val eraser = g.eraser
+        val (px, py) = g.pts.values.first()
+        if (eraser != null) {
+            val (lx, ly) = toLayer(start, px, py)
+            eraser.stroke(lx, ly, brush, hardness)
+            return
         }
-        target.addEventListener("pointermove", onMove)
-        target.addEventListener("pointerup", onUp)
-        target.addEventListener("pointercancel", onUp)
+        val list = all()
+        val l = list.firstOrNull { it.id == g.id } ?: return
+        val nw = start.copy()
+        var resized = false
+        if (pinch != null && g.pts.size >= 2) {
+            // Two fingers: scale by their distance, turn by their angle, move with their middle.
+            val (a, b) = g.pts.values.toList()
+            val k = (hypot((b.first - a.first).toDouble(), (b.second - a.second).toDouble()) / g.pinchD).toFloat().coerceAtLeast(0.02f)
+            var deg = pinch.rot + ((atan2((b.second - a.second).toDouble(), (b.first - a.first).toDouble()) - g.pinchA) * 180 / PI).toFloat()
+            if (grid) deg = kotlin.math.round(deg / 15f) * 15f
+            nw.copyFrom(pinch)
+            nw.w = (pinch.w * k).coerceAtLeast(4f); nw.h = (pinch.h * k).coerceAtLeast(4f)
+            nw.rot = ((deg + 540f) % 360f) - 180f
+            nw.cx = pinch.cx + ((a.first + b.first) / 2f - g.pinchMx)
+            nw.cy = pinch.cy + ((a.second + b.second) / 2f - g.pinchMy)
+            resized = true
+        } else when (g.kind) {
+            "move" -> {
+                nw.cx = start.cx + (px - g.px0); nw.cy = start.cy + (py - g.py0)
+                if ((snap || grid) && e.altKey != true && nw.rot == 0f) {
+                    nw.cx = snapped(nw.cx, nw.w / 2f, true, g.parent)
+                    nw.cy = snapped(nw.cy, nw.h / 2f, false, g.parent)
+                }
+            }
+            "pan" -> {
+                val bmp: dynamic = g.picBmp
+                if (bmp != null) {
+                    val (ax, ay) = toLayer(start, g.px0, g.py0)
+                    val (bx, by) = toLayer(start, px, py)
+                    val pr = ImageLayers.picRect(start, bmp.width as Int, bmp.height as Int)
+                    val ox = pr.width - start.w
+                    val oy = pr.height - start.h
+                    if (ox > 0.5f) nw.px = (start.px - 2f * (bx - ax) / ox).coerceIn(-1f, 1f)
+                    if (oy > 0.5f) nw.py = (start.py - 2f * (by - ay) / oy).coerceIn(-1f, 1f)
+                }
+            }
+            "scale" -> {
+                // The opposite side (or corner) stays put; Lock keeps the shape at the corners.
+                val (lx, ly) = toLayer(start, px, py)
+                var left = -start.w / 2f; var right = start.w / 2f; var top = -start.h / 2f; var bottom = start.h / 2f
+                val hd = g.handle
+                if ('e' in hd) right = maxOf(lx, left + 4f)
+                if ('w' in hd) left = minOf(lx, right - 4f)
+                if ('n' in hd) top = minOf(ly, bottom - 4f)
+                if ('s' in hd) bottom = maxOf(ly, top + 4f)
+                var w = right - left
+                var h = bottom - top
+                if (lock && hd.length == 2) {
+                    val k = maxOf(w / start.w, h / start.h)
+                    w = start.w * k; h = start.h * k
+                    if ('e' in hd) right = left + w else left = right - w
+                    if ('s' in hd) bottom = top + h else top = bottom - h
+                }
+                val (ncx, ncy) = fromLayer(start, (left + right) / 2f, (top + bottom) / 2f)
+                nw.w = w; nw.h = h; nw.cx = ncx; nw.cy = ncy
+                resized = true
+            }
+            "skew" -> {
+                // Side handles with Skew on: a side slides along itself (5° steps with the grid).
+                val (lx, ly) = toLayer(start.copy().also { it.skx = 0f; it.sky = 0f }, px, py)
+                val hd = g.handle
+                if (hd == "e" || hd == "w") {
+                    var deg = (kotlin.math.atan2(ly.toDouble() * (if (hd == "w") -1 else 1), (start.w / 2f).toDouble()) * 180 / PI).toFloat()
+                    if (grid) deg = kotlin.math.round(deg / 5f) * 5f
+                    nw.sky = (-deg).coerceIn(-60f, 60f)
+                } else {
+                    var deg = (kotlin.math.atan2(lx.toDouble() * (if (hd == "n") -1 else 1), (start.h / 2f).toDouble()) * 180 / PI).toFloat()
+                    if (grid) deg = kotlin.math.round(deg / 5f) * 5f
+                    nw.skx = (-deg).coerceIn(-60f, 60f)
+                }
+            }
+            "rotate" -> {
+                var deg = (atan2((py - start.cy).toDouble(), (px - start.cx).toDouble()) * 180 / PI + 90).toFloat()
+                if (e.shiftKey == true || grid) deg = kotlin.math.round(deg / 15f) * 15f
+                else listOf(0f, 90f, 180f, -90f, 270f).firstOrNull { kotlin.math.abs(deg - it) < 2f }?.let { deg = it }
+                nw.rot = ((deg + 540f) % 360f) - 180f
+            }
+        }
+        g.cur = nw.copy()
+        l.w = nw.w; l.h = nw.h; l.px = nw.px; l.py = nw.py; l.skx = nw.skx; l.sky = nw.sky
+        val p = ImageLayers.parentOf(l, list)
+        if (p != null) ImageLayers.setLocal(l, p, nw.cx, nw.cy, nw.rot) else { l.cx = nw.cx; l.cy = nw.cy; l.rot = nw.rot }
+        // A canvas resized from a side: its layers stay where they are on the card.
+        if (l.isCanvas && g.kind == "scale" && pinch == null) {
+            val dx = nw.cx - start.cx; val dy = nw.cy - start.cy
+            val a = -nw.rot * PI / 180.0
+            val lx = (dx * cos(a) - dy * sin(a)).toFloat()
+            val ly = (dx * sin(a) + dy * cos(a)).toFloat()
+            for (k in list.filter { it.parent == l.id }) g.kidsStart[k.id]?.let { (x, y) -> k.cx = x - lx; k.cy = y - ly }
+        }
+        // Point text: sizing its box sizes the type (height = font size, width / height = horizontal scale), as Android.
+        if (resized && l.isText && TextLayers.isPoint(values, l.id)) {
+            val t = TextLayers.tm(l.id)
+            val sy = nw.h / start.h
+            val sx = nw.w / start.w
+            val size0 = g.textStart["sizepx"]?.toFloatOrNull()?.takeIf { it > 0f } ?: TextLayers.DEFAULT_SIZE
+            values["sizepx_$t"] = fmtNum(size0 * sy)
+            g.textStart["leadingpx"]?.toFloatOrNull()?.takeIf { it > 0f }?.let { values["leadingpx_$t"] = fmtNum(it * sy) }
+            g.textStart["baseline"]?.toFloatOrNull()?.takeIf { it != 0f }?.let { values["baseline_$t"] = fmtNum(it * sy) }
+            if (values["squeeze_$t"] == "on") values["squeezew_$t"] = fmtNum(nw.w)
+            else if (kotlin.math.abs(sx / sy - 1f) > 0.002f) {
+                val hs0 = g.textStart["hscale"]?.toFloatOrNull()?.takeIf { it > 0f } ?: 100f
+                values["hscale_$t"] = fmtNum(hs0 * sx / sy)
+            }
+        }
+        save(list)
+        placeOverlay()
+        App.scheduleRender()
     }
 
     // ---- The layer's settings ----
@@ -423,6 +603,7 @@ object Layers {
         val l0 = all().firstOrNull { it.id == id } ?: return
         if (l0.isText) { Menu.open("layermenu_" + TextLayers.tm(id)); return }
         Menu.close()
+        if (editing != id) lock = !(l0.isFrame || l0.isCanvas || l0.isText)
         editing = id
         selected = id
         if (!l0.isFrame) pan = false
@@ -468,8 +649,15 @@ object Layers {
         val mode = h("div", "seg")
         mode.appendChild(btn("MOVE", if (!erasing) "seg-btn on" else "seg-btn") { erasing = false; edit(id) })
         if (!l.isCanvas && !emptyFrame) mode.appendChild(btn("ERASE", if (erasing) "seg-btn on" else "seg-btn") { erasing = true; pan = false; edit(id) })
-        mode.appendChild(btn("SNAP", if (snap) "seg-btn on" else "seg-btn") { snap = !snap; edit(id) })
         box.appendChild(mode)
+        // Snap, Grid, Lock and Skew handles.
+        val opts = h("div", "seg")
+        opts.appendChild(btn("Snap", if (snap) "seg-btn on" else "seg-btn") { snap = !snap; edit(id) })
+        opts.appendChild(btn("Grid", if (grid) "seg-btn on" else "seg-btn") { grid = !grid; placeOverlay(); edit(id) })
+        opts.appendChild(btn("Lock", if (lock) "seg-btn on" else "seg-btn") { lock = !lock; edit(id) })
+        if (!l.isCanvas) opts.appendChild(btn("Skew handles", if (skewMode) "seg-btn on" else "seg-btn") { skewMode = !skewMode; placeOverlay(); edit(id) })
+        box.appendChild(opts)
+        box.appendChild(h("p", "muted small", "Two fingers pinch and turn. Shift turns in 15° steps; Alt moves without snapping."))
         if (erasing) {
             box.appendChild(h("p", "muted small", "Drag on the picture to erase. Restore brings the whole picture back."))
             box.appendChild(Menu.sliderRow("Brush size", 1f, 120f, 1f, brush, 18f, { brush = it }).el)

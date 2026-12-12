@@ -23,6 +23,9 @@ class Layer(
     var parent: String = "",
 ) {
     fun copy() = Layer(id, name, z, vis, opacity, cx, cy, w, h, rot, mx, fy, kind, skx, sky, fit, px, py, parent)
+    fun copyFrom(o: Layer) {
+        cx = o.cx; cy = o.cy; w = o.w; h = o.h; rot = o.rot; mx = o.mx; fy = o.fy; skx = o.skx; sky = o.sky; px = o.px; py = o.py
+    }
     val isFrame: Boolean get() = kind == "frame"
     val isCanvas: Boolean get() = kind == "canvas"
     val kx: Float get() = -tan(skx * PI / 180.0).toFloat()

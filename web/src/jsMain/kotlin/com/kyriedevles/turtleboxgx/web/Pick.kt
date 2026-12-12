@@ -98,7 +98,16 @@ object Pick {
             Ui.readFile(fs[0]).then { bytes ->
                 decode(bytes).then { bmp: dynamic ->
                     if (bmp == null) { Ui.toast("That file is not a picture."); return@then }
-                    toPng(bytes, bmp).then { png -> Layers.store(png, bmp.width as Int, bmp.height as Int, replaceId) }
+                    // The crop screen first, in the frame's or canvas's shape (else the card's); "whole" keeps it all.
+                    val l = App.layout
+                    val list = ImageLayers.read(App.state.values)
+                    val target = list.firstOrNull { (it.id == replaceId && it.isFrame) || ("canvas:" + it.id == replaceId && it.isCanvas) }
+                    val aspect = target?.let { it.w / it.h } ?: l?.let { it.width / it.height } ?: 1f
+                    fun keep(png: ByteArray) {
+                        decode(png).then { b2: dynamic -> if (b2 != null) Layers.store(png, b2.width as Int, b2.height as Int, replaceId) }
+                    }
+                    if (replaceId == "overframe") toPng(bytes, bmp).then { png -> Layers.store(png, bmp.width as Int, bmp.height as Int, replaceId) }
+                    else Crop.show(bmp, aspect, onCrop = { png -> keep(png) }, onWhole = { toPng(bytes, bmp).then { png -> Layers.store(png, bmp.width as Int, bmp.height as Int, replaceId) } })
                 }
             }
         }
