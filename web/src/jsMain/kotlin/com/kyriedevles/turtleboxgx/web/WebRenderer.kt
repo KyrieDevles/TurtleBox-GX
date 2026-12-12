@@ -73,7 +73,9 @@ class WebRenderer(private val layout: Layout, private val ctx: Ctx, private val 
         inlineShapes.clear()
         fun idx(e: Element) = ovr[ElementOverrides.nameOf(e)]?.index ?: e.indexFor(ctx)
         val sorted = layout.elements.sortedWith(compareBy<Element> { idx(it) }.thenBy { it.order })
-        val layers = ImageLayers.read(values).filter { it.vis && it.id != hideLayerId }.sortedBy { it.z }
+        val allLayers = ImageLayers.read(values)
+        val layers = ImageLayers.topLevel(allLayers).filter { it.vis && it.id != hideLayerId }.sortedBy { it.z }
+        fun drawLayer(c: dynamic, l: Layer) = if (l.isCanvas) drawCanvasGroup(c, l, allLayers) else this.drawLayer(c, l)
         var li = 0
         for (e in sorted) {
             while (li < layers.size && layers[li].z < idx(e)) drawLayer(c, layers[li++])
@@ -97,18 +99,49 @@ class WebRenderer(private val layout: Layout, private val ctx: Ctx, private val 
 
     // ---- layers ----
 
+    /** The canvas whose layers are being drawn (their positions are in its frame). */
+    private var curParent: Layer? = null
+
+    /** A canvas: its layers in its own frame, trimmed to its box, faded together by its opacity. */
+    private fun drawCanvasGroup(c: dynamic, cv: Layer, all: List<Layer>) {
+        val kids = ImageLayers.childrenOf(cv, all).filter { it.vis && it.id != hideLayerId }
+        if (cv.id == hideLayerId || kids.isEmpty()) return
+        c.save()
+        cv.applyTo(c)
+        c.beginPath()
+        c.rect((-cv.w / 2f).toDouble(), (-cv.h / 2f).toDouble(), cv.w.toDouble(), cv.h.toDouble())
+        c.clip()
+        c.globalAlpha = (c.globalAlpha as Number).toDouble() * cv.opacity.coerceIn(0f, 1f)
+        curParent = cv
+        try {
+            for (k in kids) if (k.isText) drawTextLayer(c, k) else drawLayer(c, k)
+        } finally {
+            curParent = null
+        }
+        c.restore()
+        drawn++
+    }
+
     private fun drawLayer(c: dynamic, l: Layer) {
         if (l.isText) return drawTextLayer(c, l)
+        if (l.isCanvas) return
         val bmp = assets.image(l.file) ?: return
         val fx = values["style_il${l.id}"]?.let { NameStyle.resolve(it, layout, userPresets) }
         c.save()
         l.applyTo(c)
-        c.globalAlpha = l.opacity.coerceIn(0f, 1f).toDouble()
+        c.globalAlpha = (c.globalAlpha as Number).toDouble() * l.opacity.coerceIn(0f, 1f)
         val dst = Rect(-l.w / 2f, -l.h / 2f, l.w / 2f, l.h / 2f)
+        // An image frame: its picture follows its fit and is trimmed to the frame.
+        val pic = if (l.isFrame) ImageLayers.picRect(l, bmp.width as Int, bmp.height as Int) else dst
+        if (l.isFrame) {
+            c.beginPath()
+            c.rect(dst.left.toDouble(), dst.top.toDouble(), dst.width.toDouble(), dst.height.toDouble())
+            c.clip()
+        }
         if (fx != null) {
-            WebFx.drawBlock(c, dst, fx, curScale, layout, assets, recolor = false) { cc -> cc.drawImage(bmp, dst.left.toDouble(), dst.top.toDouble(), dst.width.toDouble(), dst.height.toDouble()) }
+            WebFx.drawBlock(c, dst, fx, curScale, layout, assets, recolor = false) { cc -> cc.drawImage(bmp, pic.left.toDouble(), pic.top.toDouble(), pic.width.toDouble(), pic.height.toDouble()) }
         } else {
-            c.drawImage(bmp, dst.left.toDouble(), dst.top.toDouble(), dst.width.toDouble(), dst.height.toDouble())
+            c.drawImage(bmp, pic.left.toDouble(), pic.top.toDouble(), pic.width.toDouble(), pic.height.toDouble())
         }
         c.restore()
         hits.add(Hit("layer:${l.id}", layerBounds(l, 0f to 0f, l.w to l.h)))
@@ -118,7 +151,9 @@ class WebRenderer(private val layout: Layout, private val ctx: Ctx, private val 
     /** Bounds on the card of a layer's box ([size] around [off] in its own frame). */
     fun layerBounds(l: Layer, off: Pair<Float, Float>, size: Pair<Float, Float>): Rect {
         val m: dynamic = js("new DOMMatrix()")
-        var mm = m.translate(l.cx, l.cy).rotate(l.rot)
+        val par = curParent
+        var mm = if (par != null) m.translate(par.cx, par.cy).rotate(par.rot) else m
+        mm = mm.translate(l.cx, l.cy).rotate(l.rot)
         if (l.skewed) mm = mm.multiply(skewMatrix(l.kx, l.ky))
         mm = mm.scale(if (l.mx) -1 else 1, if (l.fy) -1 else 1).translate(off.first, off.second)
         val xs = ArrayList<Float>(); val ys = ArrayList<Float>()
@@ -165,7 +200,13 @@ class WebRenderer(private val layout: Layout, private val ctx: Ctx, private val 
 
     private fun fontLookup(fn: String): WebFont? = assets.font(layout.datas["namefonts"]?.items?.firstOrNull { it.first == fn }?.second ?: fn)
 
-    private fun pointLayout(l: Layer): PointLayout = pointLayouts.getOrPut(l.id + "|" + layerText(l)) {
+    /** Squeeze width of point text (Squeeze to width on); 0 = the layer's current width. Null when off. */
+    private fun pointSqueeze(l: Layer): Float? {
+        if (layerValue("squeeze", l) != "on") return null
+        return layerValue("squeezew", l).toFloatOrNull()?.takeIf { it > 0f } ?: l.w.takeIf { it > 0f }
+    }
+
+    private fun pointLayout(l: Layer): PointLayout = pointLayouts.getOrPut(l.id + "|" + layerText(l) + "|" + pointSqueeze(l)) {
         val p = pointPaint(l)
         val tracking = p.letterEm
         val hscale = p.scaleX
@@ -178,8 +219,23 @@ class WebRenderer(private val layout: Layout, private val ctx: Ctx, private val 
         val tall = 100000f
         val probe = WebTextEngine(body, p, tall, tall, opt, ::fontLookup, imageLookup = inlineImage)
         probe.fit()
-        val w = probe.naturalWidth.coerceAtLeast(p.size * 0.5f)
-        val engine = WebTextEngine(body, p, w + 0.01f, tall, opt, ::fontLookup, imageLookup = inlineImage)
+        var w = probe.naturalWidth.coerceAtLeast(p.size * 0.5f)
+        var useOpt = opt
+        val sw = pointSqueeze(l)
+        if (sw != null && w > sw) {
+            // Too long for its squeeze width: narrower sideways (tracking stays, so measure again once).
+            var k = sw / w
+            for (pass in 0 until 2) {
+                val kk = k.coerceIn(ONE_LINE_MIN_SQUEEZE, 1f)
+                useOpt = opt.copy(hScale = hscale * 100f * kk)
+                val pr = WebTextEngine(body, p, tall, tall, useOpt, ::fontLookup, imageLookup = inlineImage)
+                pr.fit()
+                w = pr.naturalWidth.coerceAtLeast(p.size * 0.25f)
+                if (w <= sw + 0.01f || kk <= ONE_LINE_MIN_SQUEEZE) break
+                k = kk * sw / w
+            }
+        }
+        val engine = WebTextEngine(body, p, w + 0.01f, tall, useOpt, ::fontLookup, imageLookup = inlineImage)
         engine.fit()
         val lines = body.split('\n').size
         val h = (p.descent - p.ascent) + (lines - 1) * lead
@@ -231,7 +287,7 @@ class WebRenderer(private val layout: Layout, private val ctx: Ctx, private val 
                 probeRects = engine.glyphRects(left, top).map { it?.let(::tf) }.toTypedArray()
                 probeText = engine.engineText
                 probeBox = Rect(-l.w / 2f, -l.h / 2f, l.w / 2f, l.h / 2f)
-                probeLayer = drawingLayer
+                probeLayer = drawingLayer?.let { d -> curParent?.let { ImageLayers.toWorld(d, it) } ?: d }
             }
         }
         return tw to th
@@ -243,7 +299,7 @@ class WebRenderer(private val layout: Layout, private val ctx: Ctx, private val 
         c.save()
         l.applyTo(c)
         c.translate(off.first.toDouble(), off.second.toDouble())
-        c.globalAlpha = l.opacity.coerceIn(0f, 1f).toDouble()
+        c.globalAlpha = (c.globalAlpha as Number).toDouble() * l.opacity.coerceIn(0f, 1f)
         drawingLayer = l
         val size = try { drawTextLayerContent(c, l) } catch (e: Throwable) { assets.missing.add("text layer failed: ${e.message}"); l.w to l.h }
         drawingLayer = null
@@ -622,7 +678,7 @@ class WebRenderer(private val layout: Layout, private val ctx: Ctx, private val 
                 probeRects = engine.glyphRects(size.left, top)
                 probeText = engine.engineText
                 probeBox = Rect(size.left, size.top, size.left + size.width, size.top + size.height)
-                probeLayer = drawingLayer
+                probeLayer = drawingLayer?.let { d -> curParent?.let { ImageLayers.toWorld(d, it) } ?: d }
             }
         }
         drawn++
@@ -681,7 +737,7 @@ class WebRenderer(private val layout: Layout, private val ctx: Ctx, private val 
                 probeRects = engine.glyphRects(left, top)
                 probeText = engine.engineText
                 probeBox = Rect(size.left, size.top, size.left + size.width, size.top + size.height)
-                probeLayer = drawingLayer
+                probeLayer = drawingLayer?.let { d -> curParent?.let { ImageLayers.toWorld(d, it) } ?: d }
             }
         }
     }

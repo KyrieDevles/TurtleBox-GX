@@ -17,8 +17,14 @@ class Layer(
     var id: String, var name: String, var z: Float, var vis: Boolean = true, var opacity: Float = 1f,
     var cx: Float = 0f, var cy: Float = 0f, var w: Float = 100f, var h: Float = 100f, var rot: Float = 0f,
     var mx: Boolean = false, var fy: Boolean = false, var kind: String = "image", var skx: Float = 0f, var sky: Float = 0f,
+    /** Image frame: "fit", "fill" or "stretch"; [px], [py] (−1…1) pan the picture in "fill". */
+    var fit: String = "fill", var px: Float = 0f, var py: Float = 0f,
+    /** The canvas this layer is inside ("" = on the card); its centre and turn are then in the canvas's frame. */
+    var parent: String = "",
 ) {
-    fun copy() = Layer(id, name, z, vis, opacity, cx, cy, w, h, rot, mx, fy, kind, skx, sky)
+    fun copy() = Layer(id, name, z, vis, opacity, cx, cy, w, h, rot, mx, fy, kind, skx, sky, fit, px, py, parent)
+    val isFrame: Boolean get() = kind == "frame"
+    val isCanvas: Boolean get() = kind == "canvas"
     val kx: Float get() = -tan(skx * PI / 180.0).toFloat()
     val ky: Float get() = -tan(sky * PI / 180.0).toFloat()
     val skewed: Boolean get() = skx != 0f || sky != 0f
@@ -61,6 +67,8 @@ object ImageLayers {
                         p[0], p[1], p[2].toFloat(), p[3] == "1", p[4].toFloat(), p[5].toFloat(), p[6].toFloat(), p[7].toFloat(),
                         p[8].toFloat(), p[9].toFloat(), p[10] == "1", p[11] == "1", p.getOrNull(12)?.ifBlank { null } ?: "image",
                         p.getOrNull(13)?.toFloatOrNull() ?: 0f, p.getOrNull(14)?.toFloatOrNull() ?: 0f,
+                        p.getOrNull(15)?.ifBlank { null } ?: "fill", p.getOrNull(16)?.toFloatOrNull() ?: 0f, p.getOrNull(17)?.toFloatOrNull() ?: 0f,
+                        p.getOrNull(18) ?: "",
                     ),
                 )
             } catch (e: NumberFormatException) {
@@ -73,8 +81,58 @@ object ImageLayers {
         if (list.isEmpty()) { values.remove(KEY); return }
         values[KEY] = list.joinToString("\n") { l ->
             listOf(l.id, l.name.replace('\t', ' ').replace('\n', ' '), f(l.z), if (l.vis) "1" else "0", f(l.opacity), f(l.cx), f(l.cy), f(l.w), f(l.h), f(l.rot), if (l.mx) "1" else "0", if (l.fy) "1" else "0", l.kind)
-                .let { if (l.skewed) it + listOf(f(l.skx), f(l.sky)) else it }.joinToString("\t")
+                .let {
+                    when {
+                        l.parent.isNotEmpty() -> it + listOf(f(l.skx), f(l.sky), l.fit, f(l.px), f(l.py), l.parent)
+                        l.isFrame -> it + listOf(f(l.skx), f(l.sky), l.fit, f(l.px), f(l.py))
+                        l.skewed -> it + listOf(f(l.skx), f(l.sky))
+                        else -> it
+                    }
+                }.joinToString("\t")
         }
+    }
+
+    /** Where a frame's picture (bw × bh) goes in its box (centred on 0, 0), at [k] × card size; a plain layer's fills it. */
+    fun picRect(l: Layer, bw: Int, bh: Int, k: Float = 1f): Rect {
+        val w = l.w * k
+        val h = l.h * k
+        val box = Rect(-w / 2f, -h / 2f, w / 2f, h / 2f)
+        if (!l.isFrame || bw <= 0 || bh <= 0 || l.fit == "stretch") return box
+        val s = if (l.fit == "fit") minOf(w / bw, h / bh) else maxOf(w / bw, h / bh)
+        val pw = bw * s
+        val ph = bh * s
+        if (l.fit == "fit") return Rect(-pw / 2f, -ph / 2f, pw / 2f, ph / 2f)
+        val left = -w / 2f - (pw - w) * (1f + l.px.coerceIn(-1f, 1f)) / 2f
+        val top = -h / 2f - (ph - h) * (1f + l.py.coerceIn(-1f, 1f)) / 2f
+        return Rect(left, top, left + pw, top + ph)
+    }
+
+    fun parentOf(l: Layer, all: List<Layer>): Layer? = if (l.parent.isEmpty()) null else all.firstOrNull { it.id == l.parent && it.isCanvas }
+    fun topLevel(all: List<Layer>): List<Layer> = all.filter { parentOf(it, all) == null }
+    fun childrenOf(c: Layer, all: List<Layer>): List<Layer> = all.filter { it.parent == c.id && !it.isCanvas }.sortedBy { it.z }
+
+    /** A copy of [l] (inside canvas [p]) with its centre and turn on the card. */
+    fun toWorld(l: Layer, p: Layer): Layer {
+        val a = p.rot * PI / 180.0
+        val cs = kotlin.math.cos(a).toFloat()
+        val sn = kotlin.math.sin(a).toFloat()
+        val o = l.copy()
+        o.cx = p.cx + l.cx * cs - l.cy * sn
+        o.cy = p.cy + l.cx * sn + l.cy * cs
+        o.rot = p.rot + l.rot
+        return o
+    }
+
+    /** Puts a card centre and turn into canvas [p]'s frame on [l]. */
+    fun setLocal(l: Layer, p: Layer, wx: Float, wy: Float, wrot: Float) {
+        val a = p.rot * PI / 180.0
+        val cs = kotlin.math.cos(a).toFloat()
+        val sn = kotlin.math.sin(a).toFloat()
+        val dx = wx - p.cx
+        val dy = wy - p.cy
+        l.cx = dx * cs + dy * sn
+        l.cy = -dx * sn + dy * cs
+        l.rot = wrot - p.rot
     }
 
     fun fit(l: Layer, bw: Int, bh: Int, cardW: Float, cardH: Float) {
@@ -167,6 +225,14 @@ object TextLayers {
             datas[pc.name] = pc
             val pp = DataDef("pointpara_$t", null, "multi_select", "Paragraph")
             pp.items.add("halign_$t" to "halign_$t")
+            // Squeeze to width: one line that narrows sideways once wider than the width (like the card name).
+            def("squeeze_$t", "off", null, "Squeeze to width", listOf("Off" to "off", "On" to "on"))
+            def("squeezew_$t", "0", "text", "Squeeze width (px, 0 = current)")
+            pp.items.add("squeeze_$t" to "squeeze_$t")
+            pp.items.add("squeezew_$t" to "squeezew_$t")
+            pp.itemWhen["squeezew_$t"] = "'{{squeeze_$t}}' == 'on'"
+            pp.items.add("box_$t" to "box_$t")
+            pp.itemWhen["box_$t"] = "'{{squeeze_$t}}' == 'on'"
             datas[pp.name] = pp
             val m = DataDef("layermenu_$t", null, "multi_select", l.name)
             for (k in ownKeys) m.items.add("${k}_$t" to "${k}_$t")
@@ -176,17 +242,45 @@ object TextLayers {
         }
     }
 
+    /** Character settings point and box text keep apart (see [convertToBox]). */
+    private val modeKeys = listOf("sizepx", "hscale", "vscale", "tracking", "leadingpx", "baseline")
+
+    /** Switching between point and box text: each mode keeps its own sizes (box fitting changes them), as Android. */
     private fun convertToBox(values: MutableMap<String, String>) {
         val all = ImageLayers.read(values)
         var changed = false
+        fun snap(t: String) = modeKeys.joinToString("|") { k -> values["${k}_$t"] ?: "" }
+        fun restore(t: String, saved: String) {
+            saved.split('|').forEachIndexed { i, v ->
+                val k = modeKeys.getOrNull(i) ?: return@forEachIndexed
+                if (v.isEmpty()) values.remove("${k}_$t") else values["${k}_$t"] = v
+            }
+        }
         for (l in all.filter { it.isText }) {
-            val key = "boxinit_${tm(l.id)}"
-            if (isPoint(values, l.id)) { values.remove(key); continue }
+            val t = tm(l.id)
+            val key = "boxinit_$t"
+            if (isPoint(values, l.id)) {
+                if (values[key] == "1") {
+                    values["boxsave_$t"] = snap(t) + "|" + l.w + "|" + l.h
+                    values.remove("pointsave_$t")?.let { restore(t, it) }
+                    values.remove(key)
+                }
+                continue
+            }
             if (values[key] == "1") continue
             values[key] = "1"
-            values["sizepx_${tm(l.id)}"] = "0"
-            l.w = maxOf(l.w, 240f)
-            l.h = maxOf(l.h, 90f)
+            values["pointsave_$t"] = snap(t)
+            val box = values["boxsave_$t"]
+            if (box != null) {
+                restore(t, box)
+                val parts = box.split('|')
+                parts.getOrNull(modeKeys.size)?.toFloatOrNull()?.let { l.w = it }
+                parts.getOrNull(modeKeys.size + 1)?.toFloatOrNull()?.let { l.h = it }
+            } else {
+                values["sizepx_$t"] = "0"
+                l.w = maxOf(l.w, 240f)
+                l.h = maxOf(l.h, 90f)
+            }
             changed = true
         }
         if (changed) ImageLayers.write(values, all)
