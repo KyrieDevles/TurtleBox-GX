@@ -252,6 +252,13 @@ class MainActivity : Activity() {
         setOnClickListener { onClick() }
     }
 
+    /** Low on memory: drop the cached smaller copies of pictures (they are made again when needed). */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        @Suppress("DEPRECATION")
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) Mip.clear()
+    }
+
     /** The app's text ignores the phone's font size setting: sizes stay as designed (fontScale fixed at 1). */
     override fun attachBaseContext(base: android.content.Context) {
         val c = android.content.res.Configuration(base.resources.configuration)

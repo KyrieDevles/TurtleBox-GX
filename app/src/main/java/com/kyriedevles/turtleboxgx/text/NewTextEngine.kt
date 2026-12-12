@@ -360,14 +360,14 @@ class NewTextEngine(
             val (w, h) = pm.imageSize(ex)
             val run = pm.paintFor(st, em).textSize
             val step = w + em * run
-            val bmp = pm.imageOf(ex)?.let { Downscale.forCanvas(c, ex.image!!, it, w, h) }
+            val bmp = pm.imageOf(ex)
             if (bmp != null) {
                 val bottom = y - ex.imageY * run
                 val p = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
                 for (k in 0 until (b - a)) {
                     val left = x + k * step
                     val r = android.graphics.RectF(left, bottom - h, left + w, bottom)
-                    c.drawBitmap(bmp, null, r, p)
+                    com.kyriedevles.turtleboxgx.Mip.draw(c, ex.image!!, bmp, null, r, p)
                     imageSink?.invoke(bmp, r)
                 }
             }

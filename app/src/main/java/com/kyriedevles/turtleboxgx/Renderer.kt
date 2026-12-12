@@ -137,9 +137,9 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
             // Layer Effects around the picture's shape (its transparent parts are outside it); opacity fades all of it.
             val a = (l.opacity.coerceIn(0f, 1f) * 255).toInt()
             if (a < 255) c.saveLayerAlpha(null, a)
-            NameFx.drawBlock(c, dst, fx, curScale, layout.width, layout, assets, recolor = false) { cv -> cv.drawBitmap(bmp, null, dst, paint) }
+            NameFx.drawBlock(c, dst, fx, curScale, layout.width, layout, assets, recolor = false) { cv -> Mip.draw(cv, l.file, bmp, null, dst, paint) }
         } else {
-            c.drawBitmap(bmp, null, dst, paint)
+            Mip.draw(c, l.file, bmp, null, dst, paint)
         }
         c.restore()
         drawn++
@@ -518,7 +518,7 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
     }
 
     /** Where and how an image element's picture goes on this card. */
-    private class ImgGeo(val bmp: Bitmap?, val crop: android.graphics.Rect?, val rect: RectF, val dest: RectF, val clip: Boolean)
+    private class ImgGeo(val bmp: Bitmap?, val crop: android.graphics.Rect?, val rect: RectF, val dest: RectF, val clip: Boolean, val key: String = "")
 
     private fun imageGeo(e: Element, size: Rect4): ImgGeo {
         var rect = RectF(size.left, size.top, size.left + size.width, size.top + size.height)
@@ -557,7 +557,7 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
             val h = sh * k
             dest = RectF(rect.centerX() - w / 2f, rect.centerY() - h / 2f, rect.centerX() + w / 2f, rect.centerY() + h / 2f)
         }
-        return ImgGeo(bmp, crop, rect, dest, crop != null && !fit)
+        return ImgGeo(bmp, crop, rect, dest, crop != null && !fit, key)
     }
 
     private fun paintPicture(c: Canvas, g: ImgGeo, paint: Paint) {
@@ -565,9 +565,9 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
         if (g.clip) {
             c.save()
             c.clipRect(g.rect)
-            c.drawBitmap(bmp, g.crop, g.dest, paint)
+            Mip.draw(c, g.key, bmp, g.crop, g.dest, paint)
             c.restore()
-        } else c.drawBitmap(bmp, g.crop, g.dest, paint)
+        } else Mip.draw(c, g.key, bmp, g.crop, g.dest, paint)
     }
 
     /** The area an element's shape can cover (its box and its picture), so a clipped layer is no bigger than needed. */
@@ -629,7 +629,7 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
                 val saved = c.saveLayer(bounds, paint)
                 for (t in targets) drawShape(c, t)
                 val mp = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
-                for ((b, r) in imageClips) c.drawBitmap(b, null, r, mp)
+                for ((b, r) in imageClips) Mip.draw(c, "clip", b, null, r, mp)
                 paintPicture(c, g, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply {
                     xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_IN)
                 })
