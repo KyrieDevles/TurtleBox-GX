@@ -237,6 +237,19 @@ class CardView(context: Context) : View(context) {
             invalidate()
         }
 
+    /** Frames with no picture yet, outlined on the card (they are not part of the card picture). */
+    var emptyFrames: List<Layer> = emptyList()
+        set(v) {
+            field = v
+            invalidate()
+        }
+    var cardW = 0f
+    private val frameFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(60, 255, 20, 147) }
+    private val frameEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = Color.argb(230, 255, 110, 199)
+    }
+
     /** A text box being moved or resized on the card. */
     var boxEditor: BoxEditor? = null
         set(v) {
@@ -295,6 +308,29 @@ class CardView(context: Context) : View(context) {
         // A checkerboard under the card shows where it is transparent (only seen if a part such as the background is hidden).
         c.drawRect(dest, checker())
         c.drawBitmap(b, null, dest, bmpPaint)
+        if (emptyFrames.isNotEmpty() && cardW > 0f) {
+            val dn = resources.displayMetrics.density
+            val k = dest.width() / cardW
+            frameEdge.strokeWidth = 2f * dn
+            frameEdge.pathEffect = android.graphics.DashPathEffect(floatArrayOf(6f * dn, 4f * dn), 0f)
+            c.save()
+            c.clipRect(dest)
+            for (f in emptyFrames) {
+                c.save()
+                c.translate(dest.left, dest.top)
+                f.applyTo(c, k)
+                val r = RectF(-f.w * k / 2f, -f.h * k / 2f, f.w * k / 2f, f.h * k / 2f)
+                c.drawRect(r, frameFill)
+                c.drawRect(r, frameEdge)
+                val arm = minOf(r.width(), r.height()) * 0.12f
+                frameEdge.pathEffect = null
+                c.drawLine(-arm, 0f, arm, 0f, frameEdge)
+                c.drawLine(0f, -arm, 0f, arm, frameEdge)
+                frameEdge.pathEffect = android.graphics.DashPathEffect(floatArrayOf(6f * dn, 4f * dn), 0f)
+                c.restore()
+            }
+            c.restore()
+        }
         editor?.draw(c, dest, resources.displayMetrics.density)
         boxEditor?.draw(c, dest, resources.displayMetrics.density)
     }

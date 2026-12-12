@@ -59,6 +59,8 @@ class LayersPanel(
     /** The layer's Eraser button: the edit window in erase-only mode. */
     private val startErase: (Layer, List<Layer>) -> Unit = { _, _ -> },
     private val addText: () -> Unit = {},
+    /** "+ Frame": an empty frame to put a picture into. */
+    private val addFrame: () -> Unit = {},
     private val editText: (Layer) -> Unit = {},
     /** Opens Layer Effects for an image layer. */
     private val editEffects: (Layer) -> Unit = {},
@@ -88,6 +90,13 @@ class LayersPanel(
             gravity = Gravity.CENTER
             typeface = Typeface.SERIF
             background = CutDrawable(intArrayOf(Color.BLACK), cutTR = activity.dpx(8).toFloat())
+        }
+        if (l.isFrame && st.files[l.file] == null) return activity.tv("+", 22f, PINK, true).apply {
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                setColor(Theme.plane3)
+                setStroke(activity.dpx(1) * 2, PINK, activity.dpx(4).toFloat(), activity.dpx(3).toFloat())
+            }
         }
         val box = ImageView(activity).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
@@ -304,7 +313,11 @@ class LayersPanel(
         head.addView(thumb(l), LinearLayout.LayoutParams(activity.dpx(44), activity.dpx(44)))
         val mid = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(activity.dpx(10), 0, activity.dpx(6), 0) }
         mid.addView(activity.tv(l.name, 14f, Color.WHITE, true).apply { setSingleLine(true); ellipsize = android.text.TextUtils.TruncateAt.END })
-        val kind = if (l.isText) (if (TextLayers.isPoint(st.values, l.id)) "Point text · " else "Box text · ") else ""
+        val kind = when {
+            l.isText -> if (TextLayers.isPoint(st.values, l.id)) "Point text · " else "Box text · "
+            l.isFrame -> (if (st.files[l.file] == null) "Empty frame · " else "Frame · ${l.fit.replaceFirstChar { it.uppercase() }} · ")
+            else -> ""
+        }
         mid.addView(activity.tv(if (embedded) "Picture · ${(l.opacity * 100).toInt()}%" else kind + if (l.vis) "Visible · ${(l.opacity * 100).toInt()}%" else "Hidden", 11f, DIM))
         head.addView(mid, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val zBox = EditText(activity).apply {
@@ -390,9 +403,9 @@ class LayersPanel(
             val r1 = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
             r1.addView(activity.pillBtn("Move", PINK, true) { dlg?.dismiss(); dlg = null; startEdit(l, layers()) }, LinearLayout.LayoutParams(0, activity.dpx(38), 1f).apply { rightMargin = activity.dpx(4) })
             if (l.isText) r1.addView(activity.pillBtn("Text settings", PINK) { editText(l) }, LinearLayout.LayoutParams(0, activity.dpx(38), 1f).apply { leftMargin = activity.dpx(4) })
-            else r1.addView(activity.pillBtn("Replace", PINK) { pickImage(l.id) }, LinearLayout.LayoutParams(0, activity.dpx(38), 1f).apply { leftMargin = activity.dpx(4) })
+            else r1.addView(activity.pillBtn(if (l.isFrame && st.files[l.file] == null) "Choose picture" else "Replace", PINK) { pickImage(l.id) }, LinearLayout.LayoutParams(0, activity.dpx(38), 1f).apply { leftMargin = activity.dpx(4) })
             card.addView(r1, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = activity.dpx(10) })
-            if (!l.isText) {
+            if (!l.isText && !(l.isFrame && st.files[l.file] == null)) {
                 val fxOn = (st.values["style_il${l.id}"] ?: "auto").substringBefore('|').let { it != "auto" && it.isNotBlank() }
                 val r3 = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
                 r3.addView(activity.pillBtn("Layer Effects" + if (fxOn) "  ●" else "", PINK) { dlg?.dismiss(); dlg = null; editEffects(l) },
@@ -411,6 +424,21 @@ class LayersPanel(
                 r2.addView(activity.pillBtn("Delete", Color.parseColor("#ff4d6d")) { delete(l) }, LinearLayout.LayoutParams(0, activity.dpx(38), 1f).apply { leftMargin = activity.dpx(4) })
             }
             card.addView(r2, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = activity.dpx(8) })
+            if (!embedded && l.kind == "image") {
+                // Make frame: the picture's current box becomes a frame, so it looks the same (Fit if it still has
+                // the picture's shape, Stretch if it was stretched).
+                card.addView(activity.pillBtn("Make frame", PINK) {
+                    mut { c ->
+                        val (bw, bh) = st.files[c.file]?.let { ImageLayers.size(it) } ?: (1 to 1)
+                        val same = Math.abs((c.w / c.h) / (bw.toFloat() / bh) - 1f) < 0.01f
+                        c.kind = "frame"
+                        c.fit = if (same) "fit" else "stretch"
+                        c.px = 0f
+                        c.py = 0f
+                    }
+                    refresh()
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, activity.dpx(38)).apply { topMargin = activity.dpx(8) })
+            }
         }
         return card
     }
@@ -439,7 +467,7 @@ class LayersPanel(
         if (src.isText) {
             TextLayers.copyValues(st.values, src.id, c.id)
         } else {
-            st.files[c.file] = st.files[src.file] ?: return
+            st.files[src.file]?.let { st.files[c.file] = it } ?: if (!src.isFrame) return else Unit
             st.files[src.origFile]?.let { st.files[c.origFile] = it }
             st.values["style_il${src.id}"]?.let { st.values["style_il${c.id}"] = it }
         }
@@ -484,8 +512,9 @@ class LayersPanel(
         root.addView(grip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, activity.dpx(14)))
         root.addView(title)
         val adds = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
-        adds.addView(activity.pillBtn("+  Image", PINK) { pickImage(null) }, LinearLayout.LayoutParams(0, activity.dpx(40), 1f).apply { rightMargin = activity.dpx(5) })
-        adds.addView(activity.pillBtn("+  Text", PINK, true) { addText() }, LinearLayout.LayoutParams(0, activity.dpx(40), 1f).apply { leftMargin = activity.dpx(5) })
+        adds.addView(activity.pillBtn("+  Image", PINK) { pickImage(null) }, LinearLayout.LayoutParams(0, activity.dpx(40), 1f).apply { rightMargin = activity.dpx(4) })
+        adds.addView(activity.pillBtn("+  Frame", PINK) { addFrame() }, LinearLayout.LayoutParams(0, activity.dpx(40), 1f).apply { leftMargin = activity.dpx(4); rightMargin = activity.dpx(4) })
+        adds.addView(activity.pillBtn("+  Text", PINK, true) { addText() }, LinearLayout.LayoutParams(0, activity.dpx(40), 1f).apply { leftMargin = activity.dpx(4) })
         root.addView(adds, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = activity.dpx(8); bottomMargin = activity.dpx(10) })
         root.addView(ScrollView(activity).apply { clipChildren = false; clipToPadding = false; setPadding((10 * resources.displayMetrics.density).toInt(), (8 * resources.displayMetrics.density).toInt(), (10 * resources.displayMetrics.density).toInt(), (8 * resources.displayMetrics.density).toInt()); addView(list); Theme.unclip(this) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         Theme.noClip(adds) // the pill buttons' shadows reach past their row
@@ -610,6 +639,31 @@ class LayerEditWindow(
             // skew, mirror and flip (its size is its Font Size, set in the text menu).
             add(b2, "Centre") { apply { it.cx = editor.cardW / 2f; it.cy = editor.cardH / 2f } }
             add(b2, "Reset") { apply { it.rot = 0f; it.skx = 0f; it.sky = 0f; it.mx = false; it.fy = false } }
+        } else if (l.isFrame) {
+            // A frame: how its picture sits in the box, and Pan to move the picture inside it (Fill).
+            val modeBtns = ArrayList<Pair<TextView, String>>()
+            val panBtn = small("Pan") { }
+            fun tog(v: TextView, on: Boolean) {
+                v.setTextColor(if (on) Theme.onPink else PINK)
+                v.background = if (on) Theme.on(cut = activity.dpx(10).toFloat()) else Theme.field(activity.dpx(10).toFloat(), activity.dpx(1).toFloat() * 1.5f)
+            }
+            fun frameUi() {
+                for ((b, m) in modeBtns) tog(b, l.fit == m)
+                tog(panBtn, editor.pan)
+            }
+            for ((m, t) in listOf("fit" to "Fit", "fill" to "Fill", "stretch" to "Stretch")) {
+                val b = small(t) { apply { it.fit = m }; if (m != "fill") editor.pan = false; frameUi() }
+                modeBtns.add(b to m)
+                b2.addView(b, LinearLayout.LayoutParams(0, activity.dpx(36), 1f).apply { setMargins(activity.dpx(2), 0, activity.dpx(2), 0) })
+            }
+            panBtn.setOnClickListener {
+                editor.pan = !editor.pan && !editor.emptyFrame
+                if (editor.pan && l.fit != "fill") apply { it.fit = "fill" }
+                frameUi()
+                editor.changed()
+            }
+            b2.addView(panBtn, LinearLayout.LayoutParams(0, activity.dpx(36), 1f).apply { setMargins(activity.dpx(2), 0, activity.dpx(2), 0) })
+            frameUi()
         } else {
             add(b2, "Fit") { apply { ImageLayers.fit(it, editor.bmp.width, editor.bmp.height, editor.cardW, editor.cardH) } }
             add(b2, "Fill") { apply { it.w = editor.cardW; it.h = editor.cardH; it.cx = editor.cardW / 2f; it.cy = editor.cardH / 2f; it.rot = 0f; it.skx = 0f; it.sky = 0f } }
@@ -619,6 +673,7 @@ class LayerEditWindow(
             if (undo.isNotEmpty()) {
                 val u = undo.removeAt(undo.size - 1)
                 l.cx = u.cx; l.cy = u.cy; l.w = u.w; l.h = u.h; l.rot = u.rot; l.mx = u.mx; l.fy = u.fy; l.skx = u.skx; l.sky = u.sky
+                l.fit = u.fit; l.px = u.px; l.py = u.py
                 editor.changed()
                 save()
             }

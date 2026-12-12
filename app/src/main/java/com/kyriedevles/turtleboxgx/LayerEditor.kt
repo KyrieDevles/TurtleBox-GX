@@ -33,6 +33,12 @@ class LayerEditor(val layer: Layer, bmp0: Bitmap, val cardW: Float, val cardH: F
     /** Skew mode (Photoshop's Edit > Transform > Skew): the side handles slant the layer instead of stretching it. */
     var skew = false
 
+    /** Frames: while on, a drag inside the frame moves the picture within it (in Fill), not the frame. */
+    var pan = false
+
+    /** A frame with no picture yet: its box is shown tinted. */
+    var emptyFrame = false
+
     /** The Eraser window: the layer can't be moved, resized or turned, only erased. */
     var moveLocked = false
     var onChange: (() -> Unit)? = null
@@ -135,12 +141,13 @@ class LayerEditor(val layer: Layer, bmp0: Bitmap, val cardW: Float, val cardH: F
         var (lx, ly) = local(layer, wx, wy)
         if (layer.mx) lx = -lx
         if (layer.fy) ly = -ly
-        return ((lx / layer.w + 0.5f) * bmp.width) to ((ly / layer.h + 0.5f) * bmp.height)
+        val pr = ImageLayers.picRect(layer, bmp.width, bmp.height)
+        return ((lx - pr.left) / pr.width() * bmp.width) to ((ly - pr.top) / pr.height() * bmp.height)
     }
 
     private fun dab(x0: Float, y0: Float, x1: Float, y1: Float) {
         val c = workCanvas ?: return
-        val size = max(1f, brush * bmp.width / max(1f, layer.w))
+        val size = max(1f, brush * bmp.width / max(1f, ImageLayers.picRect(layer, bmp.width, bmp.height).width()))
         val soft = if (hardness >= 99f) 0f else max(0.5f, (1f - hardness / 100f) * size / 4f)
         brushP.strokeWidth = max(1f, size - 2f * soft)
         brushP.maskFilter = if (soft > 0f) BlurMaskFilter(soft, BlurMaskFilter.Blur.NORMAL) else null
@@ -159,7 +166,7 @@ class LayerEditor(val layer: Layer, bmp0: Bitmap, val cardW: Float, val cardH: F
         onChange?.invoke()
     }
 
-    private enum class Mode { NONE, MOVE, ROT, CORNER, EDGE, SKEW, PINCH, ERASE }
+    private enum class Mode { NONE, MOVE, ROT, CORNER, EDGE, SKEW, PINCH, ERASE, PAN }
 
     private var mode = Mode.NONE
     private var l0 = layer.copy()
@@ -224,7 +231,23 @@ class LayerEditor(val layer: Layer, bmp0: Bitmap, val cardW: Float, val cardH: F
         c.translate(dest.left, dest.top)
         l.applyTo(c, k)
         imgP.alpha = (l.opacity.coerceIn(0f, 1f) * 255).toInt()
-        c.drawBitmap(bmp, null, RectF(-l.w * k / 2f, -l.h * k / 2f, l.w * k / 2f, l.h * k / 2f), imgP)
+        val box = RectF(-l.w * k / 2f, -l.h * k / 2f, l.w * k / 2f, l.h * k / 2f)
+        if (l.isFrame) {
+            val pr = ImageLayers.picRect(l, bmp.width, bmp.height, k)
+            if (emptyFrame) {
+                fillP.color = Color.argb(70, 255, 20, 147)
+                c.drawRect(box, fillP)
+            } else {
+                // Moving the picture inside: the trimmed parts show faintly around the frame.
+                if (pan) { imgP.alpha = 80; c.drawBitmap(bmp, null, pr, imgP); imgP.alpha = (l.opacity.coerceIn(0f, 1f) * 255).toInt() }
+                c.save()
+                c.clipRect(box)
+                c.drawBitmap(bmp, null, pr, imgP)
+                c.restore()
+            }
+        } else {
+            c.drawBitmap(bmp, null, box, imgP)
+        }
         c.restore()
         above?.let { c.drawBitmap(it, null, dest, null) }
         if (grid) {
@@ -358,6 +381,19 @@ class LayerEditor(val layer: Layer, bmp0: Bitmap, val cardW: Float, val cardH: F
                 val hw = l.w / 2f
                 val hh = l.h / 2f
                 mode = Mode.NONE
+                if (pan && l.isFrame && !emptyFrame) {
+                    // Moving the picture inside the frame: any drag on the frame (Fill is set when Pan turns on).
+                    val (lx, ly) = local(l, wx, wy)
+                    if (abs(lx) <= hw + thr && abs(ly) <= hh + thr) {
+                        mode = Mode.PAN
+                        onBegin?.invoke()
+                        l0 = l.copy()
+                        tx0 = wx
+                        ty0 = wy
+                        return true
+                    }
+                    return false
+                }
                 val rh = world(l, 0f, -hh - 38f * density / k)
                 if (hypot(wx - rh.first, wy - rh.second) <= thr) {
                     mode = Mode.ROT
@@ -443,6 +479,19 @@ class LayerEditor(val layer: Layer, bmp0: Bitmap, val cardW: Float, val cardH: F
                 val wx = cx(ev.x)
                 val wy = cy(ev.y)
                 when (mode) {
+                    Mode.PAN -> {
+                        val (ax, ay) = local(l0, tx0, ty0)
+                        val (bx, by) = local(l0, wx, wy)
+                        var dx = bx - ax
+                        var dy = by - ay
+                        if (l0.mx) dx = -dx
+                        if (l0.fy) dy = -dy
+                        val pr = ImageLayers.picRect(l0, bmp.width, bmp.height)
+                        val ox = pr.width() - l0.w
+                        val oy = pr.height() - l0.h
+                        if (ox > 0.5f) l.px = (l0.px - 2f * dx / ox).coerceIn(-1f, 1f)
+                        if (oy > 0.5f) l.py = (l0.py - 2f * dy / oy).coerceIn(-1f, 1f)
+                    }
                     Mode.MOVE -> {
                         l.cx = l0.cx + (wx - tx0)
                         l.cy = l0.cy + (wy - ty0)

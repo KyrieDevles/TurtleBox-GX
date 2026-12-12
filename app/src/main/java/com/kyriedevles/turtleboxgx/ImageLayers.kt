@@ -28,8 +28,16 @@ class Layer(
      */
     var skx: Float = 0f,
     var sky: Float = 0f,
+    /**
+     * A frame (kind "frame"): the box is fixed and its picture fits into it. [fit] is "fit" (all of it shows, one side
+     * touching the box), "fill" (covers the box, the rest trimmed) or "stretch" (fills it exactly). [px], [py] (−1…1)
+     * say which part shows in "fill": 0 is the middle, −1 the left / top edge, 1 the right / bottom edge.
+     */
+    var fit: String = "fill",
+    var px: Float = 0f,
+    var py: Float = 0f,
 ) {
-    fun copy() = Layer(id, name, z, vis, opacity, cx, cy, w, h, rot, mx, fy, kind, skx, sky)
+    fun copy() = Layer(id, name, z, vis, opacity, cx, cy, w, h, rot, mx, fy, kind, skx, sky, fit, px, py)
     /** The skew as matrix factors (x' = x + kx·y, y' = y + ky·x; y points down). */
     val kx: Float get() = -Math.tan(Math.toRadians(skx.toDouble())).toFloat()
     val ky: Float get() = -Math.tan(Math.toRadians(sky.toDouble())).toFloat()
@@ -51,6 +59,7 @@ class Layer(
         postTranslate(cx * k, cy * k)
     }
     val isText: Boolean get() = kind == "text"
+    val isFrame: Boolean get() = kind == "frame"
     val file: String get() = ImageLayers.file(id)
 
     /** The picture as it was before the first erasing, kept so the eraser's Restore brush can bring pixels back. */
@@ -73,7 +82,8 @@ object ImageLayers {
             val p = line.split('\t')
             if (p.size < 12) continue
             try {
-                out.add(Layer(p[0], p[1], p[2].toFloat(), p[3] == "1", p[4].toFloat(), p[5].toFloat(), p[6].toFloat(), p[7].toFloat(), p[8].toFloat(), p[9].toFloat(), p[10] == "1", p[11] == "1", p.getOrNull(12)?.ifBlank { null } ?: "image", p.getOrNull(13)?.toFloatOrNull() ?: 0f, p.getOrNull(14)?.toFloatOrNull() ?: 0f))
+                out.add(Layer(p[0], p[1], p[2].toFloat(), p[3] == "1", p[4].toFloat(), p[5].toFloat(), p[6].toFloat(), p[7].toFloat(), p[8].toFloat(), p[9].toFloat(), p[10] == "1", p[11] == "1", p.getOrNull(12)?.ifBlank { null } ?: "image", p.getOrNull(13)?.toFloatOrNull() ?: 0f, p.getOrNull(14)?.toFloatOrNull() ?: 0f,
+                    p.getOrNull(15)?.ifBlank { null } ?: "fill", p.getOrNull(16)?.toFloatOrNull() ?: 0f, p.getOrNull(17)?.toFloatOrNull() ?: 0f))
             } catch (e: NumberFormatException) {
             }
         }
@@ -86,7 +96,13 @@ object ImageLayers {
             return
         }
         values[KEY] = list.joinToString("\n") { l ->
-            listOf(l.id, l.name.replace('\t', ' ').replace('\n', ' '), f(l.z), if (l.vis) "1" else "0", f(l.opacity), f(l.cx), f(l.cy), f(l.w), f(l.h), f(l.rot), if (l.mx) "1" else "0", if (l.fy) "1" else "0", l.kind).let { if (l.skewed) it + listOf(f(l.skx), f(l.sky)) else it }.joinToString("\t")
+            listOf(l.id, l.name.replace('\t', ' ').replace('\n', ' '), f(l.z), if (l.vis) "1" else "0", f(l.opacity), f(l.cx), f(l.cy), f(l.w), f(l.h), f(l.rot), if (l.mx) "1" else "0", if (l.fy) "1" else "0", l.kind).let {
+                when {
+                    l.isFrame -> it + listOf(f(l.skx), f(l.sky), l.fit, f(l.px), f(l.py))
+                    l.skewed -> it + listOf(f(l.skx), f(l.sky))
+                    else -> it
+                }
+            }.joinToString("\t")
         }
     }
 
@@ -100,6 +116,24 @@ object ImageLayers {
         l.rot = 0f
         l.skx = 0f
         l.sky = 0f
+    }
+
+    /**
+     * Where layer [l]'s picture ([bw] × [bh] px) goes in the layer's own frame (the box centred on 0, 0), at [k] times
+     * card size. A plain layer's picture fills its box; a frame's follows its fit (it is then clipped to the box).
+     */
+    fun picRect(l: Layer, bw: Int, bh: Int, k: Float = 1f): android.graphics.RectF {
+        val w = l.w * k
+        val h = l.h * k
+        val box = android.graphics.RectF(-w / 2f, -h / 2f, w / 2f, h / 2f)
+        if (!l.isFrame || bw <= 0 || bh <= 0 || l.fit == "stretch") return box
+        val s = if (l.fit == "fit") minOf(w / bw, h / bh) else maxOf(w / bw, h / bh)
+        val pw = bw * s
+        val ph = bh * s
+        if (l.fit == "fit") return android.graphics.RectF(-pw / 2f, -ph / 2f, pw / 2f, ph / 2f)
+        val left = -w / 2f - (pw - w) * (1f + l.px.coerceIn(-1f, 1f)) / 2f
+        val top = -h / 2f - (ph - h) * (1f + l.py.coerceIn(-1f, 1f)) / 2f
+        return android.graphics.RectF(left, top, left + pw, top + ph)
     }
 
     fun size(bytes: ByteArray): Pair<Int, Int> {

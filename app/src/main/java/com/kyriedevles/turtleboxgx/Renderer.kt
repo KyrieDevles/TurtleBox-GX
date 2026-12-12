@@ -127,12 +127,29 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
 
     private fun drawLayer(c: Canvas, l: Layer) {
         if (l.isText) return drawTextLayer(c, l)
+        if (l.isFrame && assets.bytes(l.file) == null) return // an empty frame shows only while editing (CardView)
         val bmp = assets.bitmap(l.file) ?: return
         val fx = imageLayerStyle(l)
         val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply { alpha = if (fx == null) (l.opacity.coerceIn(0f, 1f) * 255).toInt() else 255 }
-        c.save()
+        val saved = c.save()
         l.applyTo(c)
         val dst = RectF(-l.w / 2f, -l.h / 2f, l.w / 2f, l.h / 2f)
+        // A frame's picture follows its fit and is trimmed to the frame.
+        val pic = ImageLayers.picRect(l, bmp.width, bmp.height)
+        if (l.isFrame) {
+            val clipped = RectF(pic).apply { if (!intersect(dst)) setEmpty() }
+            if (fx != null) {
+                val a = (l.opacity.coerceIn(0f, 1f) * 255).toInt()
+                if (a < 255) c.saveLayerAlpha(null, a)
+                NameFx.drawBlock(c, clipped, fx, curScale, layout.width, layout, assets, recolor = false) { cv -> cv.save(); cv.clipRect(dst); Mip.draw(cv, l.file, bmp, null, pic, paint); cv.restore() }
+            } else {
+                c.clipRect(dst)
+                Mip.draw(c, l.file, bmp, null, pic, paint)
+            }
+            c.restoreToCount(saved)
+            drawn++
+            return
+        }
         if (fx != null) {
             // Layer Effects around the picture's shape (its transparent parts are outside it); opacity fades all of it.
             val a = (l.opacity.coerceIn(0f, 1f) * 255).toInt()
@@ -141,7 +158,7 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
         } else {
             Mip.draw(c, l.file, bmp, null, dst, paint)
         }
-        c.restore()
+        c.restoreToCount(saved)
         drawn++
     }
 

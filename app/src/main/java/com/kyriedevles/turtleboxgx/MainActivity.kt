@@ -985,6 +985,7 @@ class MainActivity : Activity() {
             startEdit = { layer, all -> beginLayerEdit(layer, all) },
             startErase = { layer, all -> beginLayerEdit(layer, all, erase = true) },
             addText = { addTextLayer() },
+            addFrame = { addFrameLayer() },
             onTop = { topY ->
                 if (topY < 0) {
                     cardView.insetBottom = 0
@@ -1076,6 +1077,24 @@ class MainActivity : Activity() {
         openEditor("layermenu_" + TextLayers.tm(id))
     }
 
+    /** Adds an empty frame in the middle of the card, in front of everything; its picture is chosen from its row. */
+    private fun addFrameLayer() {
+        val l = layout ?: return
+        val st = state ?: return
+        val all = ImageLayers.read(st.values)
+        val top = maxOf(l.elements.maxOfOrNull { it.index } ?: 0f, all.maxOfOrNull { it.z } ?: 0f)
+        val n = all.count { it.isFrame } + 1
+        val layer = Layer(ImageLayers.newId(), "Frame $n", top + 1f, kind = "frame")
+        layer.cx = l.width / 2f
+        layer.cy = l.height / 2f
+        layer.w = l.width * 0.45f
+        layer.h = l.width * 0.45f
+        all.add(layer)
+        ImageLayers.write(st.values, all)
+        renderState(st)
+        layersPanel?.refresh()
+    }
+
     /** Adds a layer (or replaces the picture of [replaceId]) from PNG bytes, fitted to the whole card. */
     private fun storeLayer(png: ByteArray, replaceId: String?) {
         val l = layout ?: return
@@ -1086,7 +1105,8 @@ class MainActivity : Activity() {
         if (existing != null) {
             st.files[existing.file] = png
             st.files.remove(existing.origFile)
-            ImageLayers.fit(existing, bw, bh, l.width, l.height)
+            // A frame keeps its box; the new picture snaps into it.
+            if (existing.isFrame) { existing.px = 0f; existing.py = 0f } else ImageLayers.fit(existing, bw, bh, l.width, l.height)
         } else {
             // The overframe is always the same layer, at index -4 (between the artwork and the box frame).
             val overframe = replaceId == "overframe"
@@ -1114,7 +1134,10 @@ class MainActivity : Activity() {
             while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 2000) sample *= 2
             val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
                 ?: throw IllegalArgumentException("That file is not an image.")
-            Cropper.show(this, bmp, bytes, bounds.outWidth, l.width / l.height, onCrop = { cropped ->
+            // Cropping for a frame uses the frame's shape; otherwise the card's.
+            val frame = state?.let { s -> ImageLayers.read(s.values).firstOrNull { it.id == replaceId && it.isFrame } }
+            val aspect = frame?.let { it.w / it.h } ?: (l.width / l.height)
+            Cropper.show(this, bmp, bytes, bounds.outWidth, aspect, onCrop = { cropped ->
                 val out = java.io.ByteArrayOutputStream()
                 cropped.compress(Bitmap.CompressFormat.PNG, 100, out)
                 storeLayer(out.toByteArray(), replaceId)
@@ -1162,8 +1185,10 @@ class MainActivity : Activity() {
             null
         }
         if (layer.isText && textBmp == null) return toast("Could not draw that text layer.")
-        val bytes = if (layer.isText) ByteArray(0) else st.files[layer.file] ?: return toast("That layer has no picture.")
-        val bmp = textBmp ?: try {
+        val empty = layer.isFrame && st.files[layer.file] == null
+        if (empty && erase) return toast("Choose a picture for the frame first.")
+        val bytes = if (layer.isText || empty) ByteArray(0) else st.files[layer.file] ?: return toast("That layer has no picture.")
+        val bmp = textBmp ?: if (empty) Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888) else try {
             val (bw, bh) = ImageLayers.size(bytes)
             var sample = 1
             while (maxOf(bw, bh) / (sample * 2) >= 2048) sample *= 2
@@ -1173,6 +1198,10 @@ class MainActivity : Activity() {
         } ?: return toast("Could not open that picture.")
         editingLayerId = layer.id
         val ed = LayerEditor(layer, bmp, l.width, l.height)
+        if (layer.isFrame) {
+            ed.emptyFrame = empty
+            ed.lock = false // a frame is an area: its sides move freely
+        }
         showTab(0)
         renderState(st)
         cardView.editor = ed
@@ -1226,6 +1255,7 @@ class MainActivity : Activity() {
                 val cur = ImageLayers.read(st.values)
                 cur.firstOrNull { it.id == layer.id }?.let { c ->
                     c.cx = layer.cx; c.cy = layer.cy; c.w = layer.w; c.h = layer.h; c.rot = layer.rot; c.mx = layer.mx; c.fy = layer.fy; c.skx = layer.skx; c.sky = layer.sky
+                    c.fit = layer.fit; c.px = layer.px; c.py = layer.py
                 }
                 ImageLayers.write(st.values, cur)
             },
@@ -2647,6 +2677,9 @@ class MainActivity : Activity() {
     /** Draws the card being edited on a background thread and shows it. */
     private fun renderState(st: CardState) {
         val l = layout ?: return
+        // Empty frames are only outlined on screen, never in the picture itself.
+        cardView.cardW = l.width
+        cardView.emptyFrames = ImageLayers.read(st.values).filter { it.isFrame && it.vis && it.id != editingLayerId && st.files[it.file] == null }
         val z = zipFile
         migrateMaterials(l, st)
         syncText(l, st)
