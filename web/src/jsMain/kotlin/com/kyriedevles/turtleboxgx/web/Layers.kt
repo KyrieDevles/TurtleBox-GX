@@ -88,7 +88,7 @@ object Layers {
     fun panelClosed() {
         if (!panelOpen) return
         panelOpen = false
-        asideBox?.let { App.layersBox = it }
+        if (asideBox != null) App.layersBox = asideBox
         listKey = ""
         refresh()
         App.refreshTiles()
