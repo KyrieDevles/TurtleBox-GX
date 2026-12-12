@@ -134,7 +134,7 @@ class Editor(
     /** The menu dialog this editor opened, so a nested edit can close it and bring it back. */
     var menuDialog: AlertDialog? = null
 
-    /** A menu entry whose `<item>` has a `when` is listed only while it holds. Checked when the menu opens. */
+    /** A menu entry whose `<item>` has a `when` is listed only while it holds. Checked again on every change. */
     private fun entryShown(d: DataDef, value: String): Boolean {
         val w = d.itemWhen[value] ?: return true
         return try { Expr.eval(w, Ctx(layout, state.values)) } catch (e: Exception) { true }
@@ -162,7 +162,9 @@ class Editor(
             openToggleGrid(d)
             return
         }
-        val fields = if (d.type == "multi_select") d.items.filter { entryShown(d, it.second) }.mapNotNull { find(it.second) } else listOf(d)
+        // Every entry is built; an entry whose <item> has a `when` shows and hides live as the values change (below).
+        val fields = if (d.type == "multi_select") d.items.mapNotNull { find(it.second) } else listOf(d)
+        val entryKey = if (d.type == "multi_select") d.items.mapNotNull { (_, v) -> find(v)?.let { it to v } }.toMap() else emptyMap()
         if (fields.isEmpty()) return
         // An item whose value starts with # is a section heading (<item name="Spacing" value="#"/>): it is shown above the next field.
         // Headings work inside the collapsible sections too (Word spacing, Leading... in Paragraph).
@@ -1146,6 +1148,20 @@ class Editor(
 
         // Fields with a picture (`icon`) that follow each other and share a `row` id are one joined row of pictures.
         run {
+            // Rows of entries with a `when`: shown while any of their entries holds, re-checked on every change.
+            fun liveRows(group: List<DataDef>, block: () -> Unit) {
+                val keys = group.map { entryKey[it] ?: it.name }
+                if (keys.none { d.itemWhen[it] != null }) { block(); return }
+                val t = into
+                val n0 = t.childCount
+                block()
+                // A heading starts a new section card: the entry's rows are in it, not the heading or the card itself.
+                val views = if (into !== t) (0 until into.childCount).map { into.getChildAt(it) }
+                    else (n0 until t.childCount).map { t.getChildAt(it) }
+                val rule = { val on = keys.any { entryShown(d, it) }; views.forEach { it.visibility = if (on) View.VISIBLE else View.GONE } }
+                dimRules.add(rule)
+                rule()
+            }
             var i = 0
             while (i < fields.size) {
                 val f = fields[i]
@@ -1153,10 +1169,11 @@ class Editor(
                 if (rid != null && f.icon != null && f.items.isNotEmpty()) {
                     var j = i
                     while (j < fields.size && fields[j].row == rid && fields[j].icon != null && fields[j].items.isNotEmpty()) j++
-                    buildIconRow(fields.subList(i, j))
+                    val group = fields.subList(i, j)
+                    liveRows(group) { buildIconRow(group) }
                     i = j
                 } else {
-                    build(f)
+                    liveRows(listOf(f)) { build(f) }
                     i++
                 }
             }
