@@ -140,6 +140,18 @@ class Editor(
         return try { Expr.eval(w, Ctx(layout, state.values)) } catch (e: Exception) { true }
     }
 
+    /** Thumbnails of image settings in the open menu, by setting name. */
+    private val thumbs = HashMap<String, android.widget.ImageView>()
+
+    /** Shows the picture an image setting now holds (hidden when it holds none). Called again after a new pick. */
+    fun refreshThumb(name: String) {
+        val v = thumbs[name] ?: return
+        val path = state.values[name] ?: layout.datas[name]?.default?.let { Ctx(layout, state.values).sub(it) }
+        val bmp = path?.takeIf { it.isNotBlank() }?.let { try { loadBitmap?.invoke(it) } catch (e: Exception) { null } }
+        v.setImageBitmap(bmp)
+        v.visibility = if (bmp != null) android.view.View.VISIBLE else android.view.View.GONE
+    }
+
     fun open(click: String) {
         val d = find(click) ?: return
         if (d.type == "image" || d.type == "fontfile") {
@@ -685,9 +697,19 @@ class Editor(
                     into.addView(box, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
                 }
                 f.type == "image" -> {
+                    // The saved picture as a small thumbnail beside the button, so it is clear what the card holds.
+                    val line = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                    val thumb = android.widget.ImageView(activity).apply {
+                        scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                        contentDescription = (f.desc ?: f.name) + " (saved picture)"
+                    }
+                    line.addView(thumb, LinearLayout.LayoutParams(dp(48), dp(48)).apply { rightMargin = dp(10) })
                     val b = hotButton("Choose image…")
                     b.setOnClickListener { commitAll(commits); pickImage(f.name) }
-                    into.addView(b, row())
+                    line.addView(b, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                    thumbs[f.name] = thumb
+                    refreshThumb(f.name)
+                    into.addView(line, row())
                 }
                 f.type == "fontchoice" -> {
                     // A <textmenu> box's font: the element's own <font>, a layout font, a font imported into the card,

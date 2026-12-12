@@ -36,6 +36,9 @@ class DataDef(val name: String, val default: String?, val type: String?, val des
     var row: String? = null
     var rowLabel: String? = null
 
+    /** type="image": `crop="1"` opens the crop screen at that shape (width / height) when a picture is chosen. */
+    var crop: Float? = null
+
     /** type="togglegrid": number of columns, and an optional cell that switches on when any other cell does. */
     var columns: Int = 0
     var master: String? = null
@@ -169,6 +172,7 @@ object LayoutParser {
                                 d.iconCrop = p.getAttributeValue(null, "iconcrop")?.split(',')?.mapNotNull { it.trim().toFloatOrNull() }?.takeIf { it.size == 4 }?.toFloatArray()
                                 d.row = p.getAttributeValue(null, "row")?.takeIf { it.isNotBlank() }
                                 d.rowLabel = p.getAttributeValue(null, "rowlabel")
+                                d.crop = p.getAttributeValue(null, "crop")?.trim()?.toFloatOrNull()?.takeIf { it > 0f }
                                 datas[name] = d
                                 curData = if (p.isEmptyElementTag) null else d
                             }

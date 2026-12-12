@@ -2143,6 +2143,8 @@ class MainActivity : Activity() {
     /** Artwork can be huge; keep it at most 2000 px on its long side and store it as PNG. */
     /** Width / height of the box this image option is drawn in right now, or null when the layout has none. */
     private fun artAspect(l: Layout, st: CardState, key: String): Float? {
+        // A crop="w/h" on the setting itself (custom star, custom icon), else the shape of the element it fills.
+        l.datas[key]?.crop?.let { return it }
         val ctx = Ctx(l, st.values)
         for (e in l.elements) {
             if (e.kind != "image" || e.resolve("click", ctx) != key) continue
@@ -2301,6 +2303,7 @@ class MainActivity : Activity() {
                         st.files[fileName] = png
                         st.values[key] = fileName
                         renderState(st)
+                        currentEditor?.refreshThumb(key)
                     }
                     val aspect = artAspect(l, st, key)
                     if (aspect == null) {
