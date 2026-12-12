@@ -560,6 +560,18 @@ object App {
         val pillRow = h("div", "dock-pill mob")
         templatePill = btn("TEMPLATE", "pill-btn") { Pages.templateChooser() }
         pillRow.appendChild(templatePill)
+        // The chevron opens the tiles into a grid (and closes it), as the app's dock.
+        val chev = h("button", "dock-chev")
+        chev.type = "button"
+        chev.setAttribute("aria-label", "Show all tiles")
+        chev.appendChild(Icons.el("up"))
+        on(chev, "click") {
+            val open = !(aside.classList.contains("open") as Boolean)
+            if (open) aside.classList.add("open") else aside.classList.remove("open")
+            clear(chev)
+            chev.appendChild(Icons.el(if (open) "down" else "up"))
+        }
+        pillRow.appendChild(chev)
         aside.appendChild(pillRow)
         tilesBox = h("div", "tiles")
         aside.appendChild(tilesBox)

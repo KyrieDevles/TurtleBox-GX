@@ -296,36 +296,39 @@ section.panel { position: relative; min-height: 0; display: flex; flex-direction
 .icon { display: inline-flex; width: 22px; height: 22px; color: var(--pink); }
 .icon svg { width: 100%; height: 100%; }
 @media (max-width: 960px) {
-  .desk, .nav, .brand-sub-desk { display: none !important; }
+  .desk, .nav { display: none !important; }
   .mob { display: revert; }
   body { background: #0b0a0c url("bg_wallpaper.jpg") center / cover fixed; }
   .shell { background: rgba(10, 8, 11, .35); }
 
-  /* Header: TURTLEBOX in the gradient, the version under it, four octagon icon buttons. */
+  /* Octagon pieces: the cut shape is drawn by ::before (edge) and ::after (fill), so the element itself can cast
+     the app's soft drop shadow (a clip on the element would cut the shadow off). */
+  .icon-btn, .pill-btn, .tile, .dock-chev { position: relative; border: 0; background: none; clip-path: none; box-shadow: none; filter: drop-shadow(0 5px 6px rgba(0, 0, 0, .7)); isolation: isolate; }
+  .icon-btn::before, .pill-btn::before, .tile::before, .dock-chev::before { content: ""; position: absolute; inset: 0; z-index: -2; background: var(--edge3); clip-path: var(--octx, var(--oct)); }
+  .icon-btn::after, .pill-btn::after, .tile::after, .dock-chev::after { content: ""; position: absolute; inset: 1.5px; z-index: -1; background: linear-gradient(160deg, #4a2a3c, #2a1a24); clip-path: var(--octx, var(--oct)); }
+
+  /* Header: TURTLEBOX in the gradient (shrinking to fit beside the buttons), the version under it. */
   header.top {
-    flex-wrap: nowrap; padding: 14px 14px 12px 22px; gap: 10px; position: relative;
+    flex-wrap: nowrap; padding: 14px 14px 14px 20px; gap: 10px; position: relative;
     background: rgba(28, 18, 26, .86); border-bottom: 0;
     clip-path: polygon(0 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 16px 100%, 0 calc(100% - 16px));
   }
   header.top::after { content: ""; position: absolute; left: 18px; right: 18px; bottom: 6px; height: 4px; background: linear-gradient(90deg, #c8165f, #ff6fb3 50%, #c8165f); }
   .brand-box { min-width: 0; flex: 1; }
-  .brand { font-size: clamp(18px, 6.2vw, 30px); letter-spacing: .2em; background: linear-gradient(90deg, #ff9cca, #ff4fa3 60%, #e0247a); -webkit-background-clip: text; background-clip: text; color: transparent; white-space: nowrap; overflow: hidden; }
-  .brand-sub { display: block; font-size: 15px; color: var(--soft); margin-top: 2px; }
-  .top-icons.mob { display: flex; gap: 8px; flex: none; }
-  .icon-btn {
-    position: relative; width: 50px; height: 44px; border: 0; padding: 0; display: grid; place-items: center;
-    background: var(--edge3); clip-path: var(--oct);
-  }
-  .icon-btn::before { content: ""; position: absolute; inset: 1.5px; clip-path: var(--oct); background: linear-gradient(160deg, #4a2a3c, #2a1a24); }
-  .icon-btn .icon { position: relative; width: 24px; height: 24px; }
+  .brand { font-size: clamp(12px, calc((100vw - 250px) / 8.4), 30px); letter-spacing: .2em; background: linear-gradient(90deg, #ff9cca, #ff4fa3 60%, #e0247a); -webkit-background-clip: text; background-clip: text; color: transparent; white-space: nowrap; }
+  .brand-sub { display: block; font-size: 13px; color: var(--soft); margin-top: 2px; white-space: nowrap; }
+  .top-icons.mob { display: flex; gap: 7px; flex: none; }
+  .icon-btn { width: 46px; height: 42px; padding: 0; display: grid; place-items: center; }
+  .icon-btn .icon { width: 22px; height: 22px; }
 
-  /* The card on the wallpaper, the status line under it. */
+  /* The card on the wallpaper, with a shadow, the status line under it. */
   main.stage { background: transparent; padding: 14px 10px 6px; }
+  canvas.card { filter: drop-shadow(0 8px 14px rgba(0, 0, 0, .75)); }
   .status { color: var(--soft); font-size: 13px; text-align: left; padding: 6px 12px 0; }
 
-  /* Dock: template pill, then the tiles in a sideways strip. */
+  /* Dock: template pill and the chevron, then the tiles (a sideways strip, or a grid when opened). */
   aside.side {
-    flex-direction: column; align-items: stretch; gap: 10px; padding: 12px 14px 10px; overflow: hidden;
+    flex-direction: column; align-items: stretch; gap: 10px; padding: 12px 14px 10px; overflow: visible;
     background: rgba(24, 20, 24, .92); border-top: 0; position: relative;
   }
   aside.side::before { content: ""; position: absolute; left: 18px; right: 18px; top: 0; height: 4px; background: linear-gradient(90deg, #c8165f, #ff6fb3 50%, #c8165f); }
@@ -333,35 +336,27 @@ section.panel { position: relative; min-height: 0; display: flex; flex-direction
   .panel .layers, .panel .layer-buttons { display: flex; }
   .panel .layer-buttons { flex-direction: row; gap: 8px; margin-bottom: 10px; }
   .panel .layers { flex-direction: column; }
-  .dock-pill.mob { display: flex; }
-  .pill-btn {
-    position: relative; border: 0; height: 40px; padding: 0 20px; display: inline-flex; align-items: center; gap: 10px;
-    background: var(--edge3); clip-path: var(--oct); font-weight: 800; letter-spacing: .16em; font-size: 14px; color: var(--pink2);
-  }
-  .pill-btn::before { content: ""; position: absolute; inset: 1.5px; clip-path: var(--oct); background: linear-gradient(160deg, #4a2a3c, #2a1a24); }
-  .pill-btn > * { position: relative; }
+  .dock-pill.mob { display: flex; align-items: center; gap: 10px; }
+  .pill-btn { height: 40px; padding: 0 20px; display: inline-flex; align-items: center; gap: 10px; font-weight: 800; letter-spacing: .16em; font-size: 14px; color: var(--pink2); }
   .pill-sep { color: var(--pink); }
-  .tiles { flex-direction: row; gap: 10px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
+  .dock-chev { margin-left: auto; width: 52px; height: 40px; display: grid; place-items: center; color: var(--pink); }
+  .tiles { flex-direction: row; gap: 10px; overflow-x: auto; padding: 2px 2px 10px; margin: 0 -2px; scrollbar-width: none; }
   .tiles::-webkit-scrollbar { display: none; }
+  aside.side.open .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); overflow: visible; max-height: 46vh; overflow-y: auto; }
+  aside.side.open .tile { width: auto; min-width: 0; }
   .tile {
-    flex: none; width: 132px; min-width: 132px; height: 104px; padding: 12px 14px; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start;
-    background: var(--edge3); box-shadow: none; position: relative;
-    clip-path: polygon(16px 0, calc(100% - 16px) 0, 100% 16px, 100% calc(100% - 16px), calc(100% - 16px) 100%, 16px 100%, 0 calc(100% - 16px), 0 16px);
+    --octx: polygon(16px 0, calc(100% - 16px) 0, 100% 16px, 100% calc(100% - 16px), calc(100% - 16px) 100%, 16px 100%, 0 calc(100% - 16px), 0 16px);
+    flex: none; width: 128px; min-width: 128px; height: 100px; padding: 12px 14px; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; text-align: left;
   }
-  .tile::before {
-    content: ""; position: absolute; inset: 1.5px; background: linear-gradient(160deg, #3a2533, #221a20);
-    clip-path: polygon(15px 0, calc(100% - 15px) 0, 100% 15px, 100% calc(100% - 15px), calc(100% - 15px) 100%, 15px 100%, 0 calc(100% - 15px), 0 15px);
-  }
-  .tile > * { position: relative; }
-  .tile.on::before { background: linear-gradient(160deg, #5a2a44, #2e1a26); }
+  .tile.on::after { background: linear-gradient(160deg, #5a2a44, #2e1a26); }
   .tile .tile-icon { position: absolute; top: 12px; left: 14px; }
   .tile .tile-icon .icon { width: 26px; height: 26px; }
   .tile-label { color: #fff; font-weight: 700; font-size: 16px; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-  .tile-status { color: var(--muted); font-size: 14px; }
+  .tile-status { color: var(--muted); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
   .tile-dot { position: absolute; top: 12px; right: 14px; width: 9px; height: 9px; background: var(--pink); transform: rotate(45deg); }
 
   /* Bottom bar: Card, Layouts, Sets. */
-  .bottom-nav.mob { display: flex; flex: none; background: rgba(18, 18, 20, .9); padding: 6px 0 calc(6px + env(safe-area-inset-bottom)); }
+  .bottom-nav.mob { display: flex; flex: none; background: rgba(18, 18, 20, .9); padding: 6px 0 calc(6px + env(safe-area-inset-bottom)); box-shadow: 0 -6px 14px rgba(0, 0, 0, .5); }
   .nav-tab { flex: 1; border: 0; background: none; display: flex; flex-direction: column; align-items: center; gap: 4px; color: var(--muted); padding: 4px 0; }
   .nav-tab .icon { color: var(--muted); }
   .nav-tab.on { color: var(--pink); font-weight: 700; }
