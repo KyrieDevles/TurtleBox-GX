@@ -265,22 +265,14 @@ class LayerEditor(val layer: Layer, bmp0: Bitmap, val cardW: Float, val cardH: F
             c.clipRect(box)
             c.drawBitmap(bmp, null, RectF((-cardW - lx) * k, (-cardH - ly) * k, (cardW - lx) * k, (cardH - ly) * k), imgP)
             c.restore()
-            line.color = Color.argb(230, 255, 110, 199)
-            line.strokeWidth = maxOf(2f, box.width() / 160f)
-            line.pathEffect = android.graphics.DashPathEffect(floatArrayOf(line.strokeWidth * 3f, line.strokeWidth * 2f), 0f)
-            c.drawRect(box, line)
-            line.pathEffect = null
         } else if (l.isFrame) {
             val pr = ImageLayers.picRect(l, bmp.width, bmp.height, k)
             if (emptyFrame) {
-                // Like the outline on the card: a light tint, a dashed edge and a "+" (no solid block).
+                // A light tint and a "+" inside the solid edit box (no dashed edge).
                 fillP.color = Color.argb(40, 255, 20, 147)
                 c.drawRect(box, fillP)
                 line.color = Color.argb(230, 255, 110, 199)
-                line.strokeWidth = maxOf(2f, box.width() / 120f)
-                line.pathEffect = android.graphics.DashPathEffect(floatArrayOf(line.strokeWidth * 3f, line.strokeWidth * 2f), 0f)
-                c.drawRect(box, line)
-                line.pathEffect = null
+                line.strokeWidth = 2f * density
                 val arm = minOf(box.width(), box.height()) * 0.12f
                 c.drawLine(-arm, 0f, arm, 0f, line)
                 c.drawLine(0f, -arm, 0f, arm, line)
@@ -316,14 +308,6 @@ class LayerEditor(val layer: Layer, bmp0: Bitmap, val cardW: Float, val cardH: F
             line.strokeWidth = 2f
             c.drawLine(sx(cardW / 2f), dest.top, sx(cardW / 2f), dest.bottom, line)
             c.drawLine(dest.left, sy(cardH / 2f), dest.right, sy(cardH / 2f), line)
-        }
-        inCanvas?.let { p ->
-            val ph = listOf(-p.w / 2f to -p.h / 2f, p.w / 2f to -p.h / 2f, p.w / 2f to p.h / 2f, -p.w / 2f to p.h / 2f).map { world(p, it.first, it.second) }
-            line.color = Color.argb(230, 255, 110, 199)
-            line.strokeWidth = 1.5f * density
-            line.pathEffect = android.graphics.DashPathEffect(floatArrayOf(6f * density, 4f * density), 0f)
-            for (i in 0..3) c.drawLine(sx(ph[i].first), sy(ph[i].second), sx(ph[(i + 1) % 4].first), sy(ph[(i + 1) % 4].second), line)
-            line.pathEffect = null
         }
         guideX?.let { line.color = Color.CYAN; line.strokeWidth = 2f; c.drawLine(sx(it), dest.top, sx(it), dest.bottom, line) }
         guideY?.let { line.color = Color.CYAN; line.strokeWidth = 2f; c.drawLine(dest.left, sy(it), dest.right, sy(it), line) }
