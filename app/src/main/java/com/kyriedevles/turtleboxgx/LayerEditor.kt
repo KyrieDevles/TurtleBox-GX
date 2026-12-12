@@ -235,8 +235,17 @@ class LayerEditor(val layer: Layer, bmp0: Bitmap, val cardW: Float, val cardH: F
         if (l.isFrame) {
             val pr = ImageLayers.picRect(l, bmp.width, bmp.height, k)
             if (emptyFrame) {
-                fillP.color = Color.argb(70, 255, 20, 147)
+                // Like the outline on the card: a light tint, a dashed edge and a "+" (no solid block).
+                fillP.color = Color.argb(40, 255, 20, 147)
                 c.drawRect(box, fillP)
+                line.color = Color.argb(230, 255, 110, 199)
+                line.strokeWidth = maxOf(2f, box.width() / 120f)
+                line.pathEffect = android.graphics.DashPathEffect(floatArrayOf(line.strokeWidth * 3f, line.strokeWidth * 2f), 0f)
+                c.drawRect(box, line)
+                line.pathEffect = null
+                val arm = minOf(box.width(), box.height()) * 0.12f
+                c.drawLine(-arm, 0f, arm, 0f, line)
+                c.drawLine(0f, -arm, 0f, arm, line)
             } else {
                 // Moving the picture inside: the trimmed parts show faintly around the frame.
                 if (pan) { imgP.alpha = 80; c.drawBitmap(bmp, null, pr, imgP); imgP.alpha = (l.opacity.coerceIn(0f, 1f) * 255).toInt() }
