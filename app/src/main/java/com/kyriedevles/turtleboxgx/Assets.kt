@@ -63,7 +63,18 @@ class Assets(
     private val cacheDir: File,
     private val templateName: String? = null,
     private val templateDir: File? = null,
+    /** Templates the active one builds on (`base="name"`), nearest first: their pictures come after its own. */
+    parentTemplates: List<String> = emptyList(),
 ) {
+    /** A parent template's own pictures: its copied folder or zip beside [templateDir], and templates/<name>/ in the layout. */
+    private inner class Parent(val name: String) {
+        val dir: File? = templateDir?.parentFile?.let { File(it, name) }?.takeIf { it.isDirectory }
+        val index = HashMap<String, File>().also { m -> dir?.walkTopDown()?.filter { it.isFile }?.forEach { f -> m[f.relativeTo(dir).path.replace('\\', '/').lowercase()] = f } }
+        val zip: ZipFile? = templateDir?.parentFile?.let { File(it, "$name.zip") }?.takeIf { it.isFile }?.let { try { ZipFile(it) } catch (e: Exception) { null } }
+        val zipIndex = HashMap<String, String>().also { m -> zip?.entries()?.let { en -> while (en.hasMoreElements()) { val e = en.nextElement(); if (!e.isDirectory) m[e.name.lowercase()] = e.name } } }
+    }
+    private var parentsMade = false
+    private val parents: List<Parent> by lazy { parentsMade = true; parentTemplates.map { Parent(it) } }
     private val zip: ZipFile? = layoutZip?.takeIf { it.isFile }?.let { ZipFile(it) }
     private val dirIndex = HashMap<String, File>()
     private val tplIndex = HashMap<String, File>()
@@ -111,6 +122,14 @@ class Assets(
             val inner = "templates/${templateName.lowercase()}/$key"
             dirIndex[inner]?.let { return it.readBytes() }
             zip?.let { zz -> zipIndex[inner]?.let { a -> zz.getEntry(a)?.let { e -> return zz.getInputStream(e).use { it.readBytes() } } } }
+            // Then each template it builds on, nearest first.
+            for (p in parents) {
+                p.index[key]?.let { return it.readBytes() }
+                p.zip?.let { zz -> p.zipIndex[key]?.let { a -> zz.getEntry(a)?.let { e -> return zz.getInputStream(e).use { it.readBytes() } } } }
+                val pin = "templates/${p.name.lowercase()}/$key"
+                dirIndex[pin]?.let { return it.readBytes() }
+                zip?.let { zz -> zipIndex[pin]?.let { a -> zz.getEntry(a)?.let { e -> return zz.getInputStream(e).use { it.readBytes() } } } }
+            }
         }
         dirIndex[name.lowercase()]?.let { return it.readBytes() }
         val z = zip ?: return null
@@ -167,6 +186,7 @@ class Assets(
         try {
             tplZip?.close()
             zip?.close()
+            if (parentsMade) parents.forEach { it.zip?.close() }
         } catch (e: Exception) {
         }
     }

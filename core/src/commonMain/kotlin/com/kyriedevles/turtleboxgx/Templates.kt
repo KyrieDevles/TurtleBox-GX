@@ -27,6 +27,10 @@ import com.kyriedevles.turtleboxgx.xml.XNode
  * A blank-slate template replaces the base instead of patching it: `<template base="none" width height>` holding a
  * whole layout (`<data>`, `<bool>`, `<tiles>`, `<layout>`, …), or a plain `<style>` file (any standalone layout).
  * Nothing comes from the base layout; its pictures and fonts are still found after the template's own.
+ *
+ * `<template base="other">` patches on top of the template `other` (itself a patch or a blank slate) instead of the
+ * base layout; chains can go several deep (see [applyChain]). Its pictures are looked up in its own folder, then each
+ * template it builds on, nearest first. A missing or looping base falls back to the base layout with a note.
  */
 object Templates {
     class Info(val name: String, val label: String, val xml: String, val description: String = "", val author: String = "", val version: String = "")
@@ -60,6 +64,48 @@ object Templates {
     fun slug(s: String) = s.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
 
     private fun kids(e: XElement): List<XElement> = e.kids()
+
+    private fun baseOf(t: Info): String = try {
+        val r = parse(t.xml)
+        if (r.tagName == "template") r.getAttribute("base").trim() else ""
+    } catch (e: Exception) {
+        ""
+    }
+
+    private fun find(name: String, all: Map<String, Info>): Info? = all.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
+
+    /** The templates [name] builds on, nearest first (empty for one that patches the base layout or is a blank slate). */
+    fun parents(name: String, all: Map<String, Info>): List<String> {
+        val out = ArrayList<String>()
+        val seen = HashSet<String>()
+        var cur = find(name, all) ?: return out
+        seen.add(cur.name.lowercase())
+        while (true) {
+            val b = baseOf(cur)
+            if (b.isEmpty() || b.equals("none", ignoreCase = true)) break
+            val p = find(b, all) ?: break
+            if (!seen.add(p.name.lowercase())) break
+            out.add(p.name)
+            cur = p
+        }
+        return out
+    }
+
+    /** [t] on top of whatever it builds on: another template (`base="name"`), nothing (`base="none"`) or the base layout. */
+    fun applyChain(base: String, t: Info, all: Map<String, Info>, seen: Set<String> = emptySet()): Result {
+        val b = baseOf(t)
+        if (b.isEmpty() || b.equals("none", ignoreCase = true)) return apply(base, t)
+        val parent = find(b, all)
+        val here = seen + t.name.lowercase()
+        if (parent == null || parent.name.lowercase() in here) {
+            val r = apply(base, t)
+            val why = if (parent == null) "no template '$b'" else "'$b' leads back to itself"
+            return Result(r.xml, listOf("template ${t.name}: base $why, so it patches the base layout") + r.notes)
+        }
+        val pr = applyChain(base, parent, all, here)
+        val r = apply(pr.xml, t)
+        return Result(r.xml, pr.notes + r.notes)
+    }
 
     /** The template's own layout (blank slate), with its `is_<name>` flag set. */
     private fun blankSlate(base: String, t: Info, troot: XElement): Result {

@@ -85,8 +85,17 @@ class MainActivity : Activity() {
 
     private fun templateAssetDir(): File? = selectedTemplate.takeIf { it.isNotBlank() }?.let { File(filesDir, "tpl/$it") }
 
-    /** Copies templates/<name>/ (the template's own pictures) into app storage, only what changed. */
+    /** The templates the selected one builds on (`base="name"`), nearest first. */
+    private fun templateParents(): List<String> = selectedTemplate.takeIf { it.isNotBlank() }?.let { Templates.parents(it, templates) } ?: emptyList()
+
+    /** Copies the pictures of template [name] and of every template it builds on. */
     private fun syncTemplateAssets(name: String) {
+        if (name.isBlank()) return
+        for (n in listOf(name) + Templates.parents(name, templates)) syncOneTemplateAssets(n)
+    }
+
+    /** Copies templates/<name>/ (the template's own pictures) into app storage, only what changed. */
+    private fun syncOneTemplateAssets(name: String) {
         if (name.isBlank()) return
         try {
             val kids = templatesDoc?.listFiles() ?: return
@@ -126,7 +135,7 @@ class MainActivity : Activity() {
             return LayoutParser.parse(base).also { undefinedNames = NameCheck.undefined(base, it) }
         }
         val r = try {
-            Templates.apply(base, t)
+            Templates.applyChain(base, t, templates)
         } catch (e: Exception) {
             Templates.Result(base, listOf("template ${t.name}: ${e.javaClass.simpleName}: ${e.message}"))
         }
@@ -865,7 +874,7 @@ class MainActivity : Activity() {
         dockStructSig = struct
         val refs = ArrayList<TileRef>()
         val icons: Assets? = if (info.any { it.first.icon.contains('.') }) {
-            try { Assets(zipFile, state?.files ?: emptyMap(), cacheDir, selectedTemplate.ifBlank { null }, templateAssetDir()) } catch (e: Exception) { null }
+            try { Assets(zipFile, state?.files ?: emptyMap(), cacheDir, selectedTemplate.ifBlank { null }, templateAssetDir(), templateParents()) } catch (e: Exception) { null }
         } else {
             null
         }
@@ -1017,7 +1026,7 @@ class MainActivity : Activity() {
         NameStyleEditor(
             this, l, st, "style_il${layer.id}", { renderState(st) },
             { maps ->
-                val a = Assets(zipFile, st.files, cacheDir, selectedTemplate.ifBlank { null }, templateAssetDir())
+                val a = Assets(zipFile, st.files, cacheDir, selectedTemplate.ifBlank { null }, templateAssetDir(), templateParents())
                 try {
                     Renderer(l, Ctx(l, st.values), a, st.values).previewImage(maps, layer, 360, 110)
                 } finally {
@@ -1182,7 +1191,7 @@ class MainActivity : Activity() {
         val layer = if (inCanvas != null) ImageLayers.toWorld(layer0, inCanvas) else layer0
         if (layer.isCanvas && erase) return toast("The eraser works on pictures.")
         val groupBmp: Bitmap? = if (!layer.isCanvas) null else try {
-            val a = Assets(zipFile, st.files, cacheDir, selectedTemplate.ifBlank { null }, templateAssetDir())
+            val a = Assets(zipFile, st.files, cacheDir, selectedTemplate.ifBlank { null }, templateAssetDir(), templateParents())
             try { Renderer(l, Ctx(l, st.values), a, st.values).renderCanvasGroup(layer) } finally { a.close() }
         } catch (e: Throwable) {
             null
@@ -1195,7 +1204,7 @@ class MainActivity : Activity() {
         var boxH0 = layer.h
         val textBmp: Bitmap? = if (!layer.isText) null else try {
             syncText(l, st)
-            val a = Assets(zipFile, st.files, cacheDir, selectedTemplate.ifBlank { null }, templateAssetDir())
+            val a = Assets(zipFile, st.files, cacheDir, selectedTemplate.ifBlank { null }, templateAssetDir(), templateParents())
             try {
                 val rr = Renderer(l, Ctx(l, st.values), a, st.values)
                 val (b, size) = rr.renderTextLayer(layer, 2f)
@@ -1553,7 +1562,7 @@ class MainActivity : Activity() {
         if (key != layoutFontsFor) {
             layoutFontsFor = key
             layoutFonts = try {
-                Assets(z, emptyMap(), cacheDir, selectedTemplate.ifBlank { null }, templateAssetDir()).let { a -> try { a.fontFiles() } finally { a.close() } }
+                Assets(z, emptyMap(), cacheDir, selectedTemplate.ifBlank { null }, templateAssetDir(), templateParents()).let { a -> try { a.fontFiles() } finally { a.close() } }
             } catch (e: Exception) { emptyList() }
         }
         FontCatalog.layoutFonts = layoutFonts
@@ -1590,7 +1599,7 @@ class MainActivity : Activity() {
             layerPanel = { box -> overframePanel(box) },
             importFile = { kind, done -> importForEffects(kind, done) },
             loadBitmap = { path ->
-                val a = Assets(zipFile, st.files, cacheDir, selectedTemplate.ifBlank { null }, templateAssetDir())
+                val a = Assets(zipFile, st.files, cacheDir, selectedTemplate.ifBlank { null }, templateAssetDir(), templateParents())
                 try { a.bitmap(path) } finally { a.close() }
             },
             onTop = { topY ->
@@ -1604,7 +1613,7 @@ class MainActivity : Activity() {
                 cardView.invalidate()
             },
             namePreview = { maps, key ->
-                val a = Assets(zipFile, st.files, cacheDir, selectedTemplate.ifBlank { null }, templateAssetDir())
+                val a = Assets(zipFile, st.files, cacheDir, selectedTemplate.ifBlank { null }, templateAssetDir(), templateParents())
                 try {
                     val r = Renderer(l, Ctx(l, st.values), a, st.values)
                     // A text layer's style shows that layer's own first line, font and colour instead of "Card Name".
@@ -2230,7 +2239,7 @@ class MainActivity : Activity() {
             try {
                 var bmp: Bitmap = lastBmp!!
                 if (bmp.width != w) {
-                    val assets = Assets(z, st.files, cacheDir, selectedTemplate.ifBlank { null }, templateAssetDir())
+                    val assets = Assets(z, st.files, cacheDir, selectedTemplate.ifBlank { null }, templateAssetDir(), templateParents())
                     val r = Renderer(l, Ctx(l, st.values), assets, st.values)
                     val big = r.render(w / l.width)
                     val hh = if (w == 804) h else Math.round(w * l.height / l.width)
@@ -2760,7 +2769,7 @@ class MainActivity : Activity() {
             var newBoxes: Map<String, RectF> = emptyMap()
             try {
                 val ctx = Ctx(l, st.values)
-                assets = Assets(z, st.files, cacheDir, selectedTemplate.ifBlank { null }, templateAssetDir())
+                assets = Assets(z, st.files, cacheDir, selectedTemplate.ifBlank { null }, templateAssetDir(), templateParents())
                 val r = Renderer(l, ctx, assets, st.values)
                 r.hideLayerId = editingLayerId
                 r.probeName = TextProbe.name

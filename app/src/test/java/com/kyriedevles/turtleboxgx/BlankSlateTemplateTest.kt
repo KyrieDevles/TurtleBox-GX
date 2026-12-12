@@ -41,4 +41,30 @@ class BlankSlateTemplateTest {
         assertTrue(r.contains("is_other"))
         assertTrue(r.contains("width=\"500\""))
     }
+
+    @Test
+    fun baseNamesAnotherTemplate() {
+        val rush = Templates.info("rush", """<template label="Rush"><add><data name="rushonly" default="r"/></add></template>""")
+        val max = Templates.info("max", """<template label="Max" base="Rush"><add><data name="maxonly" default="m"/></add></template>""")
+        val all = mapOf("rush" to rush, "max" to max)
+        val r = Templates.applyChain(base, max, all)
+        assertTrue(r.xml.contains("basething"))
+        assertTrue(r.xml.contains("rushonly"))
+        assertTrue(r.xml.contains("maxonly"))
+        assertTrue(r.xml.contains("is_rush"))
+        assertTrue(r.xml.contains("is_max"))
+        assertEquals(listOf("rush"), Templates.parents("max", all))
+    }
+
+    @Test
+    fun loopsAndMissingBasesFallBack() {
+        val a = Templates.info("a", """<template base="b"/>""")
+        val b = Templates.info("b", """<template base="a"/>""")
+        val all = mapOf("a" to a, "b" to b)
+        val r = Templates.applyChain(base, a, all)
+        assertTrue(r.xml.contains("basething"))
+        assertTrue(r.notes.any { it.contains("leads back") })
+        val m = Templates.info("m", """<template base="nope"/>""")
+        assertTrue(Templates.applyChain(base, m, mapOf("m" to m)).notes.any { it.contains("no template 'nope'") })
+    }
 }
