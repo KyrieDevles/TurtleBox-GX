@@ -291,6 +291,36 @@ section.panel { position: relative; min-height: 0; display: flex; flex-direction
 .card-page, .page-other { min-width: 0; width: 100%; }
 @media (max-width: 960px) { aside.side { max-width: 100vw; } }
 
+/* ---- The app's look on computers too (the desktop layout stays: tiles left, card centre, menu right) ---- */
+body { background: #0b0a0c url("bg_wallpaper.jpg") center / cover fixed; }
+.shell { background: rgba(10, 8, 11, .35); }
+header.top { background: rgba(28, 18, 26, .86); }
+.brand { background: linear-gradient(90deg, #ff9cca, #ff4fa3 60%, #e0247a); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.loading .brand { color: var(--pink); background: none; }
+aside.side { background: rgba(22, 18, 22, .88); }
+section.panel { background: rgba(28, 24, 28, .94); }
+main.stage { background: transparent; }
+canvas.card { filter: drop-shadow(0 10px 18px rgba(0, 0, 0, .75)); }
+.status { color: var(--soft); }
+.page-other { background: rgba(14, 11, 14, .78); }
+
+/* Octagon buttons and tiles with the app's drop shadow: the cut shape lives in ::before (edge) and ::after
+   (fill), so a clip doesn't cut the shadow off. */
+.oct-btn, .tile { position: relative; clip-path: none; background: none; box-shadow: none; isolation: isolate; filter: drop-shadow(0 4px 5px rgba(0, 0, 0, .65)); }
+.oct-btn::before, .tile::before { content: ""; position: absolute; inset: 0; z-index: -2; background: var(--edge3); clip-path: var(--octx, var(--oct)); }
+.oct-btn::after, .tile::after { content: ""; position: absolute; inset: 1.5px; z-index: -1; background: linear-gradient(160deg, #4a2a3c, #2a1a24); clip-path: var(--octx, var(--oct)); }
+.oct-btn.plain::before { background: var(--edge2); }
+.oct-btn.plain::after { background: var(--field); }
+.oct-btn.hot::before, .oct-btn.hot::after { background: var(--hot); }
+.oct-btn.small { --octx: var(--oct8); clip-path: none; }
+.tile { --octx: var(--oct8); }
+.tile:hover::after { background: linear-gradient(160deg, #523044, #2e1e28); }
+.tile.on::before { background: var(--pink); }
+.tile.on::after { background: linear-gradient(160deg, #5a2a44, #2e1a26); }
+.tile.tpl::before { background: #6a4d7d; }
+.tile-icon .icon { width: 22px; height: 22px; }
+.tile-label { color: #fff; font-weight: 600; }
+
 /* ---- The Android app's look on phones (and narrow windows) ---- */
 .mob { display: none; }
 .icon { display: inline-flex; width: 22px; height: 22px; color: var(--pink); }
@@ -367,3 +397,5 @@ section.panel { position: relative; min-height: 0; display: flex; flex-direction
   .page-other { background: rgba(14, 11, 14, .78); }
   section.panel { background: rgba(26, 22, 26, .97); }
 }
+
+
