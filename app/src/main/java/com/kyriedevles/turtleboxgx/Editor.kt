@@ -709,6 +709,8 @@ class Editor(
                     line.addView(b, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                     thumbs[f.name] = thumb
                     refreshThumb(f.name)
+                    // The button's shadow reaches past this row: do not clip it.
+                    Theme.noClip(line)
                     into.addView(line, row())
                 }
                 f.type == "fontchoice" -> {
