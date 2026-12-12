@@ -360,7 +360,7 @@ class NewTextEngine(
             val (w, h) = pm.imageSize(ex)
             val run = pm.paintFor(st, em).textSize
             val step = w + em * run
-            val bmp = pm.imageOf(ex)
+            val bmp = pm.imageOf(ex)?.let { Downscale.forCanvas(c, ex.image!!, it, w, h) }
             if (bmp != null) {
                 val bottom = y - ex.imageY * run
                 val p = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
