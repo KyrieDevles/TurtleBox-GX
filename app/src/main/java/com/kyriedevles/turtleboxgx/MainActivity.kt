@@ -450,9 +450,23 @@ class MainActivity : Activity() {
             letterSpacing = 0.16f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
         }
-        name.post {
+        fun shade() {
             name.paint.shader = LinearGradient(0f, 0f, name.width.toFloat().coerceAtLeast(1f), 0f, Color.parseColor("#ff9bd0"), Theme.hot, Shader.TileMode.CLAMP)
             name.invalidate()
+        }
+        name.post { shade() }
+        // Shrinks to fit beside the header buttons (big Display size, narrow phones) instead of being cut off.
+        val fullPx = name.textSize
+        title.addOnLayoutChangeListener { _, l, _, r, _, ol, _, or_, _ ->
+            if (r - l == or_ - ol) return@addOnLayoutChangeListener
+            val avail = (r - l).toFloat()
+            if (avail <= 0f) return@addOnLayoutChangeListener
+            val probe = android.text.TextPaint(name.paint).apply { textSize = fullPx; shader = null }
+            val need = probe.measureText(name.text.toString().uppercase()) + dp(2)
+            val px = if (need <= avail) fullPx else (fullPx * avail / need).coerceAtLeast(fullPx * 0.5f)
+            if (kotlin.math.abs(px - name.textSize) > 0.5f) {
+                name.post { name.setTextSize(TypedValue.COMPLEX_UNIT_PX, px); name.post { shade() } }
+            }
         }
         title.addView(name)
         title.addView(label("v${versionName()}", 11f, Theme.muted).apply { includeFontPadding = false; setPadding(0, dp(3), 0, 0) })
