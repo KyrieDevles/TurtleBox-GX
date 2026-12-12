@@ -896,6 +896,8 @@ class Editor(
                     paint()
                     track(f.name)
                     commits.add { if (chosen != (state.values[f.name] ?: ctx.value(f.name))) state.values[f.name] = chosen }
+                    // The choices' shadows reach past the list: do not clip them.
+                    Theme.noClip(flow)
                     into.addView(flow, row())
                     iconName?.let { into.addView(it) }
                 }
