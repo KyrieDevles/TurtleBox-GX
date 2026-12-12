@@ -1456,8 +1456,29 @@ class Editor(
                 else { iv.setColorFilter(Theme.plane3, android.graphics.PorterDuff.Mode.SRC_IN); iv.alpha = 1f }
             }
         }
-        for ((label, v, oo) in cells) {
-            val pic = if (v == d.master) null else oo?.let { pictureFor(it.second) } // the master (Border) stays a labelled button
+        // With pictures: a square board, every picture at one shared scale (the same sizes relative to each other as
+        // on the card), pushed to the outer side of its cell so the set sits around the middle like on the card.
+        val picOf = cells.map { (_, v, oo) -> if (v == d.master) null else oo?.let { pictureFor(it.second) } }
+        val square = picOf.any { it != null }
+        val rows = (cells.size + cols - 1) / cols
+        val boardW = minOf(dp(220), activity.resources.displayMetrics.widthPixels - dp(96))
+        val cell = boardW / cols
+        val board = android.widget.FrameLayout(activity)
+        val maxDim = picOf.filterNotNull().maxOfOrNull { maxOf(it.width, it.height) }?.toFloat() ?: 1f
+        val picK = (cell - dp(8)) / maxDim
+        fun place(i: Int, v: View, w: Int, h: Int) {
+            val r = i / cols
+            val c = i % cols
+            val hg = when { cols > 1 && c == 0 -> Gravity.LEFT; cols > 1 && c == cols - 1 -> Gravity.RIGHT; else -> Gravity.CENTER_HORIZONTAL }
+            val vg = when { rows > 1 && r == 0 -> Gravity.TOP; rows > 1 && r == rows - 1 -> Gravity.BOTTOM; else -> Gravity.CENTER_VERTICAL }
+            val holder = android.widget.FrameLayout(activity)
+            holder.addView(v, android.widget.FrameLayout.LayoutParams(w, h, hg or vg).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) })
+            board.addView(holder, android.widget.FrameLayout.LayoutParams(cell, cell).apply { leftMargin = c * cell; topMargin = r * cell })
+            if (v.hasOnClickListeners()) holder.setOnClickListener { v.performClick() }
+        }
+        for ((i, triple) in cells.withIndex()) {
+            val (label, v, oo) = triple
+            val pic = picOf[i] // the master (Border) stays a labelled button
             if (oo != null && pic != null) {
                 val iv = android.widget.ImageView(activity).apply {
                     scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
@@ -1476,6 +1497,11 @@ class Editor(
                     }
                 }
                 pics.add(iv to v)
+                if (square) {
+                    iv.setPadding(0, 0, 0, 0)
+                    place(i, iv, maxOf(1, (pic.width * picK).toInt()), maxOf(1, (pic.height * picK).toInt()))
+                    continue
+                }
                 val lp = android.widget.GridLayout.LayoutParams(
                     android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED),
                     android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED, 1f),
@@ -1503,6 +1529,15 @@ class Editor(
                     live()
                 }
             }
+            if (square) {
+                // A labelled button (Border) or an empty slot in the middle of the board, a little inside its cell.
+                if (label.length > 2) tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                val inset = cell - dp(20)
+                val holder = android.widget.FrameLayout(activity)
+                holder.addView(tv, android.widget.FrameLayout.LayoutParams(inset, inset, Gravity.CENTER))
+                board.addView(holder, android.widget.FrameLayout.LayoutParams(cell, cell).apply { leftMargin = (i % cols) * cell; topMargin = (i / cols) * cell })
+                continue
+            }
             val lp = android.widget.GridLayout.LayoutParams(
                 android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED),
                 android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED, 1f),
@@ -1513,12 +1548,13 @@ class Editor(
         val dlg = AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
             .setTitle(d.desc?.takeIf { it.isNotBlank() } ?: d.name)
             .setView(ScrollView(activity).apply {
-                if (pics.isEmpty()) addView(grid) else {
-                    // Same frame as the picture rows (Evolve Factor slots).
-                    grid.background = Theme.bar(dp(11).toFloat(), dp(1).toFloat() * 1.5f, dp(4).toFloat())
-                    grid.setPadding(dp(8), dp(8), dp(8), dp(8))
-                    val wrap = LinearLayout(activity).apply { setPadding(dp(16), dp(10), dp(16), dp(12)) }
-                    wrap.addView(grid, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                if (!square) addView(grid) else {
+                    // A square board in the same frame as the picture rows (Evolve Factor slots), centred.
+                    board.background = Theme.bar(dp(11).toFloat(), dp(1).toFloat() * 1.5f, dp(4).toFloat())
+                    val pad = dp(6)
+                    board.setPadding(pad, pad, pad, pad)
+                    val wrap = LinearLayout(activity).apply { gravity = Gravity.CENTER_HORIZONTAL; setPadding(dp(16), dp(8), dp(16), dp(10)) }
+                    wrap.addView(board, LinearLayout.LayoutParams(cell * cols + pad * 2, cell * rows + pad * 2))
                     Theme.noClip(wrap)
                     addView(wrap)
                 }
