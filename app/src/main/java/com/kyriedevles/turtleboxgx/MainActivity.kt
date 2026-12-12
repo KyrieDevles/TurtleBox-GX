@@ -252,6 +252,13 @@ class MainActivity : Activity() {
         setOnClickListener { onClick() }
     }
 
+    /** The app's text ignores the phone's font size setting: sizes stay as designed (fontScale fixed at 1). */
+    override fun attachBaseContext(base: android.content.Context) {
+        val c = android.content.res.Configuration(base.resources.configuration)
+        c.fontScale = 1f
+        super.attachBaseContext(base.createConfigurationContext(c))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Theme.glass = prefs.getBoolean("bg_image", true)
