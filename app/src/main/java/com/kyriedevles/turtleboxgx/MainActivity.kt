@@ -1451,6 +1451,18 @@ class MainActivity : Activity() {
         val all0 = ImageLayers.read(st.values)
         val raw = all0.firstOrNull { it.id == id } ?: return after()
         val start = ImageLayers.parentOf(raw, all0)?.let { ImageLayers.toWorld(raw, it) } ?: raw
+        // Point text with Squeeze to width: the box is the squeeze width, on the side its Alignment anchors.
+        val tmk = TextLayers.tm(id)
+        val squeezeBox = raw.isText && TextLayers.isPoint(st.values, id) && st.values["squeeze_$tmk"] == "on"
+        if (squeezeBox) {
+            val sw = st.values["squeezew_$tmk"]?.toFloatOrNull()?.takeIf { it > 0f } ?: start.w
+            val anchor = when ((st.values["halign_$tmk"] ?: "").lowercase()) { "hcenter", "center", "justcenter" -> 1; "right", "justright" -> 2; else -> 0 }
+            val shift = when (anchor) { 0 -> (sw - start.w) / 2f; 2 -> (start.w - sw) / 2f; else -> 0f }
+            val a = Math.toRadians(start.rot.toDouble())
+            start.cx += (shift * Math.cos(a)).toFloat()
+            start.cy += (shift * Math.sin(a)).toFloat()
+            start.w = sw
+        }
         val rect = RectF(start.cx - start.w / 2f, start.cy - start.h / 2f, start.cx + start.w / 2f, start.cy + start.h / 2f)
         val ed = BoxEditor(rect, l.width, l.height)
         ed.rot = start.rot
@@ -1458,6 +1470,7 @@ class MainActivity : Activity() {
         var pending = false
         fun write(r: RectF) {
             val cur = ImageLayers.read(st.values)
+            if (squeezeBox) st.values["squeezew_$tmk"] = String.format(java.util.Locale.US, "%.2f", r.width()).trimEnd('0').trimEnd('.')
             cur.firstOrNull { it.id == id }?.let { c ->
                 c.w = r.width(); c.h = r.height()
                 val p = ImageLayers.parentOf(c, cur)

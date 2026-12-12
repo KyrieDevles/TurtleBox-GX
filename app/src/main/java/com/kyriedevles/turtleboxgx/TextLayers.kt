@@ -123,6 +123,9 @@ object TextLayers {
             pp.items.add("squeeze_$t" to "squeeze_$t")
             pp.items.add("squeezew_$t" to "squeezew_$t")
             pp.itemWhen["squeezew_$t"] = "'{{squeeze_$t}}' == 'on'"
+            // The squeeze box on the card (only its width counts), like box text's.
+            pp.items.add("box_$t" to "box_$t")
+            pp.itemWhen["box_$t"] = "'{{squeeze_$t}}' == 'on'"
             datas[pp.name] = pp
             val m = DataDef("layermenu_$t", null, "multi_select", l.name)
             for (k in ownKeys) m.items.add("${k}_$t" to "${k}_$t")
