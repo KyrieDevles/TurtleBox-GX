@@ -139,9 +139,9 @@ class WebRenderer(private val layout: Layout, private val ctx: Ctx, private val 
             c.clip()
         }
         if (fx != null) {
-            WebFx.drawBlock(c, dst, fx, curScale, layout, assets, recolor = false) { cc -> cc.drawImage(bmp, pic.left.toDouble(), pic.top.toDouble(), pic.width.toDouble(), pic.height.toDouble()) }
+            WebFx.drawBlock(c, dst, fx, curScale, layout, assets, recolor = false) { cc -> WebMip.draw(cc, l.file, bmp, 0.0, 0.0, 0.0, 0.0, pic.left.toDouble(), pic.top.toDouble(), pic.width.toDouble(), pic.height.toDouble()) }
         } else {
-            c.drawImage(bmp, pic.left.toDouble(), pic.top.toDouble(), pic.width.toDouble(), pic.height.toDouble())
+            WebMip.draw(c, l.file, bmp, 0.0, 0.0, 0.0, 0.0, pic.left.toDouble(), pic.top.toDouble(), pic.width.toDouble(), pic.height.toDouble())
         }
         c.restore()
         hits.add(Hit("layer:${l.id}", layerBounds(l, 0f to 0f, l.w to l.h)))
@@ -420,7 +420,7 @@ class WebRenderer(private val layout: Layout, private val ctx: Ctx, private val 
     }
 
     /** Where and how an image element's picture goes on this card. */
-    private class ImgGeo(val bmp: dynamic, val crop: Rect?, val rect: Rect, val dest: Rect, val clip: Boolean)
+    private class ImgGeo(val bmp: dynamic, val crop: Rect?, val rect: Rect, val dest: Rect, val clip: Boolean, val key: String = "")
 
     private fun imageGeo(e: Element, size: Rect4): ImgGeo {
         var rect = Rect(size.left, size.top, size.left + size.width, size.top + size.height)
@@ -459,7 +459,7 @@ class WebRenderer(private val layout: Layout, private val ctx: Ctx, private val 
             val h = sh * k
             dest = Rect(rect.centerX - w / 2f, rect.centerY - h / 2f, rect.centerX + w / 2f, rect.centerY + h / 2f)
         }
-        return ImgGeo(bmp, crop, rect, dest, crop != null && !fit)
+        return ImgGeo(bmp, crop, rect, dest, crop != null && !fit, key + "|" + (e.resolve("tint", ctx, null) ?: ""))
     }
 
     private fun paintPicture(c: dynamic, g: ImgGeo) {
@@ -472,8 +472,8 @@ class WebRenderer(private val layout: Layout, private val ctx: Ctx, private val 
             c.clip()
         }
         val cr = g.crop
-        if (cr != null) c.drawImage(bmp, cr.left.toDouble(), cr.top.toDouble(), cr.width.toDouble(), cr.height.toDouble(), g.dest.left.toDouble(), g.dest.top.toDouble(), g.dest.width.toDouble(), g.dest.height.toDouble())
-        else c.drawImage(bmp, g.dest.left.toDouble(), g.dest.top.toDouble(), g.dest.width.toDouble(), g.dest.height.toDouble())
+        if (cr != null) WebMip.draw(c, g.key, bmp, cr.left.toDouble(), cr.top.toDouble(), cr.width.toDouble(), cr.height.toDouble(), g.dest.left.toDouble(), g.dest.top.toDouble(), g.dest.width.toDouble(), g.dest.height.toDouble())
+        else WebMip.draw(c, g.key, bmp, 0.0, 0.0, 0.0, 0.0, g.dest.left.toDouble(), g.dest.top.toDouble(), g.dest.width.toDouble(), g.dest.height.toDouble())
         if (g.clip) c.restore()
     }
 

@@ -186,7 +186,13 @@ object App {
     fun buildLayout(): Promise<Unit> {
         val name = template
         val src = templates[name]
-        return (if (src != null) tplZip(name) else Promise.resolve<ZipReader?>(null)).then { tz ->
+        // The templates it builds on (base="name") and their zips, for pictures after its own.
+        val infosAll = LinkedHashMap<String, Templates.Info>()
+        for ((k, v) in templates) infosAll[k] = v.info
+        val parentNames = if (src != null) Templates.parents(name, infosAll) else emptyList()
+        val parentZips = ArrayList<Pair<String, ZipReader?>>()
+        val parentsLoaded: Promise<Unit> = parentNames.fold(Promise.resolve(Unit)) { acc, pn -> acc.then { tplZip(pn).then { z -> parentZips.add(Pair(pn, z)); Unit } }.unsafeCast<Promise<Unit>>() }
+        return parentsLoaded.then { if (src != null) tplZip(name) else Promise.resolve<ZipReader?>(null) }.then { tz ->
             try {
                 if (src == null) {
                     templateNotes = emptyList()
@@ -206,7 +212,7 @@ object App {
                 templateNotes = listOf("Layout problem: ${e.message}")
                 if (layout == null) layout = try { LayoutParser.parse(baseXml) } catch (e2: Throwable) { null }
             }
-            assets = WebAssets(layoutZip, state.files, name.ifBlank { null }, tz) { scheduleRender() }
+            assets = WebAssets(layoutZip, state.files, name.ifBlank { null }, tz, { scheduleRender() }, parentZips)
             refreshTemplateBtn()
         }
     }

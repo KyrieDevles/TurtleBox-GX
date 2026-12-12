@@ -14,7 +14,10 @@ class WebAssets(
     private val templateName: String? = null,
     private val templateZip: ZipReader? = null,
     var onReady: () -> Unit = {},
+    /** Templates the active one builds on (base="name"), nearest first, with their zips: looked in after its own. */
+    private val parents: List<Pair<String, ZipReader?>> = emptyList(),
 ) {
+    private val parentIndex: List<HashMap<String, String>> = parents.map { (_, z) -> HashMap<String, String>().also { m -> z?.entries?.keys?.forEach { m[it.lowercase()] = it } } }
     private val zipIndex = HashMap<String, String>()
     private val tplIndex = HashMap<String, String>()
     private val images = HashMap<String, dynamic>()
@@ -41,6 +44,11 @@ class WebAssets(
         if (templateName != null) {
             tplIndex[key]?.let { n -> templateZip!!.entries[n]?.let { return templateZip.read(it).then { b -> b } } }
             zipIndex["templates/${templateName.lowercase()}/$key"]?.let { n -> layoutZip!!.entries[n]?.let { return layoutZip.read(it).then { b -> b } } }
+            for ((i, pz) in parents.withIndex()) {
+                val z = pz.second
+                if (z != null) parentIndex[i][key]?.let { n -> z.entries[n]?.let { return z.read(it).then { b -> b } } }
+                zipIndex["templates/${pz.first.lowercase()}/$key"]?.let { n -> layoutZip!!.entries[n]?.let { return layoutZip.read(it).then { b -> b } } }
+            }
         }
         val actual = zipIndex[key] ?: return Promise.resolve(null)
         val e = layoutZip!!.entries[actual] ?: return Promise.resolve(null)
@@ -53,6 +61,7 @@ class WebAssets(
         if (setFiles.keys.any { it.equals(name, true) }) return true
         val key = name.lowercase()
         if (templateName != null && (key in tplIndex || "templates/${templateName.lowercase()}/$key" in zipIndex)) return true
+        if (templateName != null) for ((i, pz) in parents.withIndex()) if (key in parentIndex[i] || "templates/${pz.first.lowercase()}/$key" in zipIndex) return true
         return key in zipIndex
     }
 
@@ -92,12 +101,13 @@ class WebAssets(
     }
 
     /** Uses [canvas] for a picture until it is forgotten (the eraser's live result). */
-    fun override(raw: String, canvas: dynamic) { images[clean(raw)] = canvas }
+    fun override(raw: String, canvas: dynamic) { images[clean(raw)] = canvas; WebMip.forget(clean(raw)) }
 
     /** Forgets a picture (after the card's file changed). */
     fun forget(raw: String) {
         val n = clean(raw)
         images.remove(n)
+        WebMip.forget(n)
         missing.remove(n)
         missing.remove("$n (cannot decode)")
     }

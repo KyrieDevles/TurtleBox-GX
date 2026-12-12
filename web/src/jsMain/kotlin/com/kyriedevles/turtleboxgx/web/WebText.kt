@@ -482,7 +482,7 @@ class WebTextEngine(
                 val bottom = y - ex.imageY * run
                 for (k in 0 until (b - a)) {
                     val left = x + k * step
-                    c.drawImage(bmp, left.toDouble(), (bottom - h).toDouble(), w.toDouble(), h.toDouble())
+                    WebMip.draw(c, ex.image ?: "", bmp, 0.0, 0.0, 0.0, 0.0, left.toDouble(), (bottom - h).toDouble(), w.toDouble(), h.toDouble())
                     imageSink?.invoke(bmp, Rect(left, bottom - h, left + w, bottom))
                 }
             }
