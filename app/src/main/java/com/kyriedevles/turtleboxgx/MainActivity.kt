@@ -2213,12 +2213,13 @@ class MainActivity : Activity() {
         val cur = lastBmp ?: return toast("No card to save yet.")
         // Heights follow the layout's own shape (613.63 / 421 = the PSD's 1185 / 813), so nothing is stretched.
         val shape = layout?.let { it.height / it.width } ?: (1185f / 813f)
-        // The official proxy is always 804 x 1172.
-        val sizes = listOf(804 to 1172) + listOf(549, 561, 813, 1122, 1388, 1626).map { w -> w to Math.round(w * shape) }
+        // The official proxy is always 804 x 1172, but only for a card of the proxy's shape (anything else would stretch).
+        val proxy = Math.abs(shape - 1172f / 804f) < 0.01f
+        val sizes = (if (proxy) listOf(804 to 1172) else emptyList()) + listOf(549, 561, 813, 1122, 1388, 1626).map { w -> w to Math.round(w * shape) }
         // Layout size: one pixel per layout unit (a template written in pixels, e.g. 1920 × 1080, saves at exactly that).
         val lw = layout?.let { Math.round(it.width) } ?: cur.width
         val lh = layout?.let { Math.round(it.height) } ?: cur.height
-        val labels = arrayOf("Layout size ($lw × $lh)", "Preview size (${cur.width} × ${cur.height})") + sizes.mapIndexed { n, it -> "${it.first} × ${it.second}" + if (n == 0) "  (official proxy)" else "" }.toTypedArray()
+        val labels = arrayOf("Layout size ($lw × $lh)", "Preview size (${cur.width} × ${cur.height})") + sizes.mapIndexed { n, it -> "${it.first} × ${it.second}" + if (n == 0 && proxy) "  (official proxy)" else "" }.toTypedArray()
         ThemedBuilder(this).setTitle("Image size")
             .setItems(labels) { _, i ->
                 val w = when (i) { 0 -> lw; 1 -> cur.width; else -> sizes[i - 2].first }
