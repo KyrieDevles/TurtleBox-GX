@@ -23,6 +23,10 @@ import com.kyriedevles.turtleboxgx.xml.XNode
  * An element is found by its `id` attribute, or by the XML comment written just above it (lower-cased, spaces become `-`).
  * Several elements under the same comment are `name`, `name#2`, `name#3`, …; any element can also be addressed as `#N`
  * (its position among the layout's images and texts, starting at 0), which is fragile if the base is reordered.
+ *
+ * A blank-slate template replaces the base instead of patching it: `<template base="none" width height>` holding a
+ * whole layout (`<data>`, `<bool>`, `<tiles>`, `<layout>`, …), or a plain `<style>` file (any standalone layout).
+ * Nothing comes from the base layout; its pictures and fonts are still found after the template's own.
  */
 object Templates {
     class Info(val name: String, val label: String, val xml: String, val description: String = "", val author: String = "", val version: String = "")
@@ -30,9 +34,23 @@ object Templates {
 
     private fun parse(xml: String): XElement = MiniXml.parse(xml)
 
+    /** True for a template that is a whole layout of its own (see [apply]). */
+    fun isBlankSlate(xml: String): Boolean = try {
+        val r = parse(xml)
+        r.tagName == "style" || r.getAttribute("base").equals("none", ignoreCase = true)
+    } catch (e: Exception) {
+        false
+    }
+
     fun info(name: String, xml: String): Info {
         return try {
             val r = parse(xml)
+            if (r.tagName == "style") {
+                // A standalone layout: its <styleinfo> names it.
+                val si = r.kids().firstOrNull { it.tagName == "styleinfo" }
+                fun f(t: String) = si?.kids()?.firstOrNull { it.tagName == t }?.textContent()?.trim().orEmpty()
+                return Info(name, f("label").ifBlank { name }, xml, f("desc"), f("author"), f("version"))
+            }
             Info(name, r.getAttribute("label").ifBlank { name }, xml, r.getAttribute("description"), r.getAttribute("author"), r.getAttribute("version"))
         } catch (e: Exception) {
             Info(name, name, xml)
@@ -43,10 +61,38 @@ object Templates {
 
     private fun kids(e: XElement): List<XElement> = e.kids()
 
+    /** The template's own layout (blank slate), with its `is_<name>` flag set. */
+    private fun blankSlate(base: String, t: Info, troot: XElement): Result {
+        val root: XElement
+        if (troot.tagName == "style") {
+            root = troot
+        } else {
+            // <template base="none">: its children are the layout; its card size, or the base's.
+            root = XElement("style")
+            val b = try { parse(base) } catch (e: Exception) { null }
+            for (a in listOf("width", "height", "savename")) {
+                val v = troot.getAttribute(a).ifBlank { b?.getAttribute(a).orEmpty() }
+                if (v.isNotBlank()) root.setAttribute(a, v)
+            }
+            for (n in troot.children.toList()) root.appendChild(if (n is XElement) n.copy() else n)
+        }
+        val notes = ArrayList<String>()
+        if (root.kids().none { it.tagName == "layout" }) notes.add("template ${t.name}: no <layout> (a blank-slate template needs its own)")
+        val flag = "is_" + t.name.lowercase().replace(Regex("[^a-z0-9_]+"), "_")
+        root.kids().firstOrNull { it.tagName == "bool" && it.getAttribute("name") == flag }?.setAttribute("value", "true") ?: run {
+            val bl = XElement("bool")
+            bl.setAttribute("name", flag)
+            bl.setAttribute("value", "true")
+            root.insertBefore(bl, root.kids().firstOrNull { it.tagName == "layout" })
+        }
+        return Result(MiniXml.serialize(root), notes)
+    }
+
     fun apply(base: String, t: Info): Result {
+        val troot = parse(t.xml)
+        if (troot.tagName == "style" || troot.getAttribute("base").equals("none", ignoreCase = true)) return blankSlate(base, t, troot)
         val notes = ArrayList<String>()
         val root = parse(base)
-        val troot = parse(t.xml)
         for (a in listOf("width", "height")) if (troot.hasAttribute(a)) root.setAttribute(a, troot.getAttribute(a))
         val layoutEl = kids(root).firstOrNull { it.tagName == "layout" } ?: return Result(base, listOf("The base layout has no <layout>."))
 
