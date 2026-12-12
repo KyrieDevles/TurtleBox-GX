@@ -73,6 +73,9 @@ class LayersPanel(
     private val list = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; clipChildren = false }
     private val open = HashSet<String>()
 
+    /** Canvases whose layers are folded away (their rows hidden). */
+    private val folded = HashSet<String>()
+
     private fun layers() = ImageLayers.read(st.values)
 
     /** Redraws the card shortly after the last slider move, so opacity shows while dragging without piling up renders. */
@@ -295,10 +298,17 @@ class LayersPanel(
                 list.addView(elementRow(r.name, r.z), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = activity.dpx(6) })
             } else {
                 list.addView(layerRow(lay, ls), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = activity.dpx(6) })
-                if (lay.isCanvas) {
-                    for (k in ImageLayers.childrenOf(lay, ls).reversed()) {
-                        list.addView(layerRow(k, ls), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = activity.dpx(4); leftMargin = activity.dpx(22) })
+                val kids = if (lay.isCanvas && lay.id !in folded) ImageLayers.childrenOf(lay, ls) else emptyList()
+                if (kids.isNotEmpty()) {
+                    // The canvas's layers, front first, joined to it by a pink line; numbered by their order inside (1 = back).
+                    val wrap = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+                    wrap.addView(View(activity).apply { setBackgroundColor(PINK) }, LinearLayout.LayoutParams(activity.dpx(2), ViewGroup.LayoutParams.MATCH_PARENT))
+                    val col = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; clipChildren = false }
+                    for ((i, k) in kids.withIndex().reversed()) {
+                        col.addView(layerRow(k, ls, order = i + 1), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = activity.dpx(4) })
                     }
+                    wrap.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = activity.dpx(8) })
+                    list.addView(wrap, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = activity.dpx(2); leftMargin = activity.dpx(20) })
                 }
             }
         }
@@ -316,29 +326,55 @@ class LayersPanel(
      * One layer's row. [embedded]: the Artwork menu's copy of the overframe picture, which is shown and hidden by the
      * Overframe toggle, so it has no index, visibility dot or Duplicate. Delete removes the picture.
      */
-    private fun layerRow(l: Layer, all: List<Layer>, embedded: Boolean = false): View {
+    private fun layerRow(l: Layer, all: List<Layer>, embedded: Boolean = false, order: Int = 0): View {
         val isOpen = open.contains(l.id)
+        // A layer inside a canvas: a short one-line row with its order inside; tap it for its settings.
+        val compact = !embedded && ImageLayers.parentOf(l, all) != null
         val card = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(activity.dpx(10), activity.dpx(8), activity.dpx(10), activity.dpx(8))
-            background = Theme.card(activity.dpx(14).toFloat(), activity.dpx(4).toFloat(), activity.dpx(3).toFloat(), isOpen)
+            if (compact) {
+                setPadding(activity.dpx(8), activity.dpx(5), activity.dpx(8), activity.dpx(5))
+                background = if (isOpen) Theme.card(activity.dpx(12).toFloat(), activity.dpx(4).toFloat(), activity.dpx(3).toFloat(), true)
+                    else CutDrawable(intArrayOf(Theme.plane2), cutTR = activity.dpx(10).toFloat())
+            } else {
+                setPadding(activity.dpx(10), activity.dpx(8), activity.dpx(10), activity.dpx(8))
+                background = Theme.card(activity.dpx(14).toFloat(), activity.dpx(4).toFloat(), activity.dpx(3).toFloat(), isOpen)
+            }
         }
         val head = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        head.addView(activity.tv(if (isOpen) "▾" else "▸", 18f, PINK, true).apply {
-            gravity = Gravity.CENTER
-            setOnClickListener { if (isOpen) open.remove(l.id) else open.add(l.id); refresh() }
-        }, LinearLayout.LayoutParams(activity.dpx(28), activity.dpx(40)))
-        head.addView(thumb(l), LinearLayout.LayoutParams(activity.dpx(44), activity.dpx(44)))
-        val mid = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(activity.dpx(10), 0, activity.dpx(6), 0) }
-        mid.addView(activity.tv(l.name, 14f, Color.WHITE, true).apply { setSingleLine(true); ellipsize = android.text.TextUtils.TruncateAt.END })
-        val kind = when {
-            l.isText -> if (TextLayers.isPoint(st.values, l.id)) "Point text · " else "Box text · "
-            l.isFrame -> (if (st.files[l.file] == null) "Empty frame · " else "Frame · ${l.fit.replaceFirstChar { it.uppercase() }} · ")
-            l.isCanvas -> "Canvas · ${ImageLayers.childrenOf(l, all).size} layers · "
-            else -> ""
+        // What the row says under (or beside) the name: only what differs from the usual.
+        val extras = ArrayList<String>()
+        when {
+            l.isText -> extras.add(if (TextLayers.isPoint(st.values, l.id)) "Point text" else "Box text")
+            l.isFrame -> extras.add(if (st.files[l.file] == null) "Empty frame" else "Frame · ${l.fit.replaceFirstChar { it.uppercase() }}")
+            l.isCanvas -> ImageLayers.childrenOf(l, all).size.let { n -> extras.add("Canvas · $n layer${if (n == 1) "" else "s"}") }
         }
-        mid.addView(activity.tv(if (embedded) "Picture · ${(l.opacity * 100).toInt()}%" else kind + if (l.vis) "Visible · ${(l.opacity * 100).toInt()}%" else "Hidden", 11f, DIM))
-        head.addView(mid, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (!l.vis && !embedded) extras.add("Hidden")
+        if (l.opacity < 0.995f) extras.add("${(l.opacity * 100).toInt()}%")
+        val toggleOpen = { if (isOpen) open.remove(l.id) else open.add(l.id); refresh() }
+        if (compact) {
+            head.addView(activity.tv(order.toString(), 13f, PINK, true).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(activity.dpx(22), activity.dpx(32)))
+            head.addView(thumb(l), LinearLayout.LayoutParams(activity.dpx(30), activity.dpx(30)))
+            val mid = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(activity.dpx(8), 0, activity.dpx(4), 0) }
+            mid.addView(activity.tv(l.name, 13f, Color.WHITE, true).apply { setSingleLine(true); ellipsize = android.text.TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f))
+            if (extras.isNotEmpty()) mid.addView(activity.tv("  · " + extras.joinToString(" · "), 11f, DIM).apply { setSingleLine(true); ellipsize = android.text.TextUtils.TruncateAt.END })
+            head.addView(mid, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            head.setOnClickListener { toggleOpen() }
+        } else {
+            // A canvas: the arrow and the row fold its layers away; its own settings are behind the gear.
+            val chevOpen = if (l.isCanvas) l.id !in folded else isOpen
+            head.addView(activity.tv(if (chevOpen) "▾" else "▸", 18f, PINK, true).apply {
+                gravity = Gravity.CENTER
+                setOnClickListener { if (l.isCanvas) { if (!folded.remove(l.id)) folded.add(l.id); refresh() } else toggleOpen() }
+            }, LinearLayout.LayoutParams(activity.dpx(28), activity.dpx(40)))
+            head.addView(thumb(l), LinearLayout.LayoutParams(activity.dpx(44), activity.dpx(44)))
+            val mid = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(activity.dpx(10), 0, activity.dpx(6), 0) }
+            mid.addView(activity.tv(l.name, 14f, Color.WHITE, true).apply { setSingleLine(true); ellipsize = android.text.TextUtils.TruncateAt.END })
+            val sub = if (embedded) "Picture · ${(l.opacity * 100).toInt()}%" else extras.joinToString(" · ")
+            if (sub.isNotEmpty()) mid.addView(activity.tv(sub, 11f, DIM).apply { setSingleLine(true); ellipsize = android.text.TextUtils.TruncateAt.END })
+            head.addView(mid, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            if (l.isCanvas) head.setOnClickListener { if (!folded.remove(l.id)) folded.add(l.id); refresh() }
+        }
         val zBox = EditText(activity).apply {
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED
             setSingleLine(true)
@@ -366,7 +402,12 @@ class LayersPanel(
             setOnFocusChangeListener { _, f -> if (!f) apply() }
         }
         if (!embedded) {
-            head.addView(zBox, LinearLayout.LayoutParams(activity.dpx(58), activity.dpx(34)))
+            if (!compact) head.addView(zBox, LinearLayout.LayoutParams(activity.dpx(58), activity.dpx(34)))
+            if (l.isCanvas) {
+                // The canvas's own settings (index, opacity, Move, + Image / + Text…).
+                head.addView(activity.pillBtn("⚙", if (isOpen) Theme.onPink else PINK, isOpen) { toggleOpen() }.apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f) },
+                    LinearLayout.LayoutParams(activity.dpx(38), activity.dpx(34)).apply { leftMargin = activity.dpx(6) })
+            }
             head.addView(activity.tv(if (l.vis) "●" else "○", 20f, if (l.vis) PINK else Color.parseColor("#6f4a5f"), true).apply {
                 gravity = Gravity.CENTER
                 setOnClickListener {
@@ -384,7 +425,27 @@ class LayersPanel(
                 cur.firstOrNull { it.id == l.id }?.let(f)
                 save(cur)
             }
-            if (!embedded) {
+            if (compact) {
+                // Order inside the canvas: swap with the layer behind or in front.
+                fun shift(d: Int) {
+                    val cur = layers()
+                    val p = cur.firstOrNull { it.id == l.parent } ?: return
+                    val sib = ImageLayers.childrenOf(p, cur)
+                    sib.forEachIndexed { i, k -> k.z = (i + 1).toFloat() }
+                    val i = sib.indexOfFirst { it.id == l.id }
+                    val j = i + d
+                    if (i < 0 || j !in sib.indices) return
+                    sib[i].z = (j + 1).toFloat()
+                    sib[j].z = (i + 1).toFloat()
+                    save(cur)
+                    refresh()
+                }
+                val step = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                step.addView(activity.tv("Order in canvas", 12f, SOFT), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                step.addView(activity.pillBtn("▼ Back", PINK) { shift(-1) }, LinearLayout.LayoutParams(activity.dpx(78), activity.dpx(34)))
+                step.addView(activity.pillBtn("▲ Front", PINK) { shift(1) }, LinearLayout.LayoutParams(activity.dpx(78), activity.dpx(34)).apply { leftMargin = activity.dpx(8) })
+                card.addView(step, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = activity.dpx(8) })
+            } else if (!embedded) {
                 val step = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
                 step.addView(activity.tv("Index (higher = in front)", 12f, SOFT), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 step.addView(activity.pillBtn("−", PINK) { mut { it.z -= 1f }; refresh() }, LinearLayout.LayoutParams(activity.dpx(40), activity.dpx(34)))
