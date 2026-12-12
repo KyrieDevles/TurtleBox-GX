@@ -59,8 +59,10 @@ class LayersPanel(
     /** The layer's Eraser button: the edit window in erase-only mode. */
     private val startErase: (Layer, List<Layer>) -> Unit = { _, _ -> },
     private val addText: () -> Unit = {},
-    /** "+ Frame": an empty frame to put a picture into. */
+    /** "+ Frame": an Image frame or a Canvas. */
     private val addFrame: () -> Unit = {},
+    /** "+ Text" inside a canvas (its id). */
+    private val addTextIn: (String) -> Unit = {},
     private val editText: (Layer) -> Unit = {},
     /** Opens Layer Effects for an image layer. */
     private val editEffects: (Layer) -> Unit = {},
@@ -90,6 +92,13 @@ class LayersPanel(
             gravity = Gravity.CENTER
             typeface = Typeface.SERIF
             background = CutDrawable(intArrayOf(Color.BLACK), cutTR = activity.dpx(8).toFloat())
+        }
+        if (l.isCanvas) return activity.tv("▦", 22f, PINK, true).apply {
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                setColor(Theme.plane3)
+                setStroke(activity.dpx(1) * 2, PINK, activity.dpx(4).toFloat(), activity.dpx(3).toFloat())
+            }
         }
         if (l.isFrame && st.files[l.file] == null) return activity.tv("+", 22f, PINK, true).apply {
             gravity = Gravity.CENTER
@@ -269,10 +278,11 @@ class LayersPanel(
         list.removeAllViews()
         list.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         val ls = layers()
-        // Rows: layers and the layout's own elements, front (highest index) first.
+        // Rows: layers and the layout's own elements, front (highest index) first. A canvas's layers are listed
+        // under it, indented, front first.
         class Row(val z: Float, val layer: Layer?, val name: String)
         val rows = ArrayList<Row>()
-        ls.forEach { rows.add(Row(it.z, it, it.name)) }
+        ImageLayers.topLevel(ls).forEach { rows.add(Row(it.z, it, it.name)) }
         elementRows().forEach { rows.add(Row(it.second, null, it.first)) }
         rows.sortWith(compareByDescending<Row> { it.z }.thenBy { it.layer == null })
         list.addView(activity.tv("FRONT", 11f, Color.parseColor("#b98aa5"), true))
@@ -282,6 +292,11 @@ class LayersPanel(
                 list.addView(elementRow(r.name, r.z), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = activity.dpx(6) })
             } else {
                 list.addView(layerRow(lay, ls), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = activity.dpx(6) })
+                if (lay.isCanvas) {
+                    for (k in ImageLayers.childrenOf(lay, ls).reversed()) {
+                        list.addView(layerRow(k, ls), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = activity.dpx(4); leftMargin = activity.dpx(22) })
+                    }
+                }
             }
         }
         list.addView(activity.tv("BACK", 11f, Color.parseColor("#b98aa5"), true), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = activity.dpx(8) })
@@ -316,6 +331,7 @@ class LayersPanel(
         val kind = when {
             l.isText -> if (TextLayers.isPoint(st.values, l.id)) "Point text · " else "Box text · "
             l.isFrame -> (if (st.files[l.file] == null) "Empty frame · " else "Frame · ${l.fit.replaceFirstChar { it.uppercase() }} · ")
+            l.isCanvas -> "Canvas · ${ImageLayers.childrenOf(l, all).size} layers · "
             else -> ""
         }
         mid.addView(activity.tv(if (embedded) "Picture · ${(l.opacity * 100).toInt()}%" else kind + if (l.vis) "Visible · ${(l.opacity * 100).toInt()}%" else "Hidden", 11f, DIM))
@@ -403,9 +419,16 @@ class LayersPanel(
             val r1 = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
             r1.addView(activity.pillBtn("Move", PINK, true) { dlg?.dismiss(); dlg = null; startEdit(l, layers()) }, LinearLayout.LayoutParams(0, activity.dpx(38), 1f).apply { rightMargin = activity.dpx(4) })
             if (l.isText) r1.addView(activity.pillBtn("Text settings", PINK) { editText(l) }, LinearLayout.LayoutParams(0, activity.dpx(38), 1f).apply { leftMargin = activity.dpx(4) })
-            else r1.addView(activity.pillBtn(if (l.isFrame && st.files[l.file] == null) "Choose picture" else "Replace", PINK) { pickImage(l.id) }, LinearLayout.LayoutParams(0, activity.dpx(38), 1f).apply { leftMargin = activity.dpx(4) })
+            else if (!l.isCanvas) r1.addView(activity.pillBtn(if (l.isFrame && st.files[l.file] == null) "Choose picture" else "Replace", PINK) { pickImage(l.id) }, LinearLayout.LayoutParams(0, activity.dpx(38), 1f).apply { leftMargin = activity.dpx(4) })
             card.addView(r1, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = activity.dpx(10) })
-            if (!l.isText && !(l.isFrame && st.files[l.file] == null)) {
+            if (l.isCanvas) {
+                // New layers go straight into the canvas.
+                val rc = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+                rc.addView(activity.pillBtn("+  Image", PINK) { pickImage("canvas:" + l.id) }, LinearLayout.LayoutParams(0, activity.dpx(38), 1f).apply { rightMargin = activity.dpx(4) })
+                rc.addView(activity.pillBtn("+  Text", PINK) { addTextIn(l.id) }, LinearLayout.LayoutParams(0, activity.dpx(38), 1f).apply { leftMargin = activity.dpx(4) })
+                card.addView(rc, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = activity.dpx(8) })
+            }
+            if (!l.isText && !l.isCanvas && !(l.isFrame && st.files[l.file] == null)) {
                 val fxOn = (st.values["style_il${l.id}"] ?: "auto").substringBefore('|').let { it != "auto" && it.isNotBlank() }
                 val r3 = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
                 r3.addView(activity.pillBtn("Layer Effects" + if (fxOn) "  ●" else "", PINK) { dlg?.dismiss(); dlg = null; editEffects(l) },
@@ -424,7 +447,24 @@ class LayersPanel(
                 r2.addView(activity.pillBtn("Delete", Color.parseColor("#ff4d6d")) { delete(l) }, LinearLayout.LayoutParams(0, activity.dpx(38), 1f).apply { leftMargin = activity.dpx(4) })
             }
             card.addView(r2, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = activity.dpx(8) })
-            if (!embedded && l.kind == "image") {
+            val inside = ImageLayers.parentOf(l, all)
+            if (!embedded && inside != null) {
+                card.addView(activity.pillBtn("Move out of canvas", PINK) {
+                    val cur = layers()
+                    val c = cur.firstOrNull { it.id == l.id } ?: return@pillBtn
+                    val p = ImageLayers.parentOf(c, cur) ?: return@pillBtn
+                    val w = ImageLayers.toWorld(c, p)
+                    c.cx = w.cx; c.cy = w.cy; c.rot = w.rot
+                    c.parent = ""
+                    c.z = p.z + 0.5f
+                    save(cur)
+                    refresh()
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, activity.dpx(38)).apply { topMargin = activity.dpx(8) })
+            } else if (!embedded && !l.isCanvas && l.id != "overframe" && all.any { it.isCanvas }) {
+                card.addView(activity.pillBtn("Move into canvas…", PINK) { moveInto(l) },
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, activity.dpx(38)).apply { topMargin = activity.dpx(8) })
+            }
+            if (!embedded && l.kind == "image" && inside == null) {
                 // Make frame: the picture's current box becomes a frame, so it looks the same (Fit if it still has
                 // the picture's shape, Stretch if it was stretched).
                 card.addView(activity.pillBtn("Make frame", PINK) {
@@ -441,6 +481,26 @@ class LayersPanel(
             }
         }
         return card
+    }
+
+    /** Puts a layer into a canvas, where it stays where it is on the card (in front of the canvas's other layers). */
+    private fun moveInto(l: Layer) {
+        val canvases = layers().filter { it.isCanvas }
+        if (canvases.isEmpty()) return
+        fun go(p: Layer) {
+            val cur = layers()
+            val c = cur.firstOrNull { it.id == l.id } ?: return
+            ImageLayers.setLocal(c, p, c.cx, c.cy, c.rot)
+            c.parent = p.id
+            c.z = (ImageLayers.childrenOf(p, cur).maxOfOrNull { it.z } ?: 0f) + 1f
+            save(cur)
+            open.add(p.id)
+            refresh()
+        }
+        if (canvases.size == 1) return go(canvases[0])
+        ThemedBuilder(activity).setTitle("Move into which canvas?")
+            .setItems(canvases.map { it.name }.toTypedArray()) { _, i -> go(canvases[i]) }
+            .setNegativeButton("Cancel", null).show()
     }
 
     private fun rename(l: Layer) {
@@ -460,6 +520,24 @@ class LayersPanel(
     private fun duplicate(l: Layer) {
         val cur = layers()
         val src = cur.firstOrNull { it.id == l.id } ?: return
+        if (src.isCanvas) {
+            // A canvas is copied with its layers.
+            val nc = src.copy().apply { id = ImageLayers.newId(); name = src.name + " copy"; z = src.z + 1f }
+            cur.add(nc)
+            for (k in ImageLayers.childrenOf(src, cur)) {
+                val kc = k.copy().apply { id = ImageLayers.newId(); parent = nc.id }
+                if (k.isText) TextLayers.copyValues(st.values, k.id, kc.id) else {
+                    st.files[k.file]?.let { st.files[kc.file] = it }
+                    st.files[k.origFile]?.let { st.files[kc.origFile] = it }
+                    st.values["style_il${k.id}"]?.let { st.values["style_il${kc.id}"] = it }
+                }
+                cur.add(kc)
+            }
+            open.add(nc.id)
+            save(cur)
+            refresh()
+            return
+        }
         val c = src.copy()
         c.id = ImageLayers.newId()
         c.name = src.name + " copy"
@@ -478,6 +556,40 @@ class LayersPanel(
     }
 
     private fun delete(l: Layer) {
+        val kids = if (l.isCanvas) ImageLayers.childrenOf(l, layers()) else emptyList()
+        if (kids.isNotEmpty()) {
+            // A canvas with layers: delete them too, or keep them on the card where they are.
+            fun removeLayer(cur: MutableList<Layer>, x: Layer) {
+                cur.removeAll { it.id == x.id }
+                if (x.isText) TextLayers.removeValues(st.values, x.id) else st.values.remove("style_il${x.id}")
+                st.files.remove(x.file)
+                st.files.remove(x.origFile)
+            }
+            ThemedBuilder(activity).setTitle("Delete “${l.name}”?")
+                .setMessage("It has ${kids.size} layer${if (kids.size == 1) "" else "s"} inside.")
+                .setPositiveButton("Delete all") { _, _ ->
+                    val cur = layers()
+                    for (k in kids) removeLayer(cur, k)
+                    removeLayer(cur, l)
+                    save(cur)
+                    refresh()
+                }
+                .setNeutralButton("Keep layers") { _, _ ->
+                    val cur = layers()
+                    val p = cur.firstOrNull { it.id == l.id }
+                    if (p != null) for (k in cur.filter { it.parent == l.id }) {
+                        val w = ImageLayers.toWorld(k, p)
+                        k.cx = w.cx; k.cy = w.cy; k.rot = w.rot
+                        k.parent = ""
+                        k.z = p.z + 0.5f + k.z / 1000f
+                    }
+                    removeLayer(cur, l)
+                    save(cur)
+                    refresh()
+                }
+                .setNegativeButton("Cancel", null).show()
+            return
+        }
         ThemedBuilder(activity).setTitle("Delete “${l.name}”?")
             .setPositiveButton("Delete") { _, _ ->
                 val cur = layers()
@@ -623,8 +735,10 @@ class LayerEditWindow(
         fun add(row: LinearLayout, t: String, click: () -> Unit) = row.addView(small(t, click), LinearLayout.LayoutParams(0, activity.dpx(36), 1f).apply { setMargins(activity.dpx(2), 0, activity.dpx(2), 0) })
         add(b1, "−5°") { apply { it.rot -= 5f } }
         add(b1, "+5°") { apply { it.rot += 5f } }
-        add(b1, "Mirror") { apply { it.mx = !it.mx } }
-        add(b1, "Flip") { apply { it.fy = !it.fy } }
+        if (!l.isCanvas) {
+            add(b1, "Mirror") { apply { it.mx = !it.mx } }
+            add(b1, "Flip") { apply { it.fy = !it.fy } }
+        }
         // Skew (Photoshop's Edit > Transform > Skew): while on, the side handles slant the layer.
         val skewBtn = small("Skew") { }
         fun skewUi() {
@@ -633,12 +747,15 @@ class LayerEditWindow(
         }
         skewBtn.setOnClickListener { editor.skew = !editor.skew; skewUi(); editor.changed() }
         skewUi()
-        b1.addView(skewBtn, LinearLayout.LayoutParams(0, activity.dpx(36), 1f).apply { setMargins(activity.dpx(2), 0, activity.dpx(2), 0) })
+        if (!l.isCanvas) b1.addView(skewBtn, LinearLayout.LayoutParams(0, activity.dpx(36), 1f).apply { setMargins(activity.dpx(2), 0, activity.dpx(2), 0) })
         if (l.isText) {
             // Text is not a picture to fit: Centre puts it in the middle of the card, Reset takes off rotation,
             // skew, mirror and flip (its size is its Font Size, set in the text menu).
             add(b2, "Centre") { apply { it.cx = editor.cardW / 2f; it.cy = editor.cardH / 2f } }
             add(b2, "Reset") { apply { it.rot = 0f; it.skx = 0f; it.sky = 0f; it.mx = false; it.fy = false } }
+        } else if (l.isCanvas) {
+            // A canvas: its layers move with it; resizing it keeps them where they are.
+            add(b2, "Centre") { apply { it.cx = editor.cardW / 2f; it.cy = editor.cardH / 2f } }
         } else if (l.isFrame) {
             // A frame: how its picture sits in the box, and Pan to move the picture inside it (Fill).
             val modeBtns = ArrayList<Pair<TextView, String>>()

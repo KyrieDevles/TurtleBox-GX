@@ -320,6 +320,12 @@ class CardView(context: Context) : View(context) {
                 c.translate(dest.left, dest.top)
                 f.applyTo(c, k)
                 val r = RectF(-f.w * k / 2f, -f.h * k / 2f, f.w * k / 2f, f.h * k / 2f)
+                if (f.isCanvas) {
+                    // A canvas is always outlined on screen (its layers are in the card picture).
+                    c.drawRect(r, frameEdge)
+                    c.restore()
+                    continue
+                }
                 c.drawRect(r, frameFill)
                 c.drawRect(r, frameEdge)
                 val arm = minOf(r.width(), r.height()) * 0.12f

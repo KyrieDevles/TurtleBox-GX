@@ -985,7 +985,8 @@ class MainActivity : Activity() {
             startEdit = { layer, all -> beginLayerEdit(layer, all) },
             startErase = { layer, all -> beginLayerEdit(layer, all, erase = true) },
             addText = { addTextLayer() },
-            addFrame = { addFrameLayer() },
+            addFrame = { chooseFrameKind() },
+            addTextIn = { id -> addTextLayer(id) },
             onTop = { topY ->
                 if (topY < 0) {
                     cardView.insetBottom = 0
@@ -1056,16 +1057,18 @@ class MainActivity : Activity() {
     }
 
     /** Adds a point text layer in the middle of the card, in front of everything, and opens its settings. */
-    private fun addTextLayer() {
+    private fun addTextLayer(parent: String = "") {
         val l = layout ?: return
         val st = state ?: return
         val all = ImageLayers.read(st.values)
         val id = ImageLayers.newId()
         val top = maxOf(l.elements.maxOfOrNull { it.index } ?: 0f, all.maxOfOrNull { it.z } ?: 0f)
         val n = all.count { it.isText } + 1
-        val layer = Layer(id, "Text $n", top + 1f, kind = "text")
-        layer.cx = l.width / 2f
-        layer.cy = l.height / 2f
+        val canvas = all.firstOrNull { it.id == parent && it.isCanvas }
+        val layer = Layer(id, "Text $n", if (canvas != null) (ImageLayers.childrenOf(canvas, all).maxOfOrNull { it.z } ?: 0f) + 1f else top + 1f, kind = "text")
+        layer.cx = if (canvas != null) 0f else l.width / 2f
+        layer.cy = if (canvas != null) 0f else l.height / 2f
+        if (canvas != null) layer.parent = canvas.id
         layer.w = 120f
         layer.h = 30f
         all.add(layer)
@@ -1077,18 +1080,28 @@ class MainActivity : Activity() {
         openEditor("layermenu_" + TextLayers.tm(id))
     }
 
-    /** Adds an empty frame in the middle of the card, in front of everything; its picture is chosen from its row. */
-    private fun addFrameLayer() {
+    /** "+ Frame": an Image frame (one picture that fits into it) or a Canvas (layers inside it). */
+    private fun chooseFrameKind() {
+        ThemedBuilder(this).setTitle("Add a frame")
+            .setItems(arrayOf(
+                "Image frame\nHolds one picture: Fit, Fill or Stretch",
+                "Canvas\nHolds layers: they move inside it and are trimmed at its edge",
+            )) { _, i -> addFrameLayer(if (i == 0) "frame" else "canvas") }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    /** Adds an empty frame or canvas in the middle of the card, in front of everything. */
+    private fun addFrameLayer(kind: String = "frame") {
         val l = layout ?: return
         val st = state ?: return
         val all = ImageLayers.read(st.values)
         val top = maxOf(l.elements.maxOfOrNull { it.index } ?: 0f, all.maxOfOrNull { it.z } ?: 0f)
-        val n = all.count { it.isFrame } + 1
-        val layer = Layer(ImageLayers.newId(), "Frame $n", top + 1f, kind = "frame")
+        val n = all.count { it.kind == kind } + 1
+        val layer = Layer(ImageLayers.newId(), (if (kind == "canvas") "Canvas " else "Frame ") + n, top + 1f, kind = kind)
         layer.cx = l.width / 2f
         layer.cy = l.height / 2f
-        layer.w = l.width * 0.45f
-        layer.h = l.width * 0.45f
+        layer.w = l.width * (if (kind == "canvas") 0.6f else 0.45f)
+        layer.h = l.width * (if (kind == "canvas") 0.6f else 0.45f)
         all.add(layer)
         ImageLayers.write(st.values, all)
         renderState(st)
@@ -1102,7 +1115,17 @@ class MainActivity : Activity() {
         val all = ImageLayers.read(st.values)
         val (bw, bh) = ImageLayers.size(png)
         val existing = all.firstOrNull { it.id == replaceId }
-        if (existing != null) {
+        val canvas = replaceId?.takeIf { it.startsWith("canvas:") }?.let { id -> all.firstOrNull { it.id == id.removePrefix("canvas:") && it.isCanvas } }
+        if (canvas != null) {
+            // Into a canvas: fitted inside it, in its middle, in front of its other layers.
+            val layer = Layer(ImageLayers.newId(), "Layer ${all.size + 1}", (ImageLayers.childrenOf(canvas, all).maxOfOrNull { it.z } ?: 0f) + 1f)
+            val k = minOf(canvas.w / bw, canvas.h / bh)
+            layer.w = bw * k
+            layer.h = bh * k
+            layer.parent = canvas.id
+            st.files[layer.file] = png
+            all.add(layer)
+        } else if (existing != null) {
             st.files[existing.file] = png
             st.files.remove(existing.origFile)
             // A frame keeps its box; the new picture snaps into it.
@@ -1135,7 +1158,7 @@ class MainActivity : Activity() {
             val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
                 ?: throw IllegalArgumentException("That file is not an image.")
             // Cropping for a frame uses the frame's shape; otherwise the card's.
-            val frame = state?.let { s -> ImageLayers.read(s.values).firstOrNull { it.id == replaceId && it.isFrame } }
+            val frame = state?.let { s -> ImageLayers.read(s.values).firstOrNull { (it.id == replaceId && it.isFrame) || ("canvas:" + it.id == replaceId && it.isCanvas) } }
             val aspect = frame?.let { it.w / it.h } ?: (l.width / l.height)
             Cropper.show(this, bmp, bytes, bounds.outWidth, aspect, onCrop = { cropped ->
                 val out = java.io.ByteArrayOutputStream()
@@ -1149,9 +1172,19 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun beginLayerEdit(layer: Layer, all: List<Layer>, erase: Boolean = false, onFinish: () -> Unit = { openLayers() }) {
+    private fun beginLayerEdit(layer0: Layer, all: List<Layer>, erase: Boolean = false, onFinish: () -> Unit = { openLayers() }) {
         val l = layout ?: return
         val st = state ?: return
+        // A layer inside a canvas is edited on the card (its centre and turn there), and written back into the canvas.
+        val inCanvas = ImageLayers.parentOf(layer0, ImageLayers.read(st.values))
+        val layer = if (inCanvas != null) ImageLayers.toWorld(layer0, inCanvas) else layer0
+        if (layer.isCanvas && erase) return toast("The eraser works on pictures.")
+        val groupBmp: Bitmap? = if (!layer.isCanvas) null else try {
+            val a = Assets(zipFile, st.files, cacheDir, selectedTemplate.ifBlank { null }, templateAssetDir())
+            try { Renderer(l, Ctx(l, st.values), a, st.values).renderCanvasGroup(layer) } finally { a.close() }
+        } catch (e: Throwable) {
+            null
+        }
         // A text layer is moved as a picture of itself; point text that is scaled changes its Size px.
         var pointH = 0f
         var pointW = 0f
@@ -1187,8 +1220,8 @@ class MainActivity : Activity() {
         if (layer.isText && textBmp == null) return toast("Could not draw that text layer.")
         val empty = layer.isFrame && st.files[layer.file] == null
         if (empty && erase) return toast("Choose a picture for the frame first.")
-        val bytes = if (layer.isText || empty) ByteArray(0) else st.files[layer.file] ?: return toast("That layer has no picture.")
-        val bmp = textBmp ?: if (empty) Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888) else try {
+        val bytes = if (layer.isText || empty || layer.isCanvas) ByteArray(0) else st.files[layer.file] ?: return toast("That layer has no picture.")
+        val bmp = textBmp ?: groupBmp ?: if (empty || layer.isCanvas) Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888) else try {
             val (bw, bh) = ImageLayers.size(bytes)
             var sample = 1
             while (maxOf(bw, bh) / (sample * 2) >= 2048) sample *= 2
@@ -1202,6 +1235,13 @@ class MainActivity : Activity() {
             ed.emptyFrame = empty
             ed.lock = false // a frame is an area: its sides move freely
         }
+        if (layer.isCanvas) {
+            ed.canvasMode = groupBmp != null
+            ed.lock = false
+        }
+        ed.inCanvas = inCanvas
+        // Resizing a canvas keeps its layers where they are: what has been moved back so far (card px).
+        var shiftDone = 0f to 0f
         showTab(0)
         renderState(st)
         cardView.editor = ed
@@ -1256,6 +1296,18 @@ class MainActivity : Activity() {
                 cur.firstOrNull { it.id == layer.id }?.let { c ->
                     c.cx = layer.cx; c.cy = layer.cy; c.w = layer.w; c.h = layer.h; c.rot = layer.rot; c.mx = layer.mx; c.fy = layer.fy; c.skx = layer.skx; c.sky = layer.sky
                     c.fit = layer.fit; c.px = layer.px; c.py = layer.py
+                    ImageLayers.parentOf(c, cur)?.let { p -> ImageLayers.setLocal(c, p, layer.cx, layer.cy, layer.rot) }
+                    if (c.isCanvas) {
+                        val dx = ed.shiftX - shiftDone.first
+                        val dy = ed.shiftY - shiftDone.second
+                        if (dx != 0f || dy != 0f) {
+                            val a = Math.toRadians(-c.rot.toDouble())
+                            val lx = (dx * Math.cos(a) - dy * Math.sin(a)).toFloat()
+                            val ly = (dx * Math.sin(a) + dy * Math.cos(a)).toFloat()
+                            for (k in cur.filter { it.parent == c.id }) { k.cx -= lx; k.cy -= ly }
+                            shiftDone = ed.shiftX to ed.shiftY
+                        }
+                    }
                 }
                 ImageLayers.write(st.values, cur)
             },
@@ -1381,7 +1433,9 @@ class MainActivity : Activity() {
     private fun beginLayerBoxEdit(id: String, after: () -> Unit) {
         val l = layout ?: return after()
         val st = state ?: return after()
-        val start = ImageLayers.read(st.values).firstOrNull { it.id == id } ?: return after()
+        val all0 = ImageLayers.read(st.values)
+        val raw = all0.firstOrNull { it.id == id } ?: return after()
+        val start = ImageLayers.parentOf(raw, all0)?.let { ImageLayers.toWorld(raw, it) } ?: raw
         val rect = RectF(start.cx - start.w / 2f, start.cy - start.h / 2f, start.cx + start.w / 2f, start.cy + start.h / 2f)
         val ed = BoxEditor(rect, l.width, l.height)
         ed.rot = start.rot
@@ -1389,7 +1443,11 @@ class MainActivity : Activity() {
         var pending = false
         fun write(r: RectF) {
             val cur = ImageLayers.read(st.values)
-            cur.firstOrNull { it.id == id }?.let { c -> c.cx = r.centerX(); c.cy = r.centerY(); c.w = r.width(); c.h = r.height() }
+            cur.firstOrNull { it.id == id }?.let { c ->
+                c.w = r.width(); c.h = r.height()
+                val p = ImageLayers.parentOf(c, cur)
+                if (p != null) ImageLayers.setLocal(c, p, r.centerX(), r.centerY(), start.rot) else { c.cx = r.centerX(); c.cy = r.centerY() }
+            }
             ImageLayers.write(st.values, cur)
         }
         ed.onChange = {
@@ -2679,7 +2737,7 @@ class MainActivity : Activity() {
         val l = layout ?: return
         // Empty frames are only outlined on screen, never in the picture itself.
         cardView.cardW = l.width
-        cardView.emptyFrames = ImageLayers.read(st.values).filter { it.isFrame && it.vis && it.id != editingLayerId && st.files[it.file] == null }
+        cardView.emptyFrames = ImageLayers.read(st.values).filter { it.vis && it.id != editingLayerId && it.parent.isEmpty() && (it.isCanvas || (it.isFrame && st.files[it.file] == null)) }
         val z = zipFile
         migrateMaterials(l, st)
         syncText(l, st)
@@ -2700,11 +2758,12 @@ class MainActivity : Activity() {
                 val fits = ArrayList<AutoFit.Group>()
                 val editing = editingLayerId?.let { id -> ImageLayers.read(st.values).firstOrNull { it.id == id } }
                 if (editing != null) {
-                    r.splitZ = editing.z
+                    val ez = ImageLayers.parentOf(editing, ImageLayers.read(st.values))?.z ?: editing.z
+                    r.splitZ = ez
                     r.part = 1
                     val r2 = Renderer(l, ctx, assets, st.values)
                     r2.hideLayerId = editingLayerId
-                    r2.splitZ = editing.z
+                    r2.splitZ = ez
                     r2.part = 2
                     aboveBmp = r2.render(2f)
                     fits.addAll(r2.fitGroups)

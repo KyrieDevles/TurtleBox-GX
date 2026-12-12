@@ -39,6 +39,18 @@ class LayerEditor(val layer: Layer, bmp0: Bitmap, val cardW: Float, val cardH: F
     /** A frame with no picture yet: its box is shown tinted. */
     var emptyFrame = false
 
+    /**
+     * Editing a canvas: [bmp] is its layers in its frame over (−card width, −card height)…(card width, card height).
+     * Resizing keeps them where they are on the card (Photoshop artboards): [shiftX], [shiftY] add up how far the
+     * centre moved by resizing, on the card, so the layers can be moved back by as much.
+     */
+    var canvasMode = false
+    var shiftX = 0f
+    var shiftY = 0f
+
+    /** Editing a layer inside a canvas: the canvas (on the card). The layer is shown trimmed to it and snaps to it. */
+    var inCanvas: Layer? = null
+
     /** The Eraser window: the layer can't be moved, resized or turned, only erased. */
     var moveLocked = false
     var onChange: (() -> Unit)? = null
@@ -228,11 +240,37 @@ class LayerEditor(val layer: Layer, bmp0: Bitmap, val cardW: Float, val cardH: F
         c.save()
         c.clipRect(dest)
         c.save()
+        inCanvas?.let { p ->
+            // Inside a canvas: only the part within it shows (its outline is drawn below).
+            val path = android.graphics.Path()
+            val ph = listOf(-p.w / 2f to -p.h / 2f, p.w / 2f to -p.h / 2f, p.w / 2f to p.h / 2f, -p.w / 2f to p.h / 2f).map { world(p, it.first, it.second) }
+            path.moveTo(sx(ph[0].first), sy(ph[0].second))
+            for (i in 1..3) path.lineTo(sx(ph[i].first), sy(ph[i].second))
+            path.close()
+            c.clipPath(path)
+        }
         c.translate(dest.left, dest.top)
         l.applyTo(c, k)
         imgP.alpha = (l.opacity.coerceIn(0f, 1f) * 255).toInt()
         val box = RectF(-l.w * k / 2f, -l.h * k / 2f, l.w * k / 2f, l.h * k / 2f)
-        if (l.isFrame) {
+        if (canvasMode) {
+            // The canvas's layers stay put on the card while it is resized: offset by the resize shift so far.
+            var rx = shiftX
+            var ry = shiftY
+            if (mode == Mode.CORNER || mode == Mode.EDGE) { rx += l.cx - l0.cx; ry += l.cy - l0.cy }
+            val a = rad(-l.rot)
+            val lx = (rx * cos(a) - ry * sin(a)).toFloat()
+            val ly = (rx * sin(a) + ry * cos(a)).toFloat()
+            c.save()
+            c.clipRect(box)
+            c.drawBitmap(bmp, null, RectF((-cardW - lx) * k, (-cardH - ly) * k, (cardW - lx) * k, (cardH - ly) * k), imgP)
+            c.restore()
+            line.color = Color.argb(230, 255, 110, 199)
+            line.strokeWidth = maxOf(2f, box.width() / 160f)
+            line.pathEffect = android.graphics.DashPathEffect(floatArrayOf(line.strokeWidth * 3f, line.strokeWidth * 2f), 0f)
+            c.drawRect(box, line)
+            line.pathEffect = null
+        } else if (l.isFrame) {
             val pr = ImageLayers.picRect(l, bmp.width, bmp.height, k)
             if (emptyFrame) {
                 // Like the outline on the card: a light tint, a dashed edge and a "+" (no solid block).
@@ -279,6 +317,14 @@ class LayerEditor(val layer: Layer, bmp0: Bitmap, val cardW: Float, val cardH: F
             c.drawLine(sx(cardW / 2f), dest.top, sx(cardW / 2f), dest.bottom, line)
             c.drawLine(dest.left, sy(cardH / 2f), dest.right, sy(cardH / 2f), line)
         }
+        inCanvas?.let { p ->
+            val ph = listOf(-p.w / 2f to -p.h / 2f, p.w / 2f to -p.h / 2f, p.w / 2f to p.h / 2f, -p.w / 2f to p.h / 2f).map { world(p, it.first, it.second) }
+            line.color = Color.argb(230, 255, 110, 199)
+            line.strokeWidth = 1.5f * density
+            line.pathEffect = android.graphics.DashPathEffect(floatArrayOf(6f * density, 4f * density), 0f)
+            for (i in 0..3) c.drawLine(sx(ph[i].first), sy(ph[i].second), sx(ph[(i + 1) % 4].first), sy(ph[(i + 1) % 4].second), line)
+            line.pathEffect = null
+        }
         guideX?.let { line.color = Color.CYAN; line.strokeWidth = 2f; c.drawLine(sx(it), dest.top, sx(it), dest.bottom, line) }
         guideY?.let { line.color = Color.CYAN; line.strokeWidth = 2f; c.drawLine(dest.left, sy(it), dest.right, sy(it), line) }
         c.restore()
@@ -322,7 +368,14 @@ class LayerEditor(val layer: Layer, bmp0: Bitmap, val cardW: Float, val cardH: F
 
     // ---- touch ----
 
-    private fun targetsKey(horizontal: Boolean) = if (horizontal) floatArrayOf(0f, cardW / 2f, cardW) else floatArrayOf(0f, cardH / 2f, cardH)
+    private fun targetsKey(horizontal: Boolean): FloatArray {
+        val base = if (horizontal) floatArrayOf(0f, cardW / 2f, cardW) else floatArrayOf(0f, cardH / 2f, cardH)
+        val p = inCanvas ?: return base
+        // Inside a canvas: its edges and centre too (its bounds on the card when it is turned).
+        val pts = listOf(-p.w / 2f to -p.h / 2f, p.w / 2f to -p.h / 2f, p.w / 2f to p.h / 2f, -p.w / 2f to p.h / 2f).map { world(p, it.first, it.second) }
+        val vs = if (horizontal) pts.map { it.first } else pts.map { it.second }
+        return base + floatArrayOf(vs.min(), if (horizontal) p.cx else p.cy, vs.max())
+    }
 
     /** Nearest snap target for value [v]: card edges/centre first, then grid lines. Returns the delta or null. */
     private fun snapDelta(v: Float, horizontal: Boolean): Float? {
@@ -433,6 +486,7 @@ class LayerEditor(val layer: Layer, bmp0: Bitmap, val cardW: Float, val cardH: F
                 return true
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
+                if (canvasMode && (mode == Mode.CORNER || mode == Mode.EDGE)) { shiftX += l.cx - l0.cx; shiftY += l.cy - l0.cy }
                 if (mode == Mode.ERASE) cancelStroke()
                 if (eraser || moveLocked) {
                     // Erasing: a second finger only stops the stroke (zooming is the magnifier's job).
@@ -601,6 +655,7 @@ class LayerEditor(val layer: Layer, bmp0: Bitmap, val cardW: Float, val cardH: F
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (canvasMode && (mode == Mode.CORNER || mode == Mode.EDGE)) { shiftX += l.cx - l0.cx; shiftY += l.cy - l0.cy }
                 if (mode == Mode.ERASE) onStroke?.invoke() else if (mode != Mode.NONE) onCommit?.invoke()
                 mode = Mode.NONE
                 guideX = null

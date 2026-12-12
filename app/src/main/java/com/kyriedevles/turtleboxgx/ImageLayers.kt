@@ -36,8 +36,13 @@ class Layer(
     var fit: String = "fill",
     var px: Float = 0f,
     var py: Float = 0f,
+    /**
+     * The id of the canvas (kind "canvas") this layer is inside, or "". A layer in a canvas keeps its centre and turn
+     * in the canvas's own frame (centre 0, 0, unturned), so it moves and turns with the canvas and is trimmed at its edge.
+     */
+    var parent: String = "",
 ) {
-    fun copy() = Layer(id, name, z, vis, opacity, cx, cy, w, h, rot, mx, fy, kind, skx, sky, fit, px, py)
+    fun copy() = Layer(id, name, z, vis, opacity, cx, cy, w, h, rot, mx, fy, kind, skx, sky, fit, px, py, parent)
     /** The skew as matrix factors (x' = x + kx·y, y' = y + ky·x; y points down). */
     val kx: Float get() = -Math.tan(Math.toRadians(skx.toDouble())).toFloat()
     val ky: Float get() = -Math.tan(Math.toRadians(sky.toDouble())).toFloat()
@@ -60,6 +65,7 @@ class Layer(
     }
     val isText: Boolean get() = kind == "text"
     val isFrame: Boolean get() = kind == "frame"
+    val isCanvas: Boolean get() = kind == "canvas"
     val file: String get() = ImageLayers.file(id)
 
     /** The picture as it was before the first erasing, kept so the eraser's Restore brush can bring pixels back. */
@@ -83,7 +89,8 @@ object ImageLayers {
             if (p.size < 12) continue
             try {
                 out.add(Layer(p[0], p[1], p[2].toFloat(), p[3] == "1", p[4].toFloat(), p[5].toFloat(), p[6].toFloat(), p[7].toFloat(), p[8].toFloat(), p[9].toFloat(), p[10] == "1", p[11] == "1", p.getOrNull(12)?.ifBlank { null } ?: "image", p.getOrNull(13)?.toFloatOrNull() ?: 0f, p.getOrNull(14)?.toFloatOrNull() ?: 0f,
-                    p.getOrNull(15)?.ifBlank { null } ?: "fill", p.getOrNull(16)?.toFloatOrNull() ?: 0f, p.getOrNull(17)?.toFloatOrNull() ?: 0f))
+                    p.getOrNull(15)?.ifBlank { null } ?: "fill", p.getOrNull(16)?.toFloatOrNull() ?: 0f, p.getOrNull(17)?.toFloatOrNull() ?: 0f,
+                    p.getOrNull(18) ?: ""))
             } catch (e: NumberFormatException) {
             }
         }
@@ -98,6 +105,7 @@ object ImageLayers {
         values[KEY] = list.joinToString("\n") { l ->
             listOf(l.id, l.name.replace('\t', ' ').replace('\n', ' '), f(l.z), if (l.vis) "1" else "0", f(l.opacity), f(l.cx), f(l.cy), f(l.w), f(l.h), f(l.rot), if (l.mx) "1" else "0", if (l.fy) "1" else "0", l.kind).let {
                 when {
+                    l.parent.isNotEmpty() -> it + listOf(f(l.skx), f(l.sky), l.fit, f(l.px), f(l.py), l.parent)
                     l.isFrame -> it + listOf(f(l.skx), f(l.sky), l.fit, f(l.px), f(l.py))
                     l.skewed -> it + listOf(f(l.skx), f(l.sky))
                     else -> it
@@ -134,6 +142,40 @@ object ImageLayers {
         val left = -w / 2f - (pw - w) * (1f + l.px.coerceIn(-1f, 1f)) / 2f
         val top = -h / 2f - (ph - h) * (1f + l.py.coerceIn(-1f, 1f)) / 2f
         return android.graphics.RectF(left, top, left + pw, top + ph)
+    }
+
+    /** The canvas [l] is inside, if any (a missing canvas means the layer is on the card). */
+    fun parentOf(l: Layer, all: List<Layer>): Layer? =
+        if (l.parent.isEmpty()) null else all.firstOrNull { it.id == l.parent && it.isCanvas }
+
+    /** Layers on the card itself (not inside a canvas). */
+    fun topLevel(all: List<Layer>): List<Layer> = all.filter { parentOf(it, all) == null }
+
+    /** The layers inside canvas [c], back to front. */
+    fun childrenOf(c: Layer, all: List<Layer>): List<Layer> = all.filter { it.parent == c.id && !it.isCanvas }.sortedBy { it.z }
+
+    /** A copy of [l] (inside canvas [p]) with its centre and turn on the card. Canvases only move and turn. */
+    fun toWorld(l: Layer, p: Layer): Layer {
+        val a = Math.toRadians(p.rot.toDouble())
+        val cs = Math.cos(a).toFloat()
+        val sn = Math.sin(a).toFloat()
+        return l.copy().apply {
+            cx = p.cx + l.cx * cs - l.cy * sn
+            cy = p.cy + l.cx * sn + l.cy * cs
+            rot = p.rot + l.rot
+        }
+    }
+
+    /** Puts card centre and turn ([wx], [wy], [wrot]) into canvas [p]'s frame on [l]. */
+    fun setLocal(l: Layer, p: Layer, wx: Float, wy: Float, wrot: Float) {
+        val a = Math.toRadians(p.rot.toDouble())
+        val cs = Math.cos(a).toFloat()
+        val sn = Math.sin(a).toFloat()
+        val dx = wx - p.cx
+        val dy = wy - p.cy
+        l.cx = dx * cs + dy * sn
+        l.cy = -dx * sn + dy * cs
+        l.rot = wrot - p.rot
     }
 
     fun size(bytes: ByteArray): Pair<Int, Int> {

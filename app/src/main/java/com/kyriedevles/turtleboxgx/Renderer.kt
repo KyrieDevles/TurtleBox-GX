@@ -73,6 +73,12 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
         private set
     private var drawingLayer: Layer? = null
 
+    /** The canvas whose layers are being drawn (their positions are in its frame). */
+    private var curParent: Layer? = null
+
+    /** The text layer being drawn, on the card (for the highlight preview, which maps from its frame to the card). */
+    private fun probeLayerNow(): Layer? = drawingLayer?.let { d -> curParent?.let { ImageLayers.toWorld(d, it) } ?: d }
+
     /** Text boxes whose last lines did not fit and were hidden (Photoshop's overset text), for the status under the card. */
     val overset = ArrayList<String>()
 
@@ -102,7 +108,9 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
         curOvr = ovr
         fun idx(e: Element) = ovr[ElementOverrides.nameOf(e)]?.index ?: e.indexFor(ctx)
         val sorted = layout.elements.filter { part == 0 || (part == 1) == (idx(it) <= splitZ) }.sortedWith(compareBy<Element> { idx(it) }.thenBy { it.order })
-        val layers = ImageLayers.read(values).filter { it.vis && it.id != hideLayerId && (part == 0 || (part == 1) == (it.z <= splitZ)) }.sortedBy { it.z }
+        val allLayers = ImageLayers.read(values)
+        val layers = ImageLayers.topLevel(allLayers).filter { it.vis && it.id != hideLayerId && (part == 0 || (part == 1) == (it.z <= splitZ)) }.sortedBy { it.z }
+        fun drawLayer(c: Canvas, l: Layer) = if (l.isCanvas) drawCanvasGroup(c, l, allLayers) else this.drawLayer(c, l)
         var li = 0
         for (e in sorted) {
             while (li < layers.size && layers[li].z < idx(e)) drawLayer(c, layers[li++])
@@ -160,6 +168,44 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
         }
         c.restoreToCount(saved)
         drawn++
+    }
+
+    /** A canvas: its layers in its own frame, trimmed to its box, faded together by its opacity. */
+    private fun drawCanvasGroup(c: Canvas, cv: Layer, all: List<Layer>) {
+        val kids = ImageLayers.childrenOf(cv, all).filter { it.vis && it.id != hideLayerId }
+        if (kids.isEmpty()) return
+        val saved = c.save()
+        cv.applyTo(c)
+        c.clipRect(-cv.w / 2f, -cv.h / 2f, cv.w / 2f, cv.h / 2f)
+        val a = (cv.opacity.coerceIn(0f, 1f) * 255).toInt()
+        if (a < 255) c.saveLayerAlpha(-cv.w / 2f, -cv.h / 2f, cv.w / 2f, cv.h / 2f, a)
+        curParent = cv
+        try {
+            for (k in kids) if (k.isText) drawTextLayer(c, k) else drawLayer(c, k)
+        } finally {
+            curParent = null
+        }
+        c.restoreToCount(saved)
+        drawn++
+    }
+
+    /**
+     * A canvas's layers alone, unclipped, on a transparent picture covering its frame from (−card width, −card
+     * height) to (card width, card height) at scale 1: what is moved on the card while the canvas itself is edited.
+     */
+    fun renderCanvasGroup(cv: Layer): Bitmap {
+        curScale = 1f
+        val all = ImageLayers.read(values)
+        val bmp = Bitmap.createBitmap(Math.ceil(layout.width * 2.0).toInt(), Math.ceil(layout.height * 2.0).toInt(), Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.translate(layout.width, layout.height)
+        curParent = cv
+        try {
+            for (k in ImageLayers.childrenOf(cv, all).filter { it.vis }) if (k.isText) drawTextLayer(c, k) else drawLayer(c, k)
+        } finally {
+            curParent = null
+        }
+        return bmp
     }
 
     /** An image layer's Layer Effects (`style_il<id>` in the card), or null for none. */
@@ -312,7 +358,7 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
                 probeText = engine.engineText
                 probeOverset = false
                 probeBox = RectF(-l.w / 2f, -l.h / 2f, l.w / 2f, l.h / 2f)
-                probeLayer = drawingLayer
+                probeLayer = probeLayerNow()
             }
         }
         return tw to th
@@ -348,6 +394,7 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
         val m = android.graphics.Matrix()
         m.postTranslate(off.first, off.second)
         m.postConcat(l.matrix())
+        curParent?.let { m.postConcat(it.matrix()) }
         val r = RectF(-size.first / 2f, -size.second / 2f, size.first / 2f, size.second / 2f)
         m.mapRect(r)
         hits.add(Hit("layermenu_${TextLayers.tm(l.id)}", r))
@@ -852,7 +899,7 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
                 probeText = engine.engineText
                 probeOverset = engine.hiddenLines > 0
                 probeBox = RectF(size.left, size.top, size.left + size.width, size.top + size.height)
-                probeLayer = drawingLayer
+                probeLayer = probeLayerNow()
             }
         }
         drawn++
@@ -916,7 +963,7 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
                 probeText = engine.engineText
                 probeOverset = false
                 probeBox = RectF(size.left, size.top, size.left + size.width, size.top + size.height)
-                probeLayer = drawingLayer
+                probeLayer = probeLayerNow()
             }
         }
     }
