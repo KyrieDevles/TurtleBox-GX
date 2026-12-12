@@ -1285,6 +1285,9 @@ class Editor(
             refreshSel()
         }
 
+        // Buttons, bars and cards cast shadows past their own edges: no container inside the menu clips them (the
+        // scroll view below still hides what has scrolled out of view).
+        Theme.noClip(box)
         val scroll = object : ScrollView(activity) {
                 // Content may spill sideways (glow) but not into the top and bottom padding, where an off-screen row's glow would show without its row.
                 override fun dispatchDraw(canvas: android.graphics.Canvas) {
