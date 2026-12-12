@@ -256,6 +256,7 @@ class CanvasMetrics(
     private val extras: List<RunExtra> = emptyList(),
     private val fonts: (String) -> WebFont? = { null },
     private val boxHScale: Float = 1f,
+    private val images: (String) -> dynamic = { null },
 ) : Metrics {
     private val plain = base.copy().also { it.size = size; it.scaleX = scaleX }
     private val boxScaleX = scaleX
@@ -293,8 +294,33 @@ class CanvasMetrics(
         return p
     }
 
+    /** An inline picture's width and height in px at this size (see [RunExtra.image]). */
+    fun imageSize(ex: RunExtra): Pair<Float, Float> {
+        val run = ex.sizeAt(size)
+        val bmp: dynamic = imageOf(ex)
+        var aspect = 1f
+        if (bmp != null) {
+            val bw = (bmp.width as Number).toFloat()
+            val bh = (bmp.height as Number).toFloat()
+            if (bh > 0f) aspect = bw / bh
+        }
+        var w = ex.imageW * run
+        var h = ex.imageH * run
+        if (w <= 0f && h <= 0f) h = run
+        if (w <= 0f) w = h * aspect
+        if (h <= 0f) h = w / aspect
+        return w to h
+    }
+
+    fun imageOf(ex: RunExtra): dynamic {
+        val path = ex.image ?: return null
+        return images(path)
+    }
+
     override fun advance(text: String, from: Int, to: Int, style: Int, letterEm: Float): Float {
         val ex = extra(style)
+        // An inline picture: its own width (not squeezed by the box), plus the tracking after it.
+        if (ex?.image != null) return (to - from) * (imageSize(ex).first + letterEm * ex.sizeAt(size))
         if (ex == null || !ex.smallCaps) return Measure.width(paintFor(style, letterEm), text.substring(from, to))
         var w = 0f
         runsByCase(text, from, to) { a, b, lower ->
@@ -336,7 +362,10 @@ class WebTextEngine(
     private val fitSteps: List<FitStep> = emptyList(),
     private val squeezeLimits: List<Float> = emptyList(),
     private val fitPolicy: FitPolicy = FitPolicy(),
+    private val imageLookup: (String) -> dynamic = { null },
 ) {
+    /** Called for each inline picture drawn (picture, box in card px), e.g. for `<clipto>name:images</clipto>`. */
+    var imageSink: ((dynamic, Rect) -> Unit)? = null
     private val parsed = parseRich(rawText.replace("<br>", " ", ignoreCase = true))
     private val fixedLines = extractFixedLines(parsed.text, parsed.styles)
     private val text = fixedLines.text
@@ -362,7 +391,7 @@ class WebTextEngine(
         }
     }
 
-    private fun metrics(size: Float, scaleX: Float) = CanvasMetrics(paint, size, scaleX, parsed.extras, fontLookup, hs)
+    private fun metrics(size: Float, scaleX: Float) = CanvasMetrics(paint, size, scaleX, parsed.extras, fontLookup, hs, imageLookup)
 
     private fun makeCore(o: LayoutOptions) = LayoutCore(
         Source(text, styles, runSpecs, parsed.paras),
@@ -443,6 +472,22 @@ class WebTextEngine(
     }
 
     private fun drawRunPlain(c: dynamic, pm: CanvasMetrics, a: Int, b: Int, x: Float, y: Float, st: Int, em: Float, ex: RunExtra?): Float {
+        if (ex?.image != null) {
+            // Inline pictures: each one with its bottom on the baseline (raised by imageY em), then its tracking.
+            val (w, h) = pm.imageSize(ex)
+            val run = pm.paintFor(st, em).size
+            val step = w + em * run
+            val bmp: dynamic = pm.imageOf(ex)
+            if (bmp != null) {
+                val bottom = y - ex.imageY * run
+                for (k in 0 until (b - a)) {
+                    val left = x + k * step
+                    c.drawImage(bmp, left.toDouble(), (bottom - h).toDouble(), w.toDouble(), h.toDouble())
+                    imageSink?.invoke(bmp, Rect(left, bottom - h, left + w, bottom))
+                }
+            }
+            return step * (b - a)
+        }
         if (ex == null || !ex.smallCaps) {
             val p = pm.paintFor(st, em)
             val s = text.substring(a, b)

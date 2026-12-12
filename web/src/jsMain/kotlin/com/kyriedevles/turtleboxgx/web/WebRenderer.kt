@@ -1,5 +1,6 @@
 package com.kyriedevles.turtleboxgx.web
 
+import com.kyriedevles.turtleboxgx.BlendList
 import com.kyriedevles.turtleboxgx.Cond
 import com.kyriedevles.turtleboxgx.Ctx
 import com.kyriedevles.turtleboxgx.Element
@@ -68,6 +69,8 @@ class WebRenderer(private val layout: Layout, private val ctx: Ctx, private val 
         c.imageSmoothingQuality = "high"
         c.scale(scale.toDouble(), scale.toDouble())
         val ovr = ElementOverrides.read(values)
+        curOvr = ovr
+        inlineShapes.clear()
         fun idx(e: Element) = ovr[ElementOverrides.nameOf(e)]?.index ?: e.indexFor(ctx)
         val sorted = layout.elements.sortedWith(compareBy<Element> { idx(it) }.thenBy { it.order })
         val layers = ImageLayers.read(values).filter { it.vis && it.id != hideLayerId }.sortedBy { it.z }
@@ -173,10 +176,10 @@ class WebRenderer(private val layout: Layout, private val ctx: Ctx, private val 
         val opt = TextOptions(fontScale = 100f, letterSpace = tracking, hScale = hscale * 100f, leadingPx = lead, justifyMode = 0, trackAfter = true)
         val body = layerText(l).replace(Regex("<br>", RegexOption.IGNORE_CASE), "\n")
         val tall = 100000f
-        val probe = WebTextEngine(body, p, tall, tall, opt, ::fontLookup)
+        val probe = WebTextEngine(body, p, tall, tall, opt, ::fontLookup, imageLookup = inlineImage)
         probe.fit()
         val w = probe.naturalWidth.coerceAtLeast(p.size * 0.5f)
-        val engine = WebTextEngine(body, p, w + 0.01f, tall, opt, ::fontLookup)
+        val engine = WebTextEngine(body, p, w + 0.01f, tall, opt, ::fontLookup, imageLookup = inlineImage)
         engine.fit()
         val lines = body.split('\n').size
         val h = (p.descent - p.ascent) + (lines - 1) * lead
@@ -260,27 +263,89 @@ class WebRenderer(private val layout: Layout, private val ctx: Ctx, private val 
         return null
     }
 
-    private fun blendOf(e: Element): String? {
-        val v = ctx.sub(e.options["blend"] ?: return null).trim().lowercase().replace(" ", "").replace("_", "").replace("-", "")
-        return when (v) {
-            "multiply" -> "multiply"
-            "screen" -> "screen"
-            "overlay" -> "overlay"
-            "darken" -> "darken"
-            "lighten" -> "lighten"
-            "colordodge" -> "color-dodge"
-            "colorburn" -> "color-burn"
-            "hardlight" -> "hard-light"
-            "softlight" -> "soft-light"
-            "difference" -> "difference"
-            "exclusion" -> "exclusion"
-            "hue" -> "hue"
-            "saturation" -> "saturation"
-            "color", "colour" -> "color"
-            "luminosity" -> "luminosity"
-            "lineardodge", "add" -> "lighter"
-            else -> null
+    /** A blend name from `<blend>` (see BlendList) as a canvas composite operation; null = Normal. */
+    private fun modeOf(v: String): String? = when (v) {
+        "normal" -> "source-over"
+        "multiply" -> "multiply"
+        "screen" -> "screen"
+        "overlay" -> "overlay"
+        "darken" -> "darken"
+        "lighten" -> "lighten"
+        "colordodge" -> "color-dodge"
+        "colorburn" -> "color-burn"
+        "hardlight" -> "hard-light"
+        "softlight" -> "soft-light"
+        "difference" -> "difference"
+        "exclusion" -> "exclusion"
+        "hue" -> "hue"
+        "saturation" -> "saturation"
+        "color", "colour" -> "color"
+        "luminosity" -> "luminosity"
+        "lineardodge", "add" -> "lighter"
+        else -> null
+    }
+
+    /** Inline pictures each text element drew in this render (see `<clipto>name:images</clipto>`). */
+    private val inlineShapes = HashMap<Element, MutableList<Pair<dynamic, Rect>>>()
+
+    /** The picture an `<img=path>` text tag asks for: a card file or a layout file. */
+    private val inlineImage: (String) -> dynamic = { path -> assets.image(path.trim()) }
+
+    private var curOvr: Map<String, ElementOverrides.Ovr> = emptyMap()
+
+    /** The element `<clipto>` names: by its `id`, else by the comment above it ("artwork image" = `artwork-image`). */
+    private fun elementNamed(name: String): Element? {
+        val n = name.trim().lowercase()
+        return layout.elements.firstOrNull { it.attrs["id"]?.lowercase() == n }
+            ?: layout.elements.firstOrNull { it.label?.trim()?.lowercase()?.replace(Regex("\\s+"), "-") == n }
+    }
+
+    /** The elements a `<clipto>` value names: names separated by commas, or `prefix*` for every id starting with it. */
+    private fun elementsNamed(value: String): List<Element> {
+        val out = ArrayList<Element>()
+        for (part in value.split(',')) {
+            val n = part.trim().lowercase()
+            if (n.isEmpty()) continue
+            if (n.endsWith("*")) {
+                val pre = n.dropLast(1)
+                layout.elements.filterTo(out) { it.attrs["id"]?.lowercase()?.startsWith(pre) == true }
+            } else elementNamed(n)?.let { out.add(it) }
         }
+        return out.distinct()
+    }
+
+    /** Whether an element is drawn on this card (its `<visible>` holds and the Layers page does not hide it). */
+    private fun shown(e: Element): Boolean {
+        val vis = e.visible
+        if (vis != null && !Expr.eval(vis, ctx)) return false
+        return curOvr[ElementOverrides.nameOf(e)]?.hidden != true
+    }
+
+    private val tintCache = LinkedHashMap<String, dynamic>()
+
+    /** `<tint>#rrggbb</tint>`: the picture dyed as ygocarder dyes foil (greyscale, colour with Overlay, its own shape). */
+    private fun tinted(e: Element, key: String, bmp: dynamic): dynamic {
+        val t = (e.resolve("tint", ctx, null) ?: "").trim().removePrefix("#")
+        if (!Regex("[0-9a-fA-F]{6}").matches(t)) return bmp
+        val hit: dynamic = tintCache["$key|$t"]
+        if (hit != null) return hit
+        val w = bmp.width as Int
+        val h = bmp.height as Int
+        val out = document.createElement("canvas")
+        out.width = w
+        out.height = h
+        val cv = out.getContext("2d")
+        cv.filter = "grayscale(1)"
+        cv.drawImage(bmp, 0.0, 0.0)
+        cv.filter = "none"
+        cv.globalCompositeOperation = "overlay"
+        cv.fillStyle = "#$t"
+        cv.fillRect(0.0, 0.0, w.toDouble(), h.toDouble())
+        cv.globalCompositeOperation = "destination-in"
+        cv.drawImage(bmp, 0.0, 0.0)
+        if (tintCache.size >= 6) tintCache.remove(tintCache.keys.first())
+        tintCache["$key|$t"] = out
+        return out
     }
 
     private fun cardOpacity(e: Element): Float? {
@@ -298,19 +363,16 @@ class WebRenderer(private val layout: Layout, private val ctx: Ctx, private val 
         return if (p.size == 4 && p[2] > 0f && p[3] > 0f) Rect4(p[0], p[1], p[2], p[3]) else null
     }
 
-    private fun drawImage(c: dynamic, e: Element) {
-        val size = pick(e.sizes) ?: return
+    /** Where and how an image element's picture goes on this card. */
+    private class ImgGeo(val bmp: dynamic, val crop: Rect?, val rect: Rect, val dest: Rect, val clip: Boolean)
+
+    private fun imageGeo(e: Element, size: Rect4): ImgGeo {
         var rect = Rect(size.left, size.top, size.left + size.width, size.top + size.height)
-        val click = e.resolve("click", ctx)
-        e.resolve("background", ctx)?.let { bg ->
-            val css = cssColor(bg, "")
-            if (css.isNotEmpty()) { c.fillStyle = css; c.fillRect(rect.left.toDouble(), rect.top.toDouble(), rect.width.toDouble(), rect.height.toDouble()) }
-        }
-        val src = pick(e.srcs)
-        if (src == null) { click?.let { hits.add(Hit(it, rect)) }; return }
-        val name = ctx.sub(src)
-        val bmp = assets.image(name)
-        if (bmp == null) { click?.let { hits.add(Hit(it, rect)) }; return }
+        val src = pick(e.srcs) ?: return ImgGeo(null, null, rect, rect, false)
+        val key = ctx.sub(src)
+        val raw: dynamic = assets.image(key)
+        if (raw == null) return ImgGeo(null, null, rect, rect, false)
+        val bmp: dynamic = tinted(e, key, raw)
         val bw = (bmp.width as Int).toFloat()
         val bh = (bmp.height as Int).toFloat()
         var dest = rect
@@ -341,18 +403,89 @@ class WebRenderer(private val layout: Layout, private val ctx: Ctx, private val 
             val h = sh * k
             dest = Rect(rect.centerX - w / 2f, rect.centerY - h / 2f, rect.centerX + w / 2f, rect.centerY + h / 2f)
         }
-        c.save()
-        blendOf(e)?.let { c.globalCompositeOperation = it.asDynamic() }
-        if (crop != null && !fit) {
+        return ImgGeo(bmp, crop, rect, dest, crop != null && !fit)
+    }
+
+    private fun paintPicture(c: dynamic, g: ImgGeo) {
+        val bmp: dynamic = g.bmp
+        if (bmp == null) return
+        if (g.clip) {
+            c.save()
             c.beginPath()
-            c.rect(rect.left.toDouble(), rect.top.toDouble(), rect.width.toDouble(), rect.height.toDouble())
+            c.rect(g.rect.left.toDouble(), g.rect.top.toDouble(), g.rect.width.toDouble(), g.rect.height.toDouble())
             c.clip()
         }
-        if (crop != null) c.drawImage(bmp, crop.left.toDouble(), crop.top.toDouble(), crop.width.toDouble(), crop.height.toDouble(), dest.left.toDouble(), dest.top.toDouble(), dest.width.toDouble(), dest.height.toDouble())
-        else c.drawImage(bmp, dest.left.toDouble(), dest.top.toDouble(), dest.width.toDouble(), dest.height.toDouble())
-        c.restore()
-        if (crop != null && !fit) dest = rect
-        click?.let { hits.add(Hit(it, dest)) }
+        val cr = g.crop
+        if (cr != null) c.drawImage(bmp, cr.left.toDouble(), cr.top.toDouble(), cr.width.toDouble(), cr.height.toDouble(), g.dest.left.toDouble(), g.dest.top.toDouble(), g.dest.width.toDouble(), g.dest.height.toDouble())
+        else c.drawImage(bmp, g.dest.left.toDouble(), g.dest.top.toDouble(), g.dest.width.toDouble(), g.dest.height.toDouble())
+        if (g.clip) c.restore()
+    }
+
+    /** Draws an element's background and picture plainly, as the shape another element is clipped to. */
+    private fun drawShape(c: dynamic, e: Element) {
+        val size = pick(e.sizes) ?: return
+        val g = imageGeo(e, size)
+        e.resolve("background", ctx)?.let { bg ->
+            val css = cssColor(bg, "")
+            if (css.isNotEmpty()) { c.fillStyle = css; c.fillRect(g.rect.left.toDouble(), g.rect.top.toDouble(), g.rect.width.toDouble(), g.rect.height.toDouble()) }
+        }
+        paintPicture(c, g)
+    }
+
+    private fun drawImage(c: dynamic, e: Element) {
+        // <clipto>: drawn only where the named elements (or a text element's inline pictures, "name:images") are.
+        val clipName = e.resolve("clipto", ctx, null)?.trim()?.takeIf { it.isNotEmpty() }
+        val parts = clipName?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
+        val imageClips = parts.filter { it.endsWith(":images", ignoreCase = true) }
+            .flatMap { n -> elementsNamed(n.dropLast(7)).filter { it !== e && shown(it) }.flatMap { inlineShapes[it] ?: emptyList() } }
+        val elementNames = parts.filterNot { it.endsWith(":images", ignoreCase = true) }.joinToString(",")
+        val targets = if (elementNames.isEmpty()) emptyList() else elementsNamed(elementNames).filter { it !== e && shown(it) }
+        if (clipName != null && targets.isEmpty() && imageClips.isEmpty()) return
+        val target = targets.firstOrNull()
+        var imageBox: Rect? = null
+        for ((_, r) in imageClips) {
+            val ib = imageBox
+            imageBox = if (ib == null) Rect(r.left, r.top, r.right, r.bottom) else Rect(minOf(ib.left, r.left), minOf(ib.top, r.top), maxOf(ib.right, r.right), maxOf(ib.bottom, r.bottom))
+        }
+        val ibx = imageBox
+        val size = pick(e.sizes) ?: target?.let { pick(it.sizes) } ?: ibx?.let { Rect4(it.left, it.top, it.width, it.height) } ?: return
+        val g = imageGeo(e, size)
+        val click = e.resolve("click", ctx)
+        e.resolve("background", ctx)?.let { bg ->
+            val css = cssColor(bg, "")
+            if (css.isNotEmpty()) { c.fillStyle = css; c.fillRect(g.rect.left.toDouble(), g.rect.top.toDouble(), g.rect.width.toDouble(), g.rect.height.toDouble()) }
+        }
+        if (g.bmp == null) {
+            click?.let { hits.add(Hit(it, g.rect)) }
+            return
+        }
+        // <blend>: one mode, or a list drawn once per entry ("color-dodge 66, multiply 64").
+        val steps = BlendList.parse(e.resolve("blend", ctx, null)).ifEmpty { listOf(BlendList.Step("normal", 1f)) }
+        val baseAlpha = (c.globalAlpha as Number).toDouble()
+        for (st in steps) {
+            c.save()
+            c.globalAlpha = baseAlpha * st.opacity
+            modeOf(st.mode)?.let { c.globalCompositeOperation = it }
+            if (target != null || imageClips.isNotEmpty()) {
+                // The clip shape and the picture inside it, made on their own canvas, then put on the card with
+                // this step's blend and opacity.
+                val main = c.canvas
+                val off = document.createElement("canvas")
+                off.width = main.width
+                off.height = main.height
+                val oc = off.getContext("2d")
+                oc.imageSmoothingQuality = "high"
+                oc.setTransform(c.getTransform())
+                for (t in targets) drawShape(oc, t)
+                for ((b, r) in imageClips) oc.drawImage(b, r.left.toDouble(), r.top.toDouble(), r.width.toDouble(), r.height.toDouble())
+                oc.globalCompositeOperation = "source-in"
+                paintPicture(oc, g)
+                c.setTransform(1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+                c.drawImage(off, 0.0, 0.0)
+            } else paintPicture(c, g)
+            c.restore()
+        }
+        click?.let { hits.add(Hit(it, if (g.clip) g.rect else g.dest)) }
         drawn++
     }
 
@@ -468,7 +601,8 @@ class WebRenderer(private val layout: Layout, private val ctx: Ctx, private val 
             drawn++
             return
         }
-        val engine = WebTextEngine(body, paint, size.width, size.height, opt, ::fontLookup, steps, squeeze, policy)
+        val engine = WebTextEngine(body, paint, size.width, size.height, opt, ::fontLookup, steps, squeeze, policy, inlineImage)
+        engine.imageSink = { b, r -> inlineShapes.getOrPut(e) { ArrayList() }.add(Pair(b, r)) }
         val used = engine.fit()
         if (js("typeof window !== \"undefined\" && window.tbxDebug === true") == true) console.log("fit", e.label ?: "", size.width, size.height, used, engine.usedValues()?.joinToString(","), opt.condense, opt.fitMode, paint.size)
         publishFit(e, opt, engine, steps.size)
@@ -517,7 +651,7 @@ class WebRenderer(private val layout: Layout, private val ctx: Ctx, private val 
             indentLeft = 0f, indentRight = 0f, indentFirst = 0f, spaceBefore = 0f, spaceAfter = 0f, hideOverflow = false,
         )
         val tall = 100000f
-        val probe = WebTextEngine(body, paint, tall, tall, base, ::fontLookup)
+        val probe = WebTextEngine(body, paint, tall, tall, base, ::fontLookup, imageLookup = inlineImage)
         probe.fit()
         val natural = probe.naturalWidth
         val hs0 = base.hScale.takeIf { it > 0f } ?: 100f
@@ -525,7 +659,8 @@ class WebRenderer(private val layout: Layout, private val ctx: Ctx, private val 
         val opt = base.copy(hScale = hs0 * squeeze)
         val bw = maxOf(size.width, natural * squeeze) + 0.01f
         val left = size.left + (size.width - bw) * h / 2f
-        val engine = WebTextEngine(body, paint, bw, tall, opt, ::fontLookup)
+        val engine = WebTextEngine(body, paint, bw, tall, opt, ::fontLookup, imageLookup = inlineImage)
+        engine.imageSink = { b, r -> inlineShapes.getOrPut(e) { ArrayList() }.add(Pair(b, r)) }
         engine.fit()
         val sp = paint.copy().also { it.size = paint.size * base.fontScale / 100f }
         val baseline = size.top + (size.height - (sp.bottom - sp.top)) * v - sp.top
