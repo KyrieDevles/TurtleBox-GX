@@ -140,18 +140,48 @@ object TextLayers {
     private fun convertToBox(values: MutableMap<String, String>) {
         val all = ImageLayers.read(values)
         var changed = false
+        // Point and box text each keep their own character sizes (box text's fitting changes Size, Scale…), so
+        // switching back gives the text as it was in that mode. Saved as "a|b|…" in the order of [modeKeys]; "" = unset.
+        fun snap(t: String) = modeKeys.joinToString("|") { k -> values["${k}_$t"] ?: "" }
+        fun restore(t: String, saved: String) {
+            saved.split('|').forEachIndexed { i, v ->
+                val k = modeKeys.getOrNull(i) ?: return@forEachIndexed
+                if (v.isEmpty()) values.remove("${k}_$t") else values["${k}_$t"] = v
+            }
+        }
         for (l in all.filter { it.isText }) {
-            val key = "boxinit_${tm(l.id)}"
-            if (isPoint(values, l.id)) { values.remove(key); continue }
+            val t = tm(l.id)
+            val key = "boxinit_$t"
+            if (isPoint(values, l.id)) {
+                if (values[key] == "1") {
+                    // Back to point text: keep the box's settings and box for later, bring back the point ones.
+                    values["boxsave_$t"] = snap(t) + "|" + l.w + "|" + l.h
+                    values.remove("pointsave_$t")?.let { restore(t, it) }
+                    values.remove(key)
+                }
+                continue
+            }
             if (values[key] == "1") continue
             values[key] = "1"
-            values["sizepx_${tm(l.id)}"] = "0"
-            l.w = maxOf(l.w, 240f)
-            l.h = maxOf(l.h, 90f)
+            values["pointsave_$t"] = snap(t)
+            val box = values["boxsave_$t"]
+            if (box != null) {
+                restore(t, box)
+                val parts = box.split('|')
+                parts.getOrNull(modeKeys.size)?.toFloatOrNull()?.let { l.w = it }
+                parts.getOrNull(modeKeys.size + 1)?.toFloatOrNull()?.let { l.h = it }
+            } else {
+                values["sizepx_$t"] = "0"
+                l.w = maxOf(l.w, 240f)
+                l.h = maxOf(l.h, 90f)
+            }
             changed = true
         }
         if (changed) ImageLayers.write(values, all)
     }
+
+    /** Character settings point and box text keep apart (see [convertToBox]). */
+    private val modeKeys = listOf("sizepx", "hscale", "vscale", "tracking", "leadingpx", "baseline")
 
     private val ownerRx = Regex("_tl([0-9a-z]+)$")
 
