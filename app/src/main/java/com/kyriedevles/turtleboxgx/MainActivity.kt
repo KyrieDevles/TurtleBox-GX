@@ -712,10 +712,11 @@ class MainActivity : Activity() {
     private fun dockTiles(): List<Tile> {
         val t = layout?.tiles ?: emptyList()
         val base = if (t.isEmpty()) {
+            // The default tiles, only for menus this layout has (a blank-slate template may have none: then only Layers).
             listOf(
                 Tile("cardtextmenu", "Effect text", "text", null, false), Tile("namemenu", "Name", "name", null, false),
                 Tile("atkdef", "Stats", "stats", null, false), Tile("cardbg", "Frame", "frame", null, false),
-            )
+            ).filter { layout?.datas?.containsKey(it.menu) == true }
         } else {
             // <tile when="..."> shows only on cards where the condition is true.
             val l = layout
