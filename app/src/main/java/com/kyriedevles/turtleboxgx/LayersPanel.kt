@@ -253,6 +253,9 @@ class LayersPanel(
     /** The Overframe picture's row, shown inside the Artwork menu (see [embedOverframe]). */
     private var embedInto: LinearLayout? = null
 
+    /** True while the Layers page itself is showing. */
+    val isOpen: Boolean get() = dlg != null && embedInto == null
+
     /** Puts the overframe layer's row into [box] (the Artwork menu) instead of the Layers list. */
     fun embedOverframe(box: LinearLayout) {
         embedInto = box
