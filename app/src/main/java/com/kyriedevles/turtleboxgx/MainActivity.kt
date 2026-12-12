@@ -988,6 +988,8 @@ class MainActivity : Activity() {
             addFrame = { chooseFrameKind() },
             addTextIn = { id -> addTextLayer(id) },
             onTop = { topY ->
+                // Opened or closed: frame outlines show only while it is open (posted, so isOpen is up to date).
+                cardView.post { layout?.let { lo -> state?.let { s -> updateFrameOutlines(lo, s) } } }
                 if (topY < 0) {
                     cardView.insetBottom = 0
                 } else {
@@ -2732,12 +2734,20 @@ class MainActivity : Activity() {
         return TextProbe.Preview(crop, out, r.probeText, r.probeOverset)
     }
 
+    /**
+     * Canvases and empty frames are outlined on screen (never in the card picture), only while the Layers page is
+     * open, so the card looks finished the rest of the time.
+     */
+    private fun updateFrameOutlines(l: Layout, st: CardState) {
+        cardView.cardW = l.width
+        cardView.emptyFrames = if (layersPanel?.isOpen != true) emptyList()
+            else ImageLayers.read(st.values).filter { it.vis && it.id != editingLayerId && it.parent.isEmpty() && (it.isCanvas || (it.isFrame && st.files[it.file] == null)) }
+    }
+
     /** Draws the card being edited on a background thread and shows it. */
     private fun renderState(st: CardState) {
         val l = layout ?: return
-        // Empty frames are only outlined on screen, never in the picture itself.
-        cardView.cardW = l.width
-        cardView.emptyFrames = ImageLayers.read(st.values).filter { it.vis && it.id != editingLayerId && it.parent.isEmpty() && (it.isCanvas || (it.isFrame && st.files[it.file] == null)) }
+        updateFrameOutlines(l, st)
         val z = zipFile
         migrateMaterials(l, st)
         syncText(l, st)
