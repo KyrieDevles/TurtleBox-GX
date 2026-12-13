@@ -1832,6 +1832,17 @@ class MainActivity : Activity() {
             add(up, 12)
         }
         add(folder)
+        // This build and a way back to an update put off with Later.
+        run {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            val sha = BuildConfig.GIT_SHA.take(7).ifBlank { "local build" }
+            row.addView(label("App build $sha", 12f, Theme.muted), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(pill("Check for updates", false) {
+                prefs.edit().remove("update_skip").apply()
+                if (appUpdate != null) { refreshLayoutsDot(); refreshLayoutsPage() } else { toast("Checking…"); checkAppUpdate(force = true) }
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)))
+            add(row, 10)
+        }
 
         run {
             val bundled = bundledFiles().isNotEmpty()
