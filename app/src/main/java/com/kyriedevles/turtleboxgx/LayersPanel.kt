@@ -692,10 +692,15 @@ class LayersPanel(
         adds.addView(activity.pillBtn("+  Frame", PINK) { addFrame() }, LinearLayout.LayoutParams(0, activity.dpx(40), 1f).apply { leftMargin = activity.dpx(4); rightMargin = activity.dpx(4) })
         adds.addView(activity.pillBtn("+  Text", PINK, true) { addText() }, LinearLayout.LayoutParams(0, activity.dpx(40), 1f).apply { leftMargin = activity.dpx(4) })
         root.addView(adds, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = activity.dpx(8); bottomMargin = activity.dpx(10) })
-        root.addView(ScrollView(activity).apply { clipChildren = false; clipToPadding = false; setPadding((10 * resources.displayMetrics.density).toInt(), (8 * resources.displayMetrics.density).toInt(), (10 * resources.displayMetrics.density).toInt(), (8 * resources.displayMetrics.density).toInt()); addView(list); Theme.unclip(this) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        // The pill buttons' and plate's shadows reach past their rows into the panel's padding (the list's
-        // ScrollView still clips, so rows never scroll over the header).
+        // The list sits in a holder that clips it to the scroll area, so rows scroll under the buttons, not over them.
+        // The ScrollView's own padding leaves room for the rows' shadows inside that area.
+        val listHolder = android.widget.FrameLayout(activity)
+        listHolder.addView(ScrollView(activity).apply { clipChildren = false; clipToPadding = false; setPadding((10 * resources.displayMetrics.density).toInt(), (8 * resources.displayMetrics.density).toInt(), (10 * resources.displayMetrics.density).toInt(), (8 * resources.displayMetrics.density).toInt()); addView(list); Theme.unclip(this) }, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        root.addView(listHolder, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        // The pill buttons' and plate's shadows reach past their rows into the panel's padding.
         Theme.noClip(root)
+        listHolder.clipChildren = true
+        listHolder.clipToPadding = true
         d.setContentView(root)
         d.setOnDismissListener {
             // Closed by Done or Back: the card gets its space back. Handed over to another tool (Move,
