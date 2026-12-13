@@ -106,6 +106,12 @@ class Downloader(private val activity: Activity, private val tree: Uri, private 
                             outdated = false
                         }
                         r.state = when {
+                            // Same size as the release file: it's the same file, however it got there (copied in by hand,
+                            // or the same file uploaded again). Remember it as this release so later edits still show.
+                            local == r.size -> {
+                                if (rec == null || rec[0] != r.size.toString() || rec[1] != r.updated) sp.edit().putString("rec:$n", "${r.size}|${r.updated}").apply()
+                                "current"
+                            }
                             !outdated && !edited -> "current"
                             !outdated -> "edited"
                             !edited -> "update"
