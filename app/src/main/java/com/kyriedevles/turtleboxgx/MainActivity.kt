@@ -1777,6 +1777,13 @@ class MainActivity : Activity() {
     /** Looks on GitHub (at most every ten minutes) for new or updated layout files and shows a count on the Layouts page. */
     private fun checkUpdates() {
         val uri = folderUri ?: return
+        // With the dev folder loaded, the layout files are the ones being worked on: no update checks, count or dot.
+        // The Download… button still opens the list by hand.
+        if (devMode()) {
+            updateCount = 0
+            refreshLayoutsDot()
+            return
+        }
         val now = System.currentTimeMillis()
         if (now - lastUpdateCheck < 10 * 60 * 1000L) return
         lastUpdateCheck = now
@@ -2795,6 +2802,9 @@ class MainActivity : Activity() {
                             appUpdate = null
                             refreshLayoutsDot()
                             checkAppUpdate(force = false)
+                            lastUpdateCheck = 0L
+                            checkUpdates()
+                            if (tab == 1) refreshLayoutsPage()
                         }
                     }
                     if (dev != null) {
