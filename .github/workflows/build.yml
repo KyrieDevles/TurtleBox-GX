@@ -18,7 +18,7 @@ on:
         type: boolean
         default: false
       stable:
-        description: "Release this build to everyone: publish it as the finished 'stable' release (apps outside Developer mode update to it)"
+        description: "Release this build to everyone: publish it as the finished 'stable' release (the apps update to it)"
         type: boolean
         default: false
       layout_b64:
@@ -109,7 +109,7 @@ jobs:
             --notes "Full package built from commit ${GITHUB_SHA::7}, with the layout XML and zip bundled (and the DLC templates if that option was ticked). Download TurtleBox-GX.apk and install it." \
             --prerelease
 
-      # A finished release, only when asked for: the lean build every app outside Developer mode updates to.
+      # A finished release, only when asked for: the lean build the apps update to.
       - name: Publish the lean build to the "stable" release
         if: ${{ inputs.stable && !inputs.full && !inputs.dlc }}
         env:
@@ -119,7 +119,7 @@ jobs:
           gh release delete stable --cleanup-tag --yes || true
           gh release create stable TurtleBox-GX.apk \
             --title "TurtleBox GX (stable)" \
-            --notes "Built from commit ${GITHUB_SHA::7}. The finished release: apps outside Developer mode update to this build. Installs over the existing app and keeps your folder and settings." \
+            --notes "Built from commit ${GITHUB_SHA::7}. The finished release: the apps update to this build. Installs over the existing app and keeps your folder and settings." \
             --latest
 
   # Draws test cards with the real layout and assets (Robolectric, Android's own graphics) and keeps the PNGs as the

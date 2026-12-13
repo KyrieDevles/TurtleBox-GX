@@ -76,8 +76,8 @@ class MainActivity : Activity() {
     /** True while the layout folder has a "TurtleBox dev" folder: that turns Developer mode on by itself. */
     @Volatile private var devFolderFound = false
 
-    /** Developer mode (updates from the ongoing builds): switched on by hand, or by a "TurtleBox dev" folder. */
-    private fun devMode(): Boolean = devFolderFound || prefs.getBoolean("dev_updates", false)
+    /** Test-build updates (every push) instead of finished releases: only while a "TurtleBox dev" folder is there. */
+    private fun devMode(): Boolean = devFolderFound
 
     /** Pink dot on the Layouts tab: an app update or new layout files are waiting. */
     private var layoutsDot: View? = null
@@ -1848,26 +1848,6 @@ class MainActivity : Activity() {
                 if (appUpdate != null) { refreshLayoutsDot(); refreshLayoutsPage() } else { toast("Checking…"); checkAppUpdate(force = true) }
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)))
             add(row, 10)
-            // Developer mode: updates from the ongoing builds (every push) instead of finished releases only.
-            val dev = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            val devText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            devText.addView(label("Developer mode", 14f, Color.WHITE, bold = true))
-            devText.addView(label(when {
-                devFolderFound -> "On while the “TurtleBox dev” folder is there: updates from the ongoing test builds"
-                prefs.getBoolean("dev_updates", false) -> "Updates from the ongoing test builds"
-                else -> "Updates from finished releases only"
-            }, 12f, Theme.muted))
-            dev.addView(devText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            dev.addView(pill(if (devMode()) "On" else "Off", devMode()) {
-                if (devFolderFound) { toast("Developer mode stays on while the “TurtleBox dev” folder is in your layout folder."); return@pill }
-                val on = !prefs.getBoolean("dev_updates", false)
-                prefs.edit().putBoolean("dev_updates", on).remove("update_skip").remove("update_last").apply()
-                appUpdate = null
-                refreshLayoutsDot()
-                refreshLayoutsPage()
-                checkAppUpdate(force = true)
-            }, LinearLayout.LayoutParams(dp(72), dp(38)))
-            add(dev, 8)
         }
 
         run {
