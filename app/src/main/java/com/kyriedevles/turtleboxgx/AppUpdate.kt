@@ -35,11 +35,14 @@ object AppUpdate {
         }
     }
 
-    /** The newer build on GitHub, or null (up to date, a local build, or no answer). Run off the main thread. */
-    fun check(): Info? {
+    /**
+     * The newer build on GitHub, or null (up to date, a local build, or no answer). [dev] (Developer mode) follows the
+     * ongoing builds ("newlook", every push); otherwise only finished releases ("stable"). Run off the main thread.
+     */
+    fun check(dev: Boolean): Info? {
         val mine = BuildConfig.GIT_SHA.trim()
         if (mine.length < 7) return null
-        val rel = JSONObject(get("https://api.github.com/repos/$REPO/releases/tags/newlook"))
+        val rel = JSONObject(get("https://api.github.com/repos/$REPO/releases/tags/" + if (dev) "newlook" else "stable"))
         val sha = Regex("commit ([0-9a-f]{7,40})").find(rel.optString("body"))?.groupValues?.get(1) ?: return null
         if (mine.startsWith(sha) || sha.startsWith(mine.take(7))) return null
         val assets = rel.optJSONArray("assets") ?: return null
