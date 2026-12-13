@@ -3,6 +3,10 @@ name: Build APK
 on:
   push:
     branches: [main]
+    # Website-only changes don't make a new app build (so the app doesn't offer an update for them).
+    paths-ignore:
+      - "web/**"
+      - ".github/workflows/web.yml"
   workflow_dispatch:
     inputs:
       full:
