@@ -79,10 +79,8 @@ class Downloader(private val activity: Activity, private val tree: Uri, private 
             val sp = prefs(activity)
             val out = ArrayList<Remote>()
             for ((tag, isTemplates) in listOf("Assets" to false, "Templates" to true)) {
-                val c = open("https://api.github.com/repos/$REPO/releases/tags/$tag", true)
-                if (c.responseCode == 404) continue
-                if (c.responseCode != 200) throw IllegalStateException("GitHub said ${c.responseCode}. Try again later.")
-                val arr = JSONObject(c.inputStream.bufferedReader().use { it.readText() }).getJSONArray("assets")
+                val body = GitHubApi.get("https://api.github.com/repos/$REPO/releases/tags/$tag") ?: continue
+                val arr = JSONObject(body).getJSONArray("assets")
                 for (i in 0 until arr.length()) {
                     val a = arr.getJSONObject(i)
                     val n = a.getString("name")
@@ -495,14 +493,19 @@ class Downloader(private val activity: Activity, private val tree: Uri, private 
             thread {
                 var items: List<Item> = emptyList()
                 var error: String? = null
+                var limit = false
                 try {
                     items = group(fetch(activity, tree, true))
+                } catch (e: GitHubApi.LimitReached) {
+                    limit = true
+                    error = e.message
                 } catch (e: Exception) {
                     error = e.message ?: e.javaClass.simpleName
                 }
                 activity.runOnUiThread {
                     if (!dlg.isShowing) return@runOnUiThread
                     when {
+                        limit -> message(error ?: "")
                         error != null -> message("Could not reach GitHub. Check your internet connection and try again.\n\n$error")
                         items.isEmpty() -> message("No layout files were found on the releases.")
                         else -> build(items)

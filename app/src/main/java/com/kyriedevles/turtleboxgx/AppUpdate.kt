@@ -21,20 +21,6 @@ object AppUpdate {
     /** A newer build: its commit, publish date, APK address and size, and the first lines of the commits since ours. */
     class Info(val sha: String, val date: String, val url: String, val size: Long, val notes: List<String>)
 
-    private fun get(url: String): String {
-        val c = URL(url).openConnection() as HttpURLConnection
-        c.setRequestProperty("User-Agent", "TurtleBox-GX")
-        c.setRequestProperty("Accept", "application/vnd.github+json")
-        c.connectTimeout = 15000
-        c.readTimeout = 20000
-        try {
-            if (c.responseCode !in 200..299) throw java.io.IOException("HTTP ${c.responseCode}")
-            return c.inputStream.bufferedReader().use { it.readText() }
-        } finally {
-            c.disconnect()
-        }
-    }
-
     /**
      * The newer build on GitHub, or null (up to date, a local build, or no answer). [dev] (Developer mode) follows the
      * ongoing builds ("newlook", every push); otherwise only finished releases ("stable"). Run off the main thread.
@@ -42,7 +28,7 @@ object AppUpdate {
     fun check(dev: Boolean): Info? {
         val mine = BuildConfig.GIT_SHA.trim()
         if (mine.length < 7) return null
-        val rel = JSONObject(get("https://api.github.com/repos/$REPO/releases/tags/" + if (dev) "newlook" else "stable"))
+        val rel = JSONObject(GitHubApi.get("https://api.github.com/repos/$REPO/releases/tags/" + if (dev) "newlook" else "stable") ?: return null)
         val sha = Regex("commit ([0-9a-f]{7,40})").find(rel.optString("body"))?.groupValues?.get(1) ?: return null
         if (mine.startsWith(sha) || sha.startsWith(mine.take(7))) return null
         val assets = rel.optJSONArray("assets") ?: return null
@@ -56,7 +42,7 @@ object AppUpdate {
         // What changed: the commits from ours to theirs (none listed if GitHub can't compare them).
         val notes = ArrayList<String>()
         try {
-            val cmp = JSONObject(get("https://api.github.com/repos/$REPO/compare/${mine.take(12)}...$sha"))
+            val cmp = JSONObject(GitHubApi.get("https://api.github.com/repos/$REPO/compare/${mine.take(12)}...$sha") ?: "{}")
             if (cmp.optString("status") == "behind" || cmp.optString("status") == "identical") return null
             val commits = cmp.optJSONArray("commits")
             if (commits != null) for (i in commits.length() - 1 downTo 0) {

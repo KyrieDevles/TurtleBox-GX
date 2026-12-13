@@ -352,6 +352,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        GitHubApi.init(this)
         Theme.glass = prefs.getBoolean("bg_image", true)
         val crashFile = File(filesDir, "crash.txt")
         val prevHandler = Thread.getDefaultUncaughtExceptionHandler()
