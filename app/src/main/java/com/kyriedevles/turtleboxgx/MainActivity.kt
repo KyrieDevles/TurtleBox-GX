@@ -73,6 +73,12 @@ class MainActivity : Activity() {
     private lateinit var tabLabels: List<TextView>
     private var tabMarks: List<View> = emptyList()
 
+    /** True while the layout folder has a "TurtleBox dev" folder: that turns Developer mode on by itself. */
+    @Volatile private var devFolderFound = false
+
+    /** Developer mode (updates from the ongoing builds): switched on by hand, or by a "TurtleBox dev" folder. */
+    private fun devMode(): Boolean = devFolderFound || prefs.getBoolean("dev_updates", false)
+
     /** Pink dot on the Layouts tab: an app update or new layout files are waiting. */
     private var layoutsDot: View? = null
 
@@ -90,7 +96,7 @@ class MainActivity : Activity() {
         val now = System.currentTimeMillis()
         if (!force && now - prefs.getLong("update_checked", 0L) < 60 * 60 * 1000L && appUpdate == null && prefs.getString("update_last", null) == null) return
         thread {
-            val info = try { AppUpdate.check(prefs.getBoolean("dev_updates", false)) } catch (e: Exception) { null }
+            val info = try { AppUpdate.check(devMode()) } catch (e: Exception) { null }
             runOnUiThread {
                 prefs.edit().putLong("update_checked", now).putString("update_last", info?.sha).apply()
                 appUpdate = info
@@ -1846,9 +1852,14 @@ class MainActivity : Activity() {
             val dev = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             val devText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             devText.addView(label("Developer mode", 14f, Color.WHITE, bold = true))
-            devText.addView(label(if (prefs.getBoolean("dev_updates", false)) "Updates from the ongoing test builds" else "Updates from finished releases only", 12f, Theme.muted))
+            devText.addView(label(when {
+                devFolderFound -> "On while the “TurtleBox dev” folder is there: updates from the ongoing test builds"
+                prefs.getBoolean("dev_updates", false) -> "Updates from the ongoing test builds"
+                else -> "Updates from finished releases only"
+            }, 12f, Theme.muted))
             dev.addView(devText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            dev.addView(pill(if (prefs.getBoolean("dev_updates", false)) "On" else "Off", prefs.getBoolean("dev_updates", false)) {
+            dev.addView(pill(if (devMode()) "On" else "Off", devMode()) {
+                if (devFolderFound) { toast("Developer mode stays on while the “TurtleBox dev” folder is in your layout folder."); return@pill }
                 val on = !prefs.getBoolean("dev_updates", false)
                 prefs.edit().putBoolean("dev_updates", on).remove("update_skip").remove("update_last").apply()
                 appUpdate = null
@@ -2795,6 +2806,17 @@ class MainActivity : Activity() {
                         }
                     }
                     val dev = if (dir.name.equals(DEV_FOLDER, true)) dir else files.firstOrNull { it.isDirectory && it.name.equals(DEV_FOLDER, true) }
+                    // The dev folder switches Developer mode on (updates from the ongoing builds); without it, the
+                    // hand switch decides. A change re-checks for an app update on the new channel.
+                    if ((dev != null) != devFolderFound) {
+                        devFolderFound = dev != null
+                        runOnUiThread {
+                            prefs.edit().remove("update_skip").remove("update_last").apply()
+                            appUpdate = null
+                            refreshLayoutsDot()
+                            checkAppUpdate(force = false)
+                        }
+                    }
                     if (dev != null) {
                         runOnUiThread { setStatus("Syncing $DEV_FOLDER…") }
                         val target = File(filesDir, "devassets")
