@@ -62,7 +62,7 @@ object AppUpdate {
             if (commits != null) for (i in commits.length() - 1 downTo 0) {
                 val m = commits.getJSONObject(i).optJSONObject("commit")?.optString("message")?.lineSequence()?.firstOrNull()?.trim().orEmpty()
                 // Website-only changes ("Web: …", "Web on phones: …") are not part of the app.
-                if (m.isNotEmpty() && !Regex("^Web\\b").containsMatchIn(m) && !m.contains("developer mode", ignoreCase = true) && !m.contains("update channel", ignoreCase = true)) notes.add(m)
+                if (m.isNotEmpty() && !Regex("^Web\\b").containsMatchIn(m) && !m.contains("developer mode", ignoreCase = true) && !m.contains("update channel", ignoreCase = true) && !m.contains("dev folder", ignoreCase = true)) notes.add(m)
             }
         } catch (e: Exception) {
         }
