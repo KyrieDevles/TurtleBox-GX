@@ -142,6 +142,20 @@ class Editor(
 
     /** Thumbnails of image settings in the open menu, by setting name. */
     private val thumbs = HashMap<String, android.widget.ImageView>()
+    private val clears = HashMap<String, android.view.View>()
+
+    /** Removes a row's saved picture from the card (its own file only) and empties the slot. */
+    private fun clearPicture(name: String) {
+        val path = state.values[name]?.takeIf { it.isNotBlank() } ?: return
+        // Only the card's own copy goes; a layout picture named by a default is never touched. Another row that
+        // happens to point at the same file keeps it.
+        val shared = state.values.any { (k, v) -> k != name && v == path }
+        if (!shared) state.files.remove(path)
+        // Back to the layout's default (usually empty; a default naming a layout picture shows that picture again).
+        state.values[name] = layout.datas[name]?.default ?: ""
+        refreshThumb(name)
+        onChanged()
+    }
 
     /** Shows the picture an image setting now holds (hidden when it holds none). Called again after a new pick. */
     fun refreshThumb(name: String) {
@@ -150,6 +164,9 @@ class Editor(
         val bmp = path?.takeIf { it.isNotBlank() }?.let { try { loadBitmap?.invoke(it) } catch (e: Exception) { null } }
         v.setImageBitmap(bmp)
         v.visibility = if (bmp != null) android.view.View.VISIBLE else android.view.View.GONE
+        // The ✕ shows only for a picture saved in the card.
+        val own = state.values[name]?.takeIf { it.isNotBlank() }?.let { state.files.containsKey(it) } == true
+        clears[name]?.visibility = if (bmp != null && own) android.view.View.VISIBLE else android.view.View.GONE
     }
 
     fun open(click: String) {
@@ -709,6 +726,21 @@ class Editor(
                     val b = hotButton("Choose image…")
                     b.setOnClickListener { commitAll(commits); pickImage(f.name) }
                     line.addView(b, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                    // ✕: removes this row's picture from the card.
+                    val x = TextView(activity).apply {
+                        text = "✕"
+                        textSize = 18f
+                        setTextColor(pink)
+                        typeface = Typeface.DEFAULT_BOLD
+                        gravity = Gravity.CENTER
+                        contentDescription = "Remove " + (f.desc ?: f.name)
+                        val ta = activity.obtainStyledAttributes(intArrayOf(android.R.attr.selectableItemBackgroundBorderless))
+                        background = ta.getDrawable(0)
+                        ta.recycle()
+                        setOnClickListener { commitAll(commits); clearPicture(f.name) }
+                    }
+                    line.addView(x, LinearLayout.LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(6) })
+                    clears[f.name] = x
                     thumbs[f.name] = thumb
                     refreshThumb(f.name)
                     // The button's shadow reaches past this row: do not clip it.
