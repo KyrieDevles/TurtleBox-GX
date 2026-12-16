@@ -142,6 +142,8 @@ class Editor(
 
     /** Thumbnails of image settings in the open menu, by setting name. */
     private val thumbs = HashMap<String, android.widget.ImageView>()
+    /** The text fields of the open menu by setting name, so a preset can fill one in. */
+    private val editTexts = HashMap<String, EditText>()
     private val clears = HashMap<String, android.view.View>()
 
     /** Removes a row's saved picture from the card (its own file only) and empties the slot. */
@@ -835,6 +837,28 @@ class Editor(
                     }
                     into.addView(b, row())
                 }
+                f.presetsFor != null && f.items.isNotEmpty() -> {
+                    // Ready-made texts for another field: picking one writes it there (still editable afterwards).
+                    val target = f.presetsFor!!
+                    val b = hotButton((f.desc?.takeIf { it.isNotBlank() } ?: "Presets") + "  ▾")
+                    b.setOnClickListener {
+                        val labels = f.items.map { it.first }.toTypedArray()
+                        val dlg = AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
+                            .setTitle(f.desc?.takeIf { it.isNotBlank() } ?: "Presets")
+                            .setItems(labels) { _, i ->
+                                val v = f.items[i].second
+                                track(target)
+                                state.values[target] = v
+                                editTexts[target]?.let { et -> et.setText(v); et.setSelection(v.length) }
+                                liveApply()
+                            }
+                            .setNegativeButton("Cancel", null)
+                            .create()
+                        dlg.show()
+                        style(dlg)
+                    }
+                    into.addView(b, row())
+                }
                 f.type == "fontfile" -> {
                     // Imports a .ttf / .otf into the card; the menu reopens with it chosen.
                     val b = hotButton("Import font…")
@@ -1033,6 +1057,7 @@ class Editor(
                         }
                     }
                     if (firstEdit == null) firstEdit = et
+                    editTexts[f.name] = et
                     track(f.name)
                     et.addTextChangedListener(object : TextWatcher {
                         override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}

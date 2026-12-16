@@ -39,6 +39,12 @@ class DataDef(val name: String, val default: String?, val type: String?, val des
     /** type="image": `crop="1"` opens the crop screen at that shape (width / height) when a picture is chosen. */
     var crop: Float? = null
 
+    /**
+     * `presets="cardcopy"`: this field's choices are ready-made texts for another field. Picking one writes it into that
+     * field (where it can still be edited); this field itself keeps no value.
+     */
+    var presetsFor: String? = null
+
     /** type="togglegrid": number of columns, and an optional cell that switches on when any other cell does. */
     var columns: Int = 0
     var master: String? = null
@@ -173,6 +179,7 @@ object LayoutParser {
                                 d.row = p.getAttributeValue(null, "row")?.takeIf { it.isNotBlank() }
                                 d.rowLabel = p.getAttributeValue(null, "rowlabel")
                                 d.crop = p.getAttributeValue(null, "crop")?.trim()?.toFloatOrNull()?.takeIf { it > 0f }
+                                d.presetsFor = p.getAttributeValue(null, "presets")?.trim()?.takeIf { it.isNotEmpty() }
                                 datas[name] = d
                                 curData = if (p.isEmptyElementTag) null else d
                             }
