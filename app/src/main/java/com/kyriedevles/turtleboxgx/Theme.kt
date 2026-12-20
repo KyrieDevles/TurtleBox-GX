@@ -106,7 +106,7 @@ object Theme {
             repeat(2) { (p as? android.view.ViewGroup)?.let { g -> unclip(g) }; p = p?.parent }
         }
         if (docked) {
-            // Docked menus: CANCEL and DONE sit on a slim plate beside the title; the bottom buttons go.
+            // Docked menus: CLOSE and SAVE sit on a slim plate beside the title; the bottom buttons go.
             val pos = dlg.getButton(android.app.AlertDialog.BUTTON_POSITIVE)
             val neg = dlg.getButton(android.app.AlertDialog.BUTTON_NEGATIVE)
             val tt = dlg.findViewById<android.view.ViewGroup>(activity.resources.getIdentifier("title_template", "id", "android"))
@@ -131,8 +131,9 @@ object Theme {
     }
 
     /**
-     * The slim black plate with a pink gradient line along its bottom that holds CANCEL and DONE at the top right
-     * of a panel. [onCancel] null leaves only DONE.
+     * The slim black plate with a pink gradient line along its bottom that holds CLOSE and SAVE at the top right
+     * of a panel: SAVE keeps the changes, CLOSE leaves without them. [onCancel] null leaves one button, CLOSE, for
+     * panels whose changes apply as they are made (nothing to save).
      */
     fun actionPlate(ctx: android.content.Context, onCancel: (() -> Unit)?, onDone: () -> Unit): android.widget.LinearLayout {
         val density = ctx.resources.displayMetrics.density
@@ -156,10 +157,12 @@ object Theme {
             post { (parent as? android.view.ViewGroup)?.let { unclip(it) } }
             val lp = { android.widget.LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)) }
             if (onCancel != null) {
-                addView(label("CANCEL", muted, onCancel), lp())
+                addView(label("CLOSE", muted, onCancel), lp())
                 addView(View(ctx).apply { setBackgroundColor(Color.argb(110, 255, 107, 179)) }, android.widget.LinearLayout.LayoutParams(dp(1), dp(14)))
+                addView(label("SAVE", hot, onDone), lp())
+            } else {
+                addView(label("CLOSE", hot, onDone), lp())
             }
-            addView(label("DONE", hot, onDone), lp())
         }
     }
 

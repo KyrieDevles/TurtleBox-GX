@@ -940,7 +940,7 @@ class LayerEditWindow(
         foot.addView(readout, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         if (eraseOnly) readout.text = "Drag on the layer to erase. Use the magnifier to zoom."
         foot.addView(
-            activity.pillBtn("Done", PINK, true) { done() },
+            activity.pillBtn("Close", PINK, true) { done() },
             LinearLayout.LayoutParams(activity.dpx(70), activity.dpx(32)),
         )
         val root = LinearLayout(activity).apply {

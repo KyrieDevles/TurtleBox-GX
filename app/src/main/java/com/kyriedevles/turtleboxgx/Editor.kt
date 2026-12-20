@@ -1395,11 +1395,11 @@ class Editor(
         val dlg = AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
             .setTitle(d.desc?.takeIf { it.isNotBlank() } ?: d.name)
             .setView(content)
-            .setPositiveButton("Done") { _, _ ->
+            .setPositiveButton("Save") { _, _ ->
                 commitAll(commits)
                 onChanged()
             }
-            .setNegativeButton("Cancel") { _, _ ->
+            .setNegativeButton("Close") { _, _ ->
                 if (restores.isNotEmpty()) {
                     restores.forEach { it() }
                     onChanged()
@@ -1616,8 +1616,8 @@ class Editor(
                     addView(wrap)
                 }
             })
-            .setPositiveButton("Done") { _, _ -> onChanged() }
-            .setNegativeButton("Cancel") { _, _ ->
+            .setPositiveButton("Save") { _, _ -> onChanged() }
+            .setNegativeButton("Close") { _, _ ->
                 for ((k, v) in before) state.values[k] = v
                 onChanged()
             }
@@ -1853,8 +1853,8 @@ class Editor(
         val dlg = AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
             .setTitle(title)
             .setView(ScrollView(activity).apply { addView(box); isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(dp(24)) })
-            .setPositiveButton("Done") { _, _ -> finished = true; onChanged() }
-            .setNegativeButton("Cancel") { _, _ ->
+            .setPositiveButton("Save") { _, _ -> finished = true; onChanged() }
+            .setNegativeButton("Close") { _, _ ->
                 finished = true
                 for ((k, v) in before) state.values[k] = v
                 onChanged()

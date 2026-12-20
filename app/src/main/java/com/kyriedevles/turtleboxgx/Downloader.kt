@@ -329,7 +329,7 @@ class Downloader(private val activity: Activity, private val tree: Uri, private 
             letterSpacing = 0.25f
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         head.addView(TextView(activity).apply {
-            text = "DONE"
+            text = "CLOSE"
             gravity = Gravity.CENTER
             setTextColor(Theme.pink)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)

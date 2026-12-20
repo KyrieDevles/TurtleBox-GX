@@ -1693,9 +1693,9 @@ class MainActivity : Activity() {
         var kept = true
         val dlg = ThemedBuilder(this).setTitle("Text box")
             .setMessage("Drag inside the box to move it. Drag a corner or edge handle to resize it.")
-            .setPositiveButton("Done", null)
+            .setPositiveButton("Save", null)
             .setNeutralButton("Reset") { _, _ -> }
-            .setNegativeButton("Cancel") { _, _ -> kept = false }
+            .setNegativeButton("Close") { _, _ -> kept = false }
             .create()
         dlg.setOnDismissListener {
             handler.removeCallbacksAndMessages(null)
@@ -1776,9 +1776,9 @@ class MainActivity : Activity() {
         var kept = true
         val dlg = ThemedBuilder(this).setTitle("Text box")
             .setMessage("Drag inside the box to move it. Drag a corner or edge handle to resize it. The text rewraps as you go.")
-            .setPositiveButton("Done", null)
+            .setPositiveButton("Save", null)
             .setNeutralButton("Reset") { _, _ -> }
-            .setNegativeButton("Cancel") { _, _ -> kept = false }
+            .setNegativeButton("Close") { _, _ -> kept = false }
             .create()
         val original = RectF(rect)
         dlg.setOnDismissListener {
