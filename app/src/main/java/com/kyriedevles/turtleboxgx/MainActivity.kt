@@ -2885,8 +2885,9 @@ class MainActivity : Activity() {
         if (layer != null) {
             // A box text layer: the card under its box, turned upright (rotation and mirroring undone), so the text
             // reads level with the card art behind it. Its letter boxes are already in the layer's own upright frame.
-            val k = 2f
-            val pad = 3f
+            // The preview's own scale (card px per layout unit), and 3 px of margin on a 421-wide card.
+            val k = full.width.toFloat() / l.width
+            val pad = 3f * l.unit
             val w = layer.w + 2 * pad
             val h = layer.h + 2 * pad
             val out = Bitmap.createBitmap(Math.ceil((w * k).toDouble()).toInt().coerceAtLeast(1), Math.ceil((h * k).toDouble()).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
@@ -2894,14 +2895,14 @@ class MainActivity : Activity() {
             c.translate(w * k / 2f, h * k / 2f)
             // Undo the layer's whole transform (rotation, skew, mirror): card -> the layer's own frame.
             val inv = android.graphics.Matrix()
-            // layer.matrix(k) takes the layer's frame (in 2x pixels) to the 2x card picture; its inverse goes back.
+            // layer.matrix(k) takes the layer's frame (in preview pixels) to the card picture; its inverse goes back.
             if (layer.matrix(k).invert(inv)) c.concat(inv)
             c.drawBitmap(full, 0f, 0f, android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
             val rr = rects.map { it?.let { g -> RectF((g.left + w / 2f) * k, (g.top + h / 2f) * k, (g.right + w / 2f) * k, (g.bottom + h / 2f) * k) } }.toTypedArray()
             return TextProbe.Preview(out, rr, r.probeText, r.probeOverset)
         }
-        val k = 2f
-        val pad = 3f
+        val k = full.width.toFloat() / l.width
+        val pad = 3f * l.unit
         val left = ((box.left - pad) * k).toInt().coerceIn(0, full.width - 1)
         val top = ((box.top - pad) * k).toInt().coerceIn(0, full.height - 1)
         val right = ((box.right + pad) * k).toInt().coerceIn(left + 1, full.width)
@@ -2922,6 +2923,9 @@ class MainActivity : Activity() {
     }
 
     /** Draws the card being edited on a background thread and shows it. */
+    /** The Card page's picture is drawn this many pixels wide (whatever the layout's width; 2 × the old 421). */
+    private val PREVIEW_WIDTH = 842f
+
     private fun renderState(st: CardState) {
         val l = layout ?: return
         updateFrameOutlines(l, st)
@@ -2954,10 +2958,10 @@ class MainActivity : Activity() {
                     r2.hideLayerId = editingLayerId
                     r2.splitZ = ez
                     r2.part = 2
-                    aboveBmp = r2.render(2f)
+                    aboveBmp = r2.render(PREVIEW_WIDTH / l.width)
                     fits.addAll(r2.fitGroups)
                 }
-                bmp = r.render(2f)
+                bmp = r.render(PREVIEW_WIDTH / l.width)
                 editAbove = aboveBmp
                 fits.addAll(r.fitGroups)
                 AutoFit.publish(fits)
