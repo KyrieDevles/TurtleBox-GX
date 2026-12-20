@@ -1941,11 +1941,13 @@ class Editor(
     private fun boxFontSize(name: String): Float {
         if (TextLayers.ownerOf(name) != null) return TextLayers.DEFAULT_SIZE * layout.unit
         val ref = Regex("^\\s*\\{\\{\\s*" + Regex.escape(name) + "\\s*\\}\\}\\s*$")
-        return layout.elements.firstOrNull { e -> e.options["sizepx"]?.let { ref.matches(it) } == true }?.fonts?.firstOrNull()?.value?.size ?: 20f
+        return layout.elements.firstOrNull { e -> e.options["sizepx"]?.let { ref.matches(it) } == true }?.fonts?.firstOrNull()?.value?.size ?: (20f * layout.unit)
     }
 
     private fun baseSliderRange(name: String): Pair<Int, Int>? {
         val n = name.lowercase()
+        // Ranges in card px were set for a 421-wide card.
+        fun u(v: Int) = Math.round(v * layout.unit)
         return when {
             n.startsWith("extopacity") || n.startsWith("overopacity") -> 0 to 100
             n.startsWith("condense") -> 30 to 100
@@ -1953,18 +1955,18 @@ class Editor(
             n.startsWith("minsize") -> 0 to 100
             n.startsWith("fontscale") -> 0 to 200
             n.startsWith("tracking") -> -1000 to 1000
-            n.startsWith("leadingpx") -> 0 to 100
+            n.startsWith("leadingpx") -> 0 to u(100)
             n.startsWith("leading") -> 50 to 200
             n.startsWith("hscale") || n.startsWith("vscale") -> 30 to 200
-            n.startsWith("baseline") -> -50 to 50
+            n.startsWith("baseline") -> -u(50) to u(50)
             n.startsWith("wordspace") -> 0 to 300
             n.startsWith("weight") -> 0 to 100
             n.startsWith("justifylast") || n.startsWith("justifyflow") -> 0 to 100
             // Size and paragraph settings in card px (0 on Size = automatic fit).
-            n.startsWith("sizepx") -> 0 to maxOf(40, Math.ceil(boxFontSize(name) * 2.0).toInt())
-            n.startsWith("indentfirst") -> -50 to 100
-            n.startsWith("indentleft") || n.startsWith("indentright") -> 0 to 100
-            n.startsWith("spacebefore") || n.startsWith("spaceafter") -> 0 to 50
+            n.startsWith("sizepx") -> 0 to maxOf(u(40), Math.ceil(boxFontSize(name) * 2.0).toInt())
+            n.startsWith("indentfirst") -> -u(50) to u(100)
+            n.startsWith("indentleft") || n.startsWith("indentright") -> 0 to u(100)
+            n.startsWith("spacebefore") || n.startsWith("spaceafter") -> 0 to u(50)
             // materialssize, materialswidth, materialsline (but not the "materials" text itself)
             n.startsWith("materials") && n != "materials" -> 50 to 150
             else -> null
