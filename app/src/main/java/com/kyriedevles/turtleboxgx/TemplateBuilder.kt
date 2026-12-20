@@ -509,7 +509,8 @@ class TemplateBuilder(preXml: String, val blank: Boolean = false) {
                         var c: String? = null
                         for (k in n.children.toList()) {
                             if (k is XComment) { c = k.text; continue }
-                            if (k is XElement && (k.tagName == "image" || k.tagName == "text")) addElement(k, c)
+                            if (k !is XElement) continue
+                            if (k.tagName == "image" || k.tagName == "text") addElement(k, c)
                             c = null
                         }
                     }
