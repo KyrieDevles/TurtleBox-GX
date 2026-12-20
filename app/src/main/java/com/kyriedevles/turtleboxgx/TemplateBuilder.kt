@@ -10,19 +10,36 @@ import com.kyriedevles.turtleboxgx.xml.XText
  * the edited kinds of entry (size, src, font, color, align) and index / hidden are written as one template:
  * `<patch target>` with all of that part's entries of an edited kind (so its conditions stay in order) and `<hide>`.
  */
-class TemplateBuilder(preXml: String) {
-    class Part(val key: String, val comment: String?, val no: Int, val original: XElement) {
+class TemplateBuilder(preXml: String, val blank: Boolean = false) {
+    class Part(var key: String, val comment: String?, var no: Int, val original: XElement, val isNew: Boolean = false) {
         var work: XElement = original.copy()
         val kind: String get() = original.tagName
         val touched = HashSet<String>()
         var hidden = false
-        val changed: Boolean get() = touched.isNotEmpty() || hidden
+        val changed: Boolean get() = isNew || touched.isNotEmpty() || hidden
+
+        /** A new part's own name (written as its comment and id). */
+        var title: String = ""
 
         /** A name for lists: the comment above it, its id, or "picture 12" / "text 12". */
         val name: String
-            get() = comment?.takeIf { it.isNotBlank() } ?: original.getAttribute("id").ifBlank { null }
+            get() = title.ifBlank { null } ?: comment?.takeIf { it.isNotBlank() } ?: original.getAttribute("id").ifBlank { null }
                 ?: ((if (kind == "image") "picture " else "text ") + no)
     }
+
+    companion object {
+        /** A builder for a new, empty layout of [w] × [h] (stage 2: a blank-slate template). */
+        fun blank(w: Float, h: Float) = TemplateBuilder(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<style width=\"${LayoutUnits.num(w)}\" height=\"${LayoutUnits.num(h)}\"><layout></layout></style>",
+            blank = true,
+        )
+    }
+
+    /** Parts made in the builder, in the order they were added (drawn after the layout's own). */
+    private val added = ArrayList<Part>()
+
+    /** The layout's own parts (from [preXml]). */
+    private var own: List<Part> = emptyList()
 
     var preXml: String = preXml
         private set
@@ -43,16 +60,99 @@ class TemplateBuilder(preXml: String) {
         width = root.getAttribute("width").toFloatOrNull() ?: 0f
         height = root.getAttribute("height").toFloatOrNull() ?: 0f
         val layoutEl = root.kids().firstOrNull { it.tagName == "layout" }
-        parts = if (layoutEl == null) emptyList() else Templates.targetsOf(layoutEl).map { t ->
+        own = if (layoutEl == null) emptyList() else Templates.targetsOf(layoutEl).map { t ->
             Part(t.key, t.comment, t.no, t.element).also { p ->
                 old[t.key]?.takeIf { it.changed && it.kind == p.kind }?.let { o ->
                     p.work = o.work; p.touched.addAll(o.touched); p.hidden = o.hidden
                 }
             }
         }
+        renumber()
+    }
+
+    /** New parts come after the layout's own elements, so their place among the elements follows. */
+    private fun renumber() {
+        added.forEachIndexed { i, p -> p.no = own.size + i }
+        parts = own + added
+    }
+
+    private fun uniqueKey(title: String): String {
+        val baseKey = Templates.slug(title).ifBlank { "part" }
+        var k = baseKey
+        var n = 2
+        while (parts.any { it.key == k }) k = "$baseKey-${n++}"
+        return k
+    }
+
+    /** The highest index in use, so a new part goes on top. */
+    private fun topIndex(): Float = parts.maxOfOrNull { it.work.getAttribute("index").toFloatOrNull() ?: 0f } ?: 0f
+
+    /** A new picture part at [l],[t] of [w] × [h]. */
+    fun addPicture(title: String, src: String, l: Float, t: Float, w: Float, h: Float): Part {
+        val e = XElement("image")
+        e.setAttribute("index", LayoutUnits.num(kotlin.math.floor(topIndex()) + 1f))
+        e.appendChild(sizeEl(l, t, w, h))
+        e.appendChild(XElement("src").also { it.appendChild(XText(src)) })
+        return addPart(title, e)
+    }
+
+    /** A new text part: [text] may use {{settings}}. */
+    fun addText(title: String, font: String, size: Float, l: Float, t: Float, w: Float, h: Float, text: String): Part {
+        val e = XElement("text")
+        e.setAttribute("index", LayoutUnits.num(kotlin.math.floor(topIndex()) + 1f))
+        e.appendChild(sizeEl(l, t, w, h))
+        e.appendChild(XElement("align").also { it.appendChild(XText("left")) })
+        e.appendChild(XElement("color").also { it.appendChild(XText("#000000")) })
+        e.appendChild(XElement("font").also { f -> f.setAttribute("name", font); f.setAttribute("style", "normal"); f.setAttribute("size", LayoutUnits.num(size)) })
+        e.appendChild(XElement("text").also { it.appendChild(XText(text)) })
+        return addPart(title, e)
+    }
+
+    private fun sizeEl(l: Float, t: Float, w: Float, h: Float) = XElement("size").also {
+        it.setAttribute("left", LayoutUnits.num(l)); it.setAttribute("top", LayoutUnits.num(t))
+        it.setAttribute("width", LayoutUnits.num(w)); it.setAttribute("height", LayoutUnits.num(h))
+    }
+
+    private fun addPart(title: String, e: XElement): Part {
+        val key = uniqueKey(title)
+        e.setAttribute("id", key)
+        val p = Part(key, null, 0, e, isNew = true)
+        p.title = title
+        added.add(p)
+        renumber()
+        return p
+    }
+
+    /** A new part's name: its id (how later templates name it) follows. */
+    fun rename(p: Part, title: String) {
+        if (!p.isNew || title.isBlank()) return
+        p.title = title
+        p.key = ""
+        p.key = uniqueKey(title)
+        p.work.setAttribute("id", p.key)
+    }
+
+    fun remove(p: Part) {
+        if (added.remove(p)) renumber()
     }
 
     val changedCount: Int get() = parts.count { it.changed }
+
+    /** The draft as a whole layout (a blank layout's live preview). */
+    fun styleXml(): String {
+        val root = MiniXml.parse(preXml)
+        val layoutEl = root.kids().firstOrNull { it.tagName == "layout" } ?: XElement("layout").also { root.appendChild(it) }
+        for (p in added) {
+            layoutEl.appendChild(com.kyriedevles.turtleboxgx.xml.XComment(" " + p.name.replace("--", "-").replace("<", "").replace(">", "") + " "))
+            layoutEl.appendChild(p.work.copy().also { if (p.hidden) hideIn(it) })
+        }
+        return MiniXml.serialize(root)
+    }
+
+    private fun hideIn(e: XElement) {
+        e.kids().filter { it.tagName == "visible" }.forEach { e.removeChild(it) }
+        e.appendChild(XElement("visible").also { it.appendChild(XText("false")) })
+    }
 
     fun entries(p: Part, tag: String): List<XElement> = p.work.kids().filter { it.tagName == tag }
 
@@ -111,6 +211,18 @@ class TemplateBuilder(preXml: String) {
         p.touched.add("font")
     }
 
+    fun setFontName(p: Part, ctx: Ctx, name: String) {
+        var e = active(p, "font", ctx)
+        if (e == null) {
+            e = XElement("font")
+            e.setAttribute("style", "normal")
+            e.setAttribute("size", LayoutUnits.num(24f * width / 421f))
+            p.work.appendChild(e)
+        }
+        e.setAttribute("name", name)
+        p.touched.add("font")
+    }
+
     fun index(p: Part): String = p.work.getAttribute("index")
 
     fun setIndex(p: Part, v: String) {
@@ -119,12 +231,13 @@ class TemplateBuilder(preXml: String) {
     }
 
     fun reset(p: Part) {
+        if (p.isNew) return
         p.work = p.original.copy()
         p.touched.clear()
         p.hidden = false
     }
 
-    fun resetAll() = parts.forEach { reset(it) }
+    fun resetAll() { parts.forEach { reset(it) }; added.clear(); renumber() }
 
     /**
      * The draft as a template. [base] names the template this one builds on (the selected one), so the saved file
@@ -135,9 +248,23 @@ class TemplateBuilder(preXml: String) {
         root.setAttribute("name", name)
         root.setAttribute("label", label)
         if (description.isNotBlank()) root.setAttribute("description", description)
+        if (blank) {
+            // A whole layout of its own: its card size, and every part in its <layout>.
+            root.setAttribute("base", "none")
+            root.setAttribute("width", LayoutUnits.num(width))
+            root.setAttribute("height", LayoutUnits.num(height))
+            val lay = MiniXml.parse(styleXml()).kids().firstOrNull { it.tagName == "layout" } ?: XElement("layout")
+            root.appendChild(lay)
+            return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" + pretty(MiniXml.serialize(root))
+        }
         if (!base.isNullOrBlank()) root.setAttribute("base", base)
         if (width > 0f) root.setAttribute("unitwidth", LayoutUnits.num(width))
-        for (p in parts) {
+        if (added.isNotEmpty()) {
+            val add = XElement("add")
+            for (p in added) add.appendChild(p.work.copy().also { if (p.hidden) hideIn(it) })
+            root.appendChild(add)
+        }
+        for (p in own) {
             if (p.touched.any { it != "index" }) {
                 val patch = XElement("patch")
                 patch.setAttribute("target", p.key)
@@ -178,6 +305,7 @@ class TemplateBuilder(preXml: String) {
                     out.append(tok)
                 }
                 tok.startsWith("<?") -> out.append(tok)
+                tok.startsWith("<!--") -> { if (out.isNotEmpty()) out.append("\n").append("  ".repeat(depth)); out.append(tok) }
                 tok.startsWith("<") -> {
                     if (out.isNotEmpty()) out.append("\n").append("  ".repeat(depth))
                     out.append(tok)

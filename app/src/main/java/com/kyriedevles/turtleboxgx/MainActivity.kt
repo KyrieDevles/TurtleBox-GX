@@ -204,6 +204,11 @@ class MainActivity : Activity() {
 
     /** The base layout with the selected template patched in (or the base alone), and the template builder's draft on top. */
     private fun buildLayout(base: String): Layout {
+        // A new blank layout in the template builder: only its own parts, nothing of the layout file.
+        builder?.takeIf { it.blank }?.let { b ->
+            val x = b.styleXml()
+            return LayoutParser.parse(x).also { undefinedNames = NameCheck.undefined(x, it) }
+        }
         val t = templates[selectedTemplate]
         var xml: String
         if (t == null) {
@@ -259,8 +264,19 @@ class MainActivity : Activity() {
 
     private fun openBuilder() {
         if (layout == null || state == null) return toast("Choose a layout folder first.")
-        val pre = mergedXml ?: baseXml
-        val b = builder ?: TemplateBuilder(pre).also { builder = it }
+        if (builder == null) {
+            ThemedBuilder(this).setTitle("Template builder")
+                .setItems(arrayOf("Change the layout in use", "New blank layout")) { _, which ->
+                    if (which == 0) {
+                        builder = TemplateBuilder(mergedXml ?: baseXml)
+                        openBuilder()
+                    } else builderAskSize()
+                }
+                .setNegativeButton("Close", null)
+                .show()
+            return
+        }
+        val b = builder ?: return
         showTab(0)
         lateinit var panel: BuilderPanel
         panel = BuilderPanel(
@@ -269,6 +285,9 @@ class MainActivity : Activity() {
             onChanged = { builderRefresh() },
             onSelect = { p -> builderShowBox(p, panel) },
             pickPicture = { cur, done -> builderPickPicture(cur, done) },
+            pickFont = { cur, done -> builderPickFont(cur, done) },
+            onAddPicture = { builderAddPicture(panel) },
+            onAddText = { builderAddText(panel) },
             onSave = { builderSave() },
             onTop = { topY ->
                 if (topY < 0) {
@@ -336,6 +355,92 @@ class MainActivity : Activity() {
         if (hit != null) panel.select(hit)
     }
 
+    /** A new blank layout: its card size in pixels. */
+    private fun builderAskSize() {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val wF = EditText(this).apply { hint = "Width"; setText("813"); inputType = android.text.InputType.TYPE_CLASS_NUMBER; setSingleLine() }
+        val hF = EditText(this).apply { hint = "Height"; setText("1185"); inputType = android.text.InputType.TYPE_CLASS_NUMBER; setSingleLine() }
+        row.addView(wF, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(label("×", 16f, Theme.label).apply { setPadding(dp(8), 0, dp(8), 0) })
+        row.addView(hF, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        box.addView(label("Card size in pixels", 12f, Theme.muted))
+        box.addView(row)
+        val presets = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for ((lab, w, h) in listOf(Triple("Yu-Gi-Oh", 813, 1185), Triple("Poker 63×88", 744, 1039), Triple("16:9", 1920, 1080))) {
+            presets.addView(pill(lab, false) { wF.setText(w.toString()); hF.setText(h.toString()) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)).apply { rightMargin = dp(6) })
+        }
+        box.addView(android.widget.HorizontalScrollView(this).apply { addView(presets) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
+        ThemedBuilder(this).setTitle("New blank layout").setView(box)
+            .setPositiveButton("Start") { _, _ ->
+                val w = wF.text.toString().toFloatOrNull()?.takeIf { it >= 16f }
+                val h = hF.text.toString().toFloatOrNull()?.takeIf { it >= 16f }
+                if (w == null || h == null) return@setPositiveButton toast("Give a width and height of at least 16 px.")
+                builder = TemplateBuilder.blank(w, h)
+                builderRefresh()
+                openBuilder()
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun builderPickFont(current: String, done: (String) -> Unit) {
+        val st = state ?: return
+        val a = try { Assets(zipFile, st.files, cacheDir, selectedTemplate.ifBlank { null }, templateAssetDir(), templateParents()) } catch (e: Exception) { null } ?: return
+        val fonts = try { a.fontFiles() } finally { a.close() }
+        if (fonts.isEmpty()) return toast("No font files (.ttf / .otf) in the layout's zip or folder.")
+        val names = fonts.toTypedArray()
+        ThemedBuilder(this).setTitle("Choose a font")
+            .setSingleChoiceItems(names, names.indexOfFirst { it.equals(current, true) }) { d, i -> done(names[i]); d.dismiss() }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    /** A new picture part: chosen from the layout's pictures, placed in the middle at its own shape. */
+    private fun builderAddPicture(panel: BuilderPanel) {
+        val b = builder ?: return
+        builderPickPicture("") { path ->
+            val st = state ?: return@builderPickPicture
+            var pw = 0
+            var ph = 0
+            try {
+                val a = Assets(zipFile, st.files, cacheDir, selectedTemplate.ifBlank { null }, templateAssetDir(), templateParents())
+                try {
+                    a.bytes(path)?.let { bytes ->
+                        val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+                        pw = o.outWidth; ph = o.outHeight
+                    }
+                } finally { a.close() }
+            } catch (e: Exception) {}
+            val cw = b.width
+            val ch = b.height
+            // A picture as big as the card (a frame piece) fills it; a smaller one is shown at half the card's width.
+            val full = pw > 0 && ph > 0 && Math.abs(pw.toFloat() / ph - cw / ch) < 0.02f
+            val w = if (full) cw else cw * 0.5f
+            val h = if (full) ch else if (pw > 0 && ph > 0) w * ph / pw else w
+            val title = path.substringAfterLast('/').substringBeforeLast('.')
+            val p = b.addPicture(title, path, (cw - w) / 2f, (ch - h) / 2f, w, h)
+            builderRefresh()
+            panel.select(p)
+        }
+    }
+
+    private fun builderAddText(panel: BuilderPanel) {
+        val b = builder ?: return
+        val st = state ?: return
+        val font = try {
+            val a = Assets(zipFile, st.files, cacheDir, selectedTemplate.ifBlank { null }, templateAssetDir(), templateParents())
+            try { a.fontFiles().firstOrNull().orEmpty() } finally { a.close() }
+        } catch (e: Exception) { "" }
+        val size = 24f * b.width / 421f
+        val w = b.width * 0.5f
+        val h = size * 1.6f
+        val p = b.addText("Text " + (b.parts.count { it.isNew && it.kind == "text" } + 1), font, size, (b.width - w) / 2f, (b.height - h) / 2f, w, h, "Text")
+        builderRefresh()
+        panel.select(p)
+    }
+
     private fun builderPickPicture(current: String, done: (String) -> Unit) {
         val st = state ?: return
         val a = try { Assets(zipFile, st.files, cacheDir, selectedTemplate.ifBlank { null }, templateAssetDir(), templateParents()) } catch (e: Exception) { null } ?: return
@@ -376,8 +481,9 @@ class MainActivity : Activity() {
         val labelF = EditText(this).apply { hint = "Name shown in the app"; setSingleLine() }
         box.addView(nameF)
         box.addView(labelF)
-        val on = selectedTemplate.takeIf { it.isNotBlank() }
-        if (on != null) box.addView(label("Builds on the template in use: $on", 12f, Theme.muted).apply { setPadding(0, dp(8), 0, 0) })
+        val on = selectedTemplate.takeIf { it.isNotBlank() && !b.blank }
+        if (b.blank) box.addView(label("A whole layout of its own, ${LayoutUnits.num(b.width)} × ${LayoutUnits.num(b.height)} px.", 12f, Theme.muted).apply { setPadding(0, dp(8), 0, 0) })
+        else if (on != null) box.addView(label("Builds on the template in use: $on", 12f, Theme.muted).apply { setPadding(0, dp(8), 0, 0) })
         ThemedBuilder(this).setTitle("Save as template").setView(box)
             .setPositiveButton("Save") { _, _ ->
                 val name = nameF.text.toString().trim().replace(Regex("[^A-Za-z0-9_-]+"), "-").trim('-')
@@ -3144,7 +3250,7 @@ class MainActivity : Activity() {
         updateFrameOutlines(l, st)
         val z = zipFile
         // A card saved with the layout at another width (e.g. before the layout went to 813 px) is rescaled first.
-        LayoutUnits.ensure(st.values, l)
+        if (builder?.blank != true) LayoutUnits.ensure(st.values, l)
         migrateMaterials(l, st)
         syncText(l, st)
         thread {

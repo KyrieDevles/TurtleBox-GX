@@ -55,6 +55,11 @@ class BuilderPanel(
     /** A part was selected (null: none): show its box on the card. */
     private val onSelect: (TemplateBuilder.Part?) -> Unit,
     private val pickPicture: (current: String, done: (String) -> Unit) -> Unit,
+    /** Font files of the layout, for a text part. */
+    private val pickFont: (current: String, done: (String) -> Unit) -> Unit,
+    /** Adds a new picture / text part (the activity places it and selects it). */
+    private val onAddPicture: () -> Unit,
+    private val onAddText: () -> Unit,
     private val onSave: () -> Unit,
     private val onTop: (Int) -> Unit,
     private val onClosed: () -> Unit,
@@ -169,7 +174,12 @@ class BuilderPanel(
         }
         val c = ctx() ?: return
         fun lp(top: Int = 6) = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = activity.bdp(top) }
-        detail.addView(activity.btv(p.name, 15f, Color.WHITE, true))
+        if (p.isNew) {
+            detail.addView(activity.btv("Name", 11f, Theme.muted))
+            detail.addView(textField(p.title, "Name of this part") { v -> builder.rename(p, v); changed(); refresh() }, lp(2))
+        } else {
+            detail.addView(activity.btv(p.name, 15f, Color.WHITE, true))
+        }
         val sizes = builder.entries(p, "size")
         val ai = builder.activeIndex(p, "size", c)
         val which = when {
@@ -203,11 +213,17 @@ class BuilderPanel(
             changed()
             refresh()
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, activity.bdp(40)).apply { leftMargin = activity.bdp(8) })
-        row2.addView(activity.bpill("Reset part") {
-            builder.reset(p)
-            onSelect(p)
-            changed()
-            refresh()
+        row2.addView(activity.bpill(if (p.isNew) "Delete part" else "Reset part") {
+            if (p.isNew) {
+                builder.remove(p)
+                changed()
+                select(null)
+            } else {
+                builder.reset(p)
+                onSelect(p)
+                changed()
+                refresh()
+            }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, activity.bdp(40)).apply { leftMargin = activity.bdp(8) })
         detail.addView(row2, lp(8))
 
@@ -225,6 +241,22 @@ class BuilderPanel(
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, activity.bdp(40)).apply { leftMargin = activity.bdp(6) })
             detail.addView(srcRow, lp(2))
         } else {
+            if (p.isNew) {
+                detail.addView(activity.btv("Text (may use {{settings}})", 11f, Theme.muted), lp(10))
+                detail.addView(textField(builder.text(p, "text", c), "Text") { v -> builder.setText(p, "text", c, v); changed() }, lp(2))
+            }
+            detail.addView(activity.btv("Font", 11f, Theme.muted), lp(10))
+            val fontRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            val curFont = builder.active(p, "font", c)?.getAttribute("name").orEmpty()
+            fontRow.addView(activity.btv(curFont.ifBlank { "(none)" }.substringAfterLast('/'), 13f, Color.WHITE).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.MIDDLE }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            fontRow.addView(activity.bpill("Choose…") {
+                pickFont(curFont) { f ->
+                    builder.setFontName(p, c, f)
+                    changed()
+                    refresh()
+                }
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, activity.bdp(40)).apply { leftMargin = activity.bdp(6) })
+            detail.addView(fontRow, lp(2))
             val row3 = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM }
             row3.addView(numberField("font", builder.fontSize(p, c)?.let { LayoutUnits.num(it) } ?: "", "Font size") { v ->
                 builder.setFontSize(p, c, v)
@@ -275,6 +307,10 @@ class BuilderPanel(
         val grip = View(activity)
         root.addView(grip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, activity.bdp(14)))
         root.addView(title)
+        val adds = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+        adds.addView(activity.bpill("+  Picture") { onAddPicture() }, LinearLayout.LayoutParams(0, activity.bdp(40), 1f).apply { rightMargin = activity.bdp(4) })
+        adds.addView(activity.bpill("+  Text") { onAddText() }, LinearLayout.LayoutParams(0, activity.bdp(40), 1f).apply { leftMargin = activity.bdp(4) })
+        root.addView(adds, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = activity.bdp(4); bottomMargin = activity.bdp(8) })
         val search = EditText(activity).apply {
             hint = "Search parts"
             setHintTextColor(Theme.muted)

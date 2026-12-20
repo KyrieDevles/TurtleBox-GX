@@ -56,6 +56,46 @@ class TemplateBuilderTest {
     }
 
     @Test
+    fun newPartsAreAddedAndNamed() {
+        val b = TemplateBuilder(base)
+        val p = b.addPicture("Holo stamp", "holo.png", 10f, 20f, 30f, 40f)
+        val t = b.addText("Set code", "font/x.otf", 20f, 0f, 0f, 100f, 30f, "{{code}}")
+        assertEquals("holo-stamp", p.key)
+        assertEquals(3, p.no)
+        assertEquals(4, t.no)
+        b.rename(p, "Foil stamp")
+        assertEquals("foil-stamp", p.key)
+        val merged = Templates.apply(base, Templates.info("mine", b.templateXml("mine", "Mine"))).xml
+        val l = LayoutParser.parse(merged)
+        assertEquals(5, l.elements.size)
+        assertEquals("holo.png", l.elements[3].srcs[0].value)
+        assertEquals("foil-stamp", l.elements[3].attrs["id"])
+        assertEquals(4f, l.elements[3].index)
+        assertEquals("{{code}}", l.elements[4].text.trim())
+        b.remove(t)
+        assertEquals(4, b.parts.size)
+    }
+
+    @Test
+    fun blankLayoutIsAWholeTemplate() {
+        val b = TemplateBuilder.blank(1920f, 1080f)
+        assertEquals(0, b.parts.size)
+        b.addPicture("Background", "bg.png", 0f, 0f, 1920f, 1080f)
+        b.addText("Title", "font/x.otf", 64f, 100f, 100f, 800f, 100f, "Hello")
+        val style = LayoutParser.parse(b.styleXml())
+        assertEquals(1920f, style.width)
+        assertEquals(2, style.elements.size)
+        assertEquals("Background", style.elements[0].label?.trim())
+        val xml = b.templateXml("poster", "Poster")
+        assertTrue(xml, xml.contains("base=\"none\""))
+        val merged = Templates.apply(base, Templates.info("poster", xml)).xml
+        val l = LayoutParser.parse(merged)
+        assertEquals(1080f, l.height)
+        assertEquals(2, l.elements.size)
+        assertEquals(64f, l.elements[1].fonts[0].value.size)
+    }
+
+    @Test
     fun resetForgetsAPart() {
         val b = TemplateBuilder(base)
         val ctx = Ctx(LayoutParser.parse(base), emptyMap())
