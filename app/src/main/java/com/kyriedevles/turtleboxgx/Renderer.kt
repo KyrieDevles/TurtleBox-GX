@@ -253,7 +253,7 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
         val p = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG)
         if (android.os.Build.VERSION.SDK_INT >= 33) p.hinting = Paint.HINTING_OFF
         assets.font(TextLayers.fontFile(layout, values, l.id))?.let { p.typeface = it }
-        p.textSize = layerValue("sizepx", l).toFloatOrNull()?.takeIf { it > 0f } ?: TextLayers.DEFAULT_SIZE
+        p.textSize = layerValue("sizepx", l).toFloatOrNull()?.takeIf { it > 0f } ?: TextLayers.DEFAULT_SIZE * layout.unit
         p.color = try { Color.parseColor(layerValue("color", l)) } catch (e: Exception) { Color.BLACK }
         if (layerValue("italic", l).equals("on", true)) p.textSkewX = -0.25f
         layerValue("tracking", l).toFloatOrNull()?.let { p.letterSpacing = it / 1000f }

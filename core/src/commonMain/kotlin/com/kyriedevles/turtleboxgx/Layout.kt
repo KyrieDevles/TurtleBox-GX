@@ -109,6 +109,12 @@ class Layout(
     val styleInfo: Map<String, String>,
     val tiles: List<Tile> = emptyList(),
 ) {
+    /** Root `legacywidth`: the width cards and templates without a recorded one were made for (see [LayoutUnits]). */
+    var legacyWidth: Float = 0f
+
+    /** Sizes the app picks itself (a new text layer, snap distances…) were set for a 421-wide card; this scales them. */
+    val unit: Float get() = width / 421f
+
     /** For each setting inside a section with `masterswitch="field"`: the master fields that turn it off (outermost first). */
     val mutedBy: Map<String, List<String>> by lazy {
         val m = HashMap<String, MutableList<String>>()
@@ -135,6 +141,7 @@ object LayoutParser {
         val p = try { XPull(xml) } catch (e: XmlError) { throw ParseError(e.message ?: "XML error", e.line, e.column) }
         var width = 421f
         var height = 613f
+        var legacy = 0f
         val datas = LinkedHashMap<String, DataDef>()
         val bools = LinkedHashMap<String, String>()
         val elements = ArrayList<Element>()
@@ -157,6 +164,7 @@ object LayoutParser {
                         n == "style" && p.depth == 1 -> {
                             width = p.getAttributeValue(null, "width")?.toFloatOrNull() ?: width
                             height = p.getAttributeValue(null, "height")?.toFloatOrNull() ?: height
+                            legacy = p.getAttributeValue(null, "legacywidth")?.toFloatOrNull() ?: 0f
                         }
                         n == "styleinfo" -> inStyleInfo = true
                         inStyleInfo -> styleInfo[n] = p.nextText().trim()
@@ -268,7 +276,7 @@ object LayoutParser {
         }
         // <textmenu>id</textmenu> on a text element builds its settings and menu (after labels: the menu title uses it).
         TextMenu.expand(datas, elements)
-        return Layout(width, height, datas, bools, elements, styleInfo, tiles)
+        return Layout(width, height, datas, bools, elements, styleInfo, tiles).also { it.legacyWidth = legacy }
     }
 
     private fun attrsOf(p: XPull): MutableMap<String, String> {

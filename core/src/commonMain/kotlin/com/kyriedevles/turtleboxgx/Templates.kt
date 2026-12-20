@@ -139,6 +139,13 @@ object Templates {
         if (troot.tagName == "style" || troot.getAttribute("base").equals("none", ignoreCase = true)) return blankSlate(base, t, troot)
         val notes = ArrayList<String>()
         val root = parse(base)
+        // A template written for another layout width (its `unitwidth`, or the base's `legacywidth` when it says
+        // nothing) is rescaled to the base's width first, so its boxes and sizes land in the same place.
+        val baseW = root.getAttribute("width").toFloatOrNull()
+        val writtenW = troot.getAttribute("unitwidth").toFloatOrNull() ?: root.getAttribute("legacywidth").toFloatOrNull()
+        if (baseW != null && writtenW != null && writtenW > 0f && kotlin.math.abs(baseW - writtenW) > 0.01f) {
+            LayoutUnits.scaleTree(troot, baseW / writtenW, rootSize = true)
+        }
         for (a in listOf("width", "height")) if (troot.hasAttribute(a)) root.setAttribute(a, troot.getAttribute(a))
         val layoutEl = kids(root).firstOrNull { it.tagName == "layout" } ?: return Result(base, listOf("The base layout has no <layout>."))
 

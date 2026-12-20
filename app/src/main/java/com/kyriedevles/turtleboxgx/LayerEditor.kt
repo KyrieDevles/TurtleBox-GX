@@ -74,7 +74,10 @@ class LayerEditor(val layer: Layer, bmp0: Bitmap, val cardW: Float, val cardH: F
 
     var eraser = false
     var restore = false
-    var brush = 35f // diameter in card pixels
+    var brush = 35f // diameter in card pixels of a 421-wide card (scaled by [u])
+
+    /** Distances below were set for a 421-wide card. */
+    private val u get() = cardW / 421f
     var hardness = 70f // 0..100
     var aboveFinger = false
     var dirty = false
@@ -168,7 +171,7 @@ class LayerEditor(val layer: Layer, bmp0: Bitmap, val cardW: Float, val cardH: F
 
     private fun dab(x0: Float, y0: Float, x1: Float, y1: Float) {
         val c = workCanvas ?: return
-        val size = max(1f, brush * bmp.width / max(1f, ImageLayers.picRect(layer, bmp.width, bmp.height).width()))
+        val size = max(1f, brush * u * bmp.width / max(1f, ImageLayers.picRect(layer, bmp.width, bmp.height).width()))
         val soft = if (hardness >= 99f) 0f else max(0.5f, (1f - hardness / 100f) * size / 4f)
         brushP.strokeWidth = max(1f, size - 2f * soft)
         brushP.maskFilter = if (soft > 0f) BlurMaskFilter(soft, BlurMaskFilter.Blur.NORMAL) else null
@@ -374,11 +377,11 @@ class LayerEditor(val layer: Layer, bmp0: Bitmap, val cardW: Float, val cardH: F
     private fun snapDelta(v: Float, horizontal: Boolean): Float? {
         if (!grid && !snap) return null
         var best: Float? = null
-        if (snap) for (t in targetsKey(horizontal)) if (abs(t - v) <= 10f && (best == null || abs(t - v) < abs(best))) best = t - v
+        if (snap) for (t in targetsKey(horizontal)) if (abs(t - v) <= 10f * u && (best == null || abs(t - v) < abs(best))) best = t - v
         if (best != null || !grid) return best
         val step = cardW / 40f
         val g = (v / step).roundToInt() * step
-        return if (abs(g - v) <= 4f) g - v else null
+        return if (abs(g - v) <= 4f * u) g - v else null
     }
 
     private fun applyMoveSnap() {
@@ -523,8 +526,8 @@ class LayerEditor(val layer: Layer, bmp0: Bitmap, val cardW: Float, val cardH: F
                     val d = max(1f, hypot(bx - ax, by - ay))
                     val a = Math.toDegrees(atan2((by - ay).toDouble(), (bx - ax).toDouble())).toFloat()
                     val s = d / dist0
-                    l.w = max(8f, l0.w * s)
-                    l.h = max(8f, l0.h * s)
+                    l.w = max(8f * u, l0.w * s)
+                    l.h = max(8f * u, l0.h * s)
                     l.rot = l0.rot + (a - ang0)
                     l.cx = l0.cx + (ax + bx) / 2f - mx0
                     l.cy = l0.cy + (ay + by) / 2f - my0
@@ -577,7 +580,7 @@ class LayerEditor(val layer: Layer, bmp0: Bitmap, val cardW: Float, val cardH: F
                             val dy = hsy * l0.h
                             val px = tlx + hsx * l0.w / 2f
                             val py = tly + hsy * l0.h / 2f
-                            val s = max(max(0.02f, 8f / min(l0.w, l0.h)), (px * dx + py * dy) / (dx * dx + dy * dy))
+                            val s = max(max(0.02f, 8f * u / min(l0.w, l0.h)), (px * dx + py * dy) / (dx * dx + dy * dy))
                             val nw = l0.w * s
                             val nh = l0.h * s
                             val shx = hsx * (nw - l0.w) / 2f
@@ -592,8 +595,8 @@ class LayerEditor(val layer: Layer, bmp0: Bitmap, val cardW: Float, val cardH: F
                             var nh = l0.h
                             var shx = 0f
                             var shy = 0f
-                            if (hsx != 0) { nw = max(8f, hsx * tlx + l0.w / 2f); shx = hsx * (nw - l0.w) / 2f }
-                            if (hsy != 0) { nh = max(8f, hsy * tly + l0.h / 2f); shy = hsy * (nh - l0.h) / 2f }
+                            if (hsx != 0) { nw = max(8f * u, hsx * tlx + l0.w / 2f); shx = hsx * (nw - l0.w) / 2f }
+                            if (hsy != 0) { nh = max(8f * u, hsy * tly + l0.h / 2f); shy = hsy * (nh - l0.h) / 2f }
                             if (lock && mode == Mode.EDGE) {
                                 // Lock keeps the ratio: dragging an edge scales both sides, the opposite edge stays put.
                                 val sc = if (hsx != 0) nw / l0.w else nh / l0.h

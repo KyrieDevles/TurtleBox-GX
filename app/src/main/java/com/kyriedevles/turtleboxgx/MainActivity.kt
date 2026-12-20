@@ -1167,8 +1167,8 @@ class MainActivity : Activity() {
         layer.cx = if (canvas != null) 0f else l.width / 2f
         layer.cy = if (canvas != null) 0f else l.height / 2f
         if (canvas != null) layer.parent = canvas.id
-        layer.w = 120f
-        layer.h = 30f
+        layer.w = 120f * l.unit
+        layer.h = 30f * l.unit
         all.add(layer)
         ImageLayers.write(st.values, all)
         TextLayers.newValues(st.values, l, id, "Text")
@@ -1354,7 +1354,7 @@ class MainActivity : Activity() {
                     val sy = layer.h / pointH
                     val sx = layer.w / pointW
                     fun fmt(v: Float) = String.format(java.util.Locale.US, "%.2f", v).trimEnd('0').trimEnd('.')
-                    val size = st.values["sizepx_$t"]?.toFloatOrNull()?.takeIf { it > 0f } ?: TextLayers.DEFAULT_SIZE
+                    val size = st.values["sizepx_$t"]?.toFloatOrNull()?.takeIf { it > 0f } ?: TextLayers.DEFAULT_SIZE * l.unit
                     st.values["sizepx_$t"] = fmt(size * sy)
                     st.values["leadingpx_$t"]?.toFloatOrNull()?.takeIf { it > 0f }?.let { st.values["leadingpx_$t"] = fmt(it * sy) }
                     st.values["baseline_$t"]?.toFloatOrNull()?.takeIf { it != 0f }?.let { st.values["baseline_$t"] = fmt(it * sy) }
@@ -2926,6 +2926,8 @@ class MainActivity : Activity() {
         val l = layout ?: return
         updateFrameOutlines(l, st)
         val z = zipFile
+        // A card saved with the layout at another width (e.g. before the layout went to 813 px) is rescaled first.
+        LayoutUnits.ensure(st.values, l)
         migrateMaterials(l, st)
         syncText(l, st)
         thread {

@@ -1939,7 +1939,7 @@ class Editor(
 
     /** The font size of the box a Font Size setting belongs to (text layers: their default size). */
     private fun boxFontSize(name: String): Float {
-        if (TextLayers.ownerOf(name) != null) return TextLayers.DEFAULT_SIZE
+        if (TextLayers.ownerOf(name) != null) return TextLayers.DEFAULT_SIZE * layout.unit
         val ref = Regex("^\\s*\\{\\{\\s*" + Regex.escape(name) + "\\s*\\}\\}\\s*$")
         return layout.elements.firstOrNull { e -> e.options["sizepx"]?.let { ref.matches(it) } == true }?.fonts?.firstOrNull()?.value?.size ?: 20f
     }

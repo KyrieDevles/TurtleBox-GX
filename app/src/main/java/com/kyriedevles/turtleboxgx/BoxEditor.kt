@@ -101,7 +101,7 @@ class BoxEditor(val rect: RectF, val cardW: Float, val cardH: Float) {
                 val dy = (ev.y - lastY) / dest.height() * cardH
                 lastX = ev.x
                 lastY = ev.y
-                val min = 24f
+                val min = 24f * cardW / 421f // set for a 421-wide card
                 if (mode == 15) {
                     val w = rect.width()
                     val h = rect.height()
