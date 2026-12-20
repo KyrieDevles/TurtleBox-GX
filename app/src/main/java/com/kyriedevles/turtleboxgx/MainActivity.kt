@@ -1,6 +1,7 @@
 package com.kyriedevles.turtleboxgx
 
 import android.app.Activity
+import com.kyriedevles.turtleboxgx.xml.MiniXml
 import android.app.AlertDialog
 import android.app.Dialog
 import android.content.Intent
@@ -226,8 +227,10 @@ class MainActivity : Activity() {
             xml = r.xml
         }
         builder?.let { b ->
+            // Editing a template: the builder's base is what that template builds on, not the template in use.
+            builderPre?.let { xml = it }
             if (b.preXml != xml) b.rebuild(xml)
-            if (b.changedCount > 0) {
+            if (b.hasChanges) {
                 xml = try { Templates.apply(xml, b.previewInfo()).xml } catch (e: Exception) { xml }
             }
         }
@@ -238,8 +241,12 @@ class MainActivity : Activity() {
     // ---- Template builder (dev mode) ----
 
     @Volatile private var builder: TemplateBuilder? = null
+    /** The base of the template being edited (its parents applied), or null to build on the layout in use. */
+    @Volatile private var builderPre: String? = null
     private var builderPanel: BuilderPanel? = null
     private var builderSaved = false
+    /** The template in use before one was opened for editing (its files are put back on close). */
+    private var builderPrevTemplate: String? = null
     private val builderHandler = Handler(Looper.getMainLooper())
     private var builderBusy = false
     private var builderAgain = false
@@ -266,11 +273,16 @@ class MainActivity : Activity() {
         if (layout == null || state == null) return toast("Choose a layout folder first.")
         if (builder == null) {
             ThemedBuilder(this).setTitle("Template builder")
-                .setItems(arrayOf("Change the layout in use", "New blank layout")) { _, which ->
-                    if (which == 0) {
-                        builder = TemplateBuilder(mergedXml ?: baseXml)
-                        openBuilder()
-                    } else builderAskSize()
+                .setItems(arrayOf("Change the layout in use", "New blank layout", "Edit a template")) { _, which ->
+                    when (which) {
+                        0 -> {
+                            builderPre = null
+                            builder = TemplateBuilder(mergedXml ?: baseXml)
+                            openBuilder()
+                        }
+                        1 -> builderAskSize()
+                        else -> builderPickTemplate()
+                    }
                 }
                 .setNegativeButton("Close", null)
                 .show()
@@ -300,6 +312,8 @@ class MainActivity : Activity() {
                 cardView.invalidate()
             },
             onClosed = { builderClosed() },
+            layout = { layout },
+            xmlText = { builderXml(b) },
         )
         builderPanel = panel
         panel.show()
@@ -472,23 +486,80 @@ class MainActivity : Activity() {
         dlg.show()
     }
 
+    /** The template the draft saves on top of: the edited template's own base, or the template in use. */
+    private fun builderBase(b: TemplateBuilder): String? = when {
+        b.blank -> null
+        b.editing != null -> b.baseName
+        else -> selectedTemplate.takeIf { it.isNotBlank() }
+    }
+
+    private fun builderXml(b: TemplateBuilder): String {
+        val name = b.editing ?: "new-template"
+        return b.templateXml(name, b.label.ifBlank { name }, base = builderBase(b))
+    }
+
+    /** Opens a template of the layout folder in the builder. */
+    private fun builderPickTemplate() {
+        val names = templates.keys.sortedBy { it.lowercase() }
+        if (names.isEmpty()) return toast("This layout has no templates.")
+        ThemedBuilder(this).setTitle("Edit a template")
+            .setItems(names.map { n -> templates[n]?.label?.takeIf { it.isNotBlank() && it != n }?.let { "$it  ($n)" } ?: n }.toTypedArray()) { _, i ->
+                val t = templates[names[i]] ?: return@setItems
+                thread {
+                    val msg = try {
+                        val root = MiniXml.parse(t.xml)
+                        val nb: TemplateBuilder
+                        var pre: String? = null
+                        if (root.tagName == "style") throw IllegalStateException("A <style> layout can't be opened here; edit its file.")
+                        if (root.getAttribute("base").equals("none", true)) {
+                            val bx = MiniXml.parse(baseXml)
+                            fun f(a: String) = root.getAttribute(a).toFloatOrNull() ?: bx.getAttribute(a).toFloatOrNull() ?: 0f
+                            nb = TemplateBuilder.blank(f("width"), f("height"))
+                        } else {
+                            val baseName = root.getAttribute("base").trim()
+                            val parent = templates.entries.firstOrNull { it.key.equals(baseName, true) }?.value
+                            pre = if (baseName.isBlank() || parent == null) baseXml else Templates.applyChain(baseXml, parent, templates).xml
+                            nb = TemplateBuilder(pre)
+                        }
+                        nb.load(t.name, t.xml)
+                        builderPre = pre
+                        builder = nb
+                        null
+                    } catch (e: Exception) { e.message ?: e.javaClass.simpleName }
+                    runOnUiThread {
+                        if (msg != null) return@runOnUiThread toast("Could not open it: $msg")
+                        // Its pictures and fonts: the files of the template being edited.
+                        // In memory only (not saved as the choice): the asset lookups follow the selected template.
+                        builderPrevTemplate = selectedTemplate
+                        selectedTemplate = t.name
+                        thread { syncTemplateAssets(t.name); runOnUiThread { builderRefresh() } }
+                        openBuilder()
+                    }
+                }
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
     /** Writes the draft as templates/<name>.xml in the layout folder. */
     private fun builderSave() {
         val b = builder ?: return
-        if (b.changedCount == 0) return toast("Nothing changed yet.")
+        if (!b.hasChanges) return toast("Nothing changed yet.")
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
-        val nameF = EditText(this).apply { hint = "File name (letters, numbers, - and _)"; setSingleLine() }
-        val labelF = EditText(this).apply { hint = "Name shown in the app"; setSingleLine() }
+        val nameF = EditText(this).apply { hint = "File name (letters, numbers, - and _)"; setSingleLine(); setText(b.editing.orEmpty()) }
+        val labelF = EditText(this).apply { hint = "Name shown in the app"; setSingleLine(); setText(b.label) }
         box.addView(nameF)
         box.addView(labelF)
-        val on = selectedTemplate.takeIf { it.isNotBlank() && !b.blank }
+        val on = builderBase(b)
         if (b.blank) box.addView(label("A whole layout of its own, ${LayoutUnits.num(b.width)} × ${LayoutUnits.num(b.height)} px.", 12f, Theme.muted).apply { setPadding(0, dp(8), 0, 0) })
-        else if (on != null) box.addView(label("Builds on the template in use: $on", 12f, Theme.muted).apply { setPadding(0, dp(8), 0, 0) })
+        else if (on != null) box.addView(label("Builds on the template: $on", 12f, Theme.muted).apply { setPadding(0, dp(8), 0, 0) })
+        if (b.editing != null) box.addView(label("Same file name replaces ${b.editing}.xml.", 12f, Theme.muted).apply { setPadding(0, dp(4), 0, 0) })
         ThemedBuilder(this).setTitle("Save as template").setView(box)
             .setPositiveButton("Save") { _, _ ->
                 val name = nameF.text.toString().trim().replace(Regex("[^A-Za-z0-9_-]+"), "-").trim('-')
                 if (name.isBlank()) return@setPositiveButton toast("Give it a file name.")
                 val lab = labelF.text.toString().trim().ifBlank { name }
+                b.label = lab
                 val xml = b.templateXml(name, lab, base = on)
                 thread {
                     val ok = try {
@@ -513,11 +584,17 @@ class MainActivity : Activity() {
         val b = builder ?: return
         fun finish() {
             builder = null
+            builderPre = null
+            builderPrevTemplate?.let { prev ->
+                builderPrevTemplate = null
+                selectedTemplate = prev
+                thread { syncTemplateAssets(prev); runOnUiThread { builderRefresh() } }
+            }
             if (builderSaved) { builderSaved = false; folderUri?.let { scan(it) } } else builderRefresh()
         }
-        if (b.changedCount > 0 && !builderSaved) {
+        if (b.hasChanges && !builderSaved) {
             ThemedBuilder(this).setTitle("Close the builder?")
-                .setMessage("${b.changedCount} changed part(s) haven't been saved as a template. They stay in the draft if you keep editing.")
+                .setMessage("The changes haven't been saved as a template. They stay in the draft if you keep editing.")
                 .setPositiveButton("Discard") { _, _ -> finish() }
                 .setNegativeButton("Keep editing") { _, _ -> openBuilder() }
                 .setCancelable(false)

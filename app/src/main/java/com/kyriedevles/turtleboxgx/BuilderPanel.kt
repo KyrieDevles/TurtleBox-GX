@@ -63,6 +63,10 @@ class BuilderPanel(
     private val onSave: () -> Unit,
     private val onTop: (Int) -> Unit,
     private val onClosed: () -> Unit,
+    /** The layout on the card now (for settings, menus and tiles). */
+    private val layout: () -> Layout?,
+    /** The draft as the template file it would save as. */
+    private val xmlText: () -> String,
 ) {
     private var dlg: Dialog? = null
     private val list = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
@@ -72,6 +76,34 @@ class BuilderPanel(
         private set
     private val numberFields = HashMap<String, EditText>()
     private var countLabel: TextView? = null
+    private val body = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+    private val tabsRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+    private var tab = 0
+    private var varTag = "size"
+    private var openSetting: TemplateBuilder.Setting? = null
+    private val addsRow: LinearLayout by lazy {
+        LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(activity.bpill("+  Picture") { onAddPicture() }, LinearLayout.LayoutParams(0, activity.bdp(40), 1f).apply { rightMargin = activity.bdp(4) })
+            addView(activity.bpill("+  Text") { onAddText() }, LinearLayout.LayoutParams(0, activity.bdp(40), 1f).apply { leftMargin = activity.bdp(4) })
+        }
+    }
+    private val searchField: EditText by lazy {
+        EditText(activity).apply {
+            hint = "Search parts"
+            setHintTextColor(Theme.muted)
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setSingleLine()
+            background = Theme.field(activity.bdp(8).toFloat(), activity.bdp(1).toFloat())
+            setPadding(activity.bdp(10), activity.bdp(6), activity.bdp(10), activity.bdp(6))
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: Editable?) { filter = s?.toString().orEmpty(); refreshList() }
+            })
+        }
+    }
 
     val isOpen: Boolean get() = dlg?.isShowing == true
 
@@ -94,12 +126,38 @@ class BuilderPanel(
 
     private fun updateCount() {
         val n = builder.changedCount
-        countLabel?.text = if (n == 0) "No changes yet" else "$n part" + (if (n == 1) "" else "s") + " changed"
+        val bits = ArrayList<String>()
+        if (n > 0) bits.add("$n part" + (if (n == 1) "" else "s") + " changed")
+        if (builder.settings.isNotEmpty()) bits.add("${builder.settings.size} setting" + (if (builder.settings.size == 1) "" else "s"))
+        if (builder.tilesAdd.isNotEmpty() || builder.tilesHide.isNotEmpty()) bits.add("tiles changed")
+        val head = builder.editing?.let { "Editing $it.xml · " }.orEmpty()
+        countLabel?.text = head + (if (bits.isEmpty()) (if (builder.hasChanges) "Changed" else "No changes yet") else bits.joinToString(" · "))
+    }
+
+    private fun drawTabs() {
+        tabsRow.removeAllViews()
+        listOf("Parts", "Settings", "Tiles & info").forEachIndexed { i, t ->
+            tabsRow.addView(activity.bpill(t, tab == i) { if (tab != i) { tab = i; refresh() } }, LinearLayout.LayoutParams(0, activity.bdp(36), 1f).apply { if (i > 0) leftMargin = activity.bdp(6) })
+        }
     }
 
     fun refresh() {
         updateCount()
+        drawTabs()
+        body.removeAllViews()
+        when (tab) {
+            1 -> { buildSettings(); return }
+            2 -> { buildTilesInfo(); return }
+        }
+        body.addView(addsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = activity.bdp(8) })
+        body.addView(detail, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        body.addView(searchField, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = activity.bdp(12); bottomMargin = activity.bdp(8) })
+        body.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         buildDetail()
+        refreshList()
+    }
+
+    private fun refreshList() {
         list.removeAllViews()
         val q = filter.trim().lowercase()
         val shown = builder.parts.filter { q.isEmpty() || it.name.lowercase().contains(q) || it.key.lowercase().contains(q) }
@@ -181,7 +239,7 @@ class BuilderPanel(
             detail.addView(activity.btv(p.name, 15f, Color.WHITE, true))
         }
         val sizes = builder.entries(p, "size")
-        val ai = builder.activeIndex(p, "size", c)
+        val ai = builder.editIndex(p, "size", c)
         val which = when {
             sizes.size <= 1 -> "Target: ${p.key}"
             ai < 0 -> "Target: ${p.key} · no size applies to this card"
@@ -226,6 +284,22 @@ class BuilderPanel(
             }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, activity.bdp(40)).apply { leftMargin = activity.bdp(8) })
         detail.addView(row2, lp(8))
+
+        // Opens when tapped (click) and shown when (<visible>).
+        val row4 = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+        val col1 = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        col1.addView(activity.btv("Opens when tapped", 11f, Theme.muted))
+        col1.addView(activity.bpill(builder.attr(p, "click").ifBlank { "Nothing" } + "  ▾") { chooseClick(p) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, activity.bdp(38)))
+        row4.addView(col1, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val col2 = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        col2.addView(activity.btv("Shown when", 11f, Theme.muted))
+        val vis = builder.visible(p)
+        col2.addView(activity.bpill(vis.ifBlank { "Always" }) {
+            ConditionDialog.show(activity, "Shown when", subjects(), vis) { v -> builder.setVisible(p, v); changed(); refresh() }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, activity.bdp(38)))
+        row4.addView(col2, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = activity.bdp(6) })
+        detail.addView(row4, lp(10))
+        buildVariants(p, c, ::lp)
 
         if (p.kind == "image") {
             detail.addView(activity.btv("Picture", 11f, Theme.muted), lp(10))
@@ -285,6 +359,278 @@ class BuilderPanel(
         }
     }
 
+    private fun subjects() = ConditionDialog.subjects(layout(), builder.settings)
+
+    private fun choose(title: String, items: List<String>, pick: (Int) -> Unit) {
+        ThemedBuilder(activity).setTitle(title).setItems(items.toTypedArray()) { _, i -> pick(i) }.setNegativeButton("Close", null).show()
+    }
+
+    private fun ask(title: String, value: String, hint: String, done: (String) -> Unit) {
+        val f = EditText(activity).apply { setText(value); this.hint = hint; setSingleLine() }
+        val box = LinearLayout(activity).apply { setPadding(activity.bdp(20), activity.bdp(8), activity.bdp(20), 0); addView(f, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)) }
+        ThemedBuilder(activity).setTitle(title).setView(box).setPositiveButton("Save") { _, _ -> done(f.text.toString().trim()) }.setNegativeButton("Close", null).show()
+    }
+
+    /** The layout's menus (multi_select settings) and the builder's own. */
+    private fun menus(): List<Pair<String, String>> {
+        val out = ArrayList<Pair<String, String>>()
+        for (s in builder.settings) if (s.type == "menu") out.add(s.name to s.desc.ifBlank { s.name })
+        layout()?.datas?.values?.filter { it.type == "multi_select" && out.none { o -> o.first == it.name } }?.forEach { out.add(it.name to (it.desc?.takeIf { d -> d.isNotBlank() } ?: it.name)) }
+        return out
+    }
+
+    private fun chooseClick(p: TemplateBuilder.Part) {
+        val ms = menus()
+        val others = builder.settingNames(layout()).filter { n -> ms.none { it.first == n } }.sorted()
+        val labels = listOf("Nothing") + ms.map { "${it.second}  (${it.first})" } + others + listOf("Type it…")
+        choose("Opens when tapped", labels) { i ->
+            when {
+                i == 0 -> builder.setAttr(p, "click", "")
+                i <= ms.size -> builder.setAttr(p, "click", ms[i - 1].first)
+                i <= ms.size + others.size -> builder.setAttr(p, "click", others[i - 1 - ms.size])
+                else -> return@choose ask("Opens when tapped", builder.attr(p, "click"), "menu or setting name") { v -> builder.setAttr(p, "click", v); changed(); refresh() }
+            }
+            changed()
+            refresh()
+        }
+    }
+
+    /** Variants: the entries of one kind with their conditions; the first that holds is used. */
+    private fun buildVariants(p: TemplateBuilder.Part, c: Ctx, lp: (Int) -> LinearLayout.LayoutParams) {
+        val tags = if (p.kind == "image") listOf("size", "src") else listOf("size", "font", "color", "align", "text")
+        if (varTag !in tags) varTag = "size"
+        detail.addView(activity.btv("Variants (the first whose condition holds is used)", 11f, Theme.muted), lp(12))
+        val tagRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+        tags.forEachIndexed { i, t ->
+            val n = builder.entries(p, t).size
+            tagRow.addView(activity.bpill(if (n > 1) "$t $n" else t, varTag == t) { varTag = t; refresh() }, LinearLayout.LayoutParams(0, activity.bdp(34), 1f).apply { if (i > 0) leftMargin = activity.bdp(4) })
+        }
+        detail.addView(tagRow, lp(2))
+        val list = builder.entries(p, varTag)
+        val edit = builder.editIndex(p, varTag, c)
+        val used = builder.activeIndex(p, varTag, c)
+        list.forEachIndexed { i, e ->
+            val w = e.getAttribute("when")
+            val on = i == edit
+            val row = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(activity.bdp(10), activity.bdp(6), activity.bdp(10), activity.bdp(6))
+                background = if (on) Theme.on(cut = activity.bdp(8).toFloat()) else Theme.field(activity.bdp(8).toFloat(), activity.bdp(1).toFloat())
+                setOnClickListener { builder.pick(p, varTag, i); onSelect(p); refresh() }
+            }
+            val summary = when (varTag) {
+                "size" -> listOf("left", "top", "width", "height").joinToString(", ") { e.getAttribute(it) }
+                "font" -> e.getAttribute("name").substringAfterLast('/') + " " + e.getAttribute("size")
+                else -> e.textContent().trim().take(40)
+            }
+            row.addView(activity.btv("${i + 1}. " + (if (w.isBlank()) "Otherwise" else "When $w") + (if (i == used) "  · this card" else ""), 12f, if (on) Theme.onPink else Color.WHITE, true).apply { maxLines = 2 })
+            row.addView(activity.btv(summary, 11f, if (on) Theme.onPink else Theme.muted).apply { maxLines = 1 })
+            detail.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = activity.bdp(4) })
+        }
+        if (list.isEmpty()) detail.addView(activity.btv("None yet.", 12f, Theme.muted), lp(4))
+        val btns = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+        fun b(t: String, w: Float = 1f, click: () -> Unit) = btns.addView(activity.bpill(t) { click() }, LinearLayout.LayoutParams(0, activity.bdp(36), w).apply { if (btns.childCount > 0) leftMargin = activity.bdp(4) })
+        b("+ Variant", 1.6f) {
+            if (list.isEmpty()) return@b
+            ConditionDialog.show(activity, "New variant: used when", subjects(), "") { v ->
+                if (v.isBlank()) return@show
+                builder.addVariant(p, varTag, c, v); onSelect(p); changed(); refresh()
+            }
+        }
+        b("Condition", 1.4f) {
+            val e = list.getOrNull(edit) ?: return@b
+            ConditionDialog.show(activity, "Used when", subjects(), e.getAttribute("when")) { v -> builder.setVariantCond(p, varTag, edit, v); onSelect(p); changed(); refresh() }
+        }
+        b("↑", 0.6f) { builder.moveVariant(p, varTag, edit, -1); onSelect(p); changed(); refresh() }
+        b("↓", 0.6f) { builder.moveVariant(p, varTag, edit, 1); onSelect(p); changed(); refresh() }
+        b("✕", 0.6f) { builder.removeVariant(p, varTag, edit); onSelect(p); changed(); refresh() }
+        detail.addView(btns, lp(6))
+    }
+
+    // ---- Settings tab ----
+
+    private fun lpw(top: Int = 6) = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = activity.bdp(top) }
+
+    private fun buildSettings() {
+        body.addView(activity.bpill("+  Setting", true) {
+            val types = TemplateBuilder.SETTING_TYPES
+            choose("New setting", types.map { it.second }) { i ->
+                ask("Name shown in the editor", "", "e.g. Frame colour") { label ->
+                    if (label.isBlank()) return@ask
+                    openSetting = builder.addSetting(types[i].first, label, layout())
+                    changed(); refresh()
+                }
+            }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, activity.bdp(40)))
+        body.addView(activity.btv("Settings made here. Use them in a part as {{name}}, in conditions, or put them in a menu.", 12f, Theme.muted), lpw(8))
+        for (s in builder.settings) {
+            val on = s === openSetting
+            val row = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(activity.bdp(12), activity.bdp(8), activity.bdp(12), activity.bdp(8))
+                background = if (on) Theme.on(cut = activity.bdp(8).toFloat()) else Theme.field(activity.bdp(8).toFloat(), activity.bdp(1).toFloat())
+                setOnClickListener { openSetting = if (on) null else s; refresh() }
+            }
+            row.addView(activity.btv(s.desc.ifBlank { s.name }, 14f, if (on) Theme.onPink else Color.WHITE, true))
+            val type = TemplateBuilder.SETTING_TYPES.firstOrNull { it.first == s.type }?.second ?: s.type
+            row.addView(activity.btv("{{${s.name}}} · $type", 12f, if (on) Theme.onPink else Theme.muted))
+            body.addView(row, lpw(8))
+            if (on) buildSettingDetail(s)
+        }
+    }
+
+    private fun renameSetting(s: TemplateBuilder.Setting, n: String) {
+        val v = n.replace(Regex("[^A-Za-z0-9_]+"), "_").trim('_')
+        if (v.isBlank() || v == s.name || v in builder.settingNames(layout())) return
+        val old = s.name
+        s.name = v
+        for (i in builder.menuAdds.indices) if (builder.menuAdds[i].second == old) builder.menuAdds[i] = builder.menuAdds[i].first to v
+        for (o in builder.settings) if (o.type == "menu") for (i in o.items.indices) if (o.items[i].second == old) o.items[i] = v to v
+    }
+
+    private fun buildSettingDetail(s: TemplateBuilder.Setting) {
+        val box = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(activity.bdp(8), activity.bdp(4), activity.bdp(8), activity.bdp(8)) }
+        body.addView(box, lpw(2))
+        box.addView(activity.btv("Name shown in the editor", 11f, Theme.muted))
+        box.addView(textField(s.desc, "Label") { v -> s.desc = v; changed(); refresh() }, lpw(2))
+        box.addView(activity.btv("Setting name (for {{name}} and conditions)", 11f, Theme.muted), lpw(8))
+        box.addView(textField(s.name, "name") { v -> renameSetting(s, v); changed(); refresh() }, lpw(2))
+        when (s.type) {
+            "choice", "toggle" -> {
+                val its = if (s.type == "toggle") listOf("Off" to "", "On" to "on") else s.items
+                box.addView(activity.btv("Starts as", 11f, Theme.muted), lpw(8))
+                val cur = its.firstOrNull { it.second == s.default }?.first ?: s.default.ifBlank { "(empty)" }
+                box.addView(activity.bpill("$cur  ▾") {
+                    choose("Starts as", its.map { it.first }) { i -> s.default = its[i].second; changed(); refresh() }
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, activity.bdp(38)).apply { topMargin = activity.bdp(2) })
+            }
+            "menu" -> {}
+            else -> {
+                box.addView(activity.btv("Starts as", 11f, Theme.muted), lpw(8))
+                box.addView(textField(s.default, if (s.type == "color") "#000000" else "") { v -> s.default = v; changed() }, lpw(2))
+            }
+        }
+        if (s.type == "choice") {
+            box.addView(activity.btv("Choices: name shown, and value (used in {{${s.name}}})", 11f, Theme.muted), lpw(10))
+            s.items.toList().forEachIndexed { i, (l, v) ->
+                val r = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                r.addView(textField(l, "Name") { x -> s.items[i] = x to s.items[i].second; changed() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                r.addView(textField(v, "value") { x ->
+                    if (s.default == s.items[i].second) s.default = x
+                    s.items[i] = s.items[i].first to x; changed()
+                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = activity.bdp(4) })
+                r.addView(activity.bpill("✕") { s.items.removeAt(i); changed(); refresh() }, LinearLayout.LayoutParams(activity.bdp(38), activity.bdp(38)).apply { leftMargin = activity.bdp(4) })
+                box.addView(r, lpw(4))
+            }
+            box.addView(activity.bpill("+  Choice") {
+                val n = s.items.size + 1
+                s.items.add("Option $n" to "option$n"); changed(); refresh()
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, activity.bdp(38)).apply { topMargin = activity.bdp(6) })
+        }
+        if (s.type == "menu") {
+            box.addView(activity.btv("Settings in this menu", 11f, Theme.muted), lpw(10))
+            s.items.toList().forEachIndexed { i, (_, v) ->
+                val r = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                r.addView(activity.btv(v, 13f, Color.WHITE), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                r.addView(activity.bpill("✕") { s.items.removeAt(i); changed(); refresh() }, LinearLayout.LayoutParams(activity.bdp(38), activity.bdp(38)))
+                box.addView(r, lpw(4))
+            }
+            box.addView(activity.bpill("+  Add a setting to this menu") {
+                val names = builder.settingNames(layout()).filter { it != s.name && s.items.none { x -> x.second == it } }.sorted()
+                choose("Add to ${s.desc}", names) { i -> s.items.add(names[i] to names[i]); changed(); refresh() }
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, activity.bdp(38)).apply { topMargin = activity.bdp(6) })
+        }
+        // Put it in a menu of the layout.
+        val inMenus = builder.menuAdds.filter { it.second == s.name }
+        box.addView(activity.btv("In the layout's menus", 11f, Theme.muted), lpw(10))
+        for (m in inMenus) {
+            val r = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            r.addView(activity.btv(m.first, 13f, Color.WHITE), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            r.addView(activity.bpill("✕") { builder.menuAdds.remove(m); changed(); refresh() }, LinearLayout.LayoutParams(activity.bdp(38), activity.bdp(38)))
+            box.addView(r, lpw(4))
+        }
+        box.addView(activity.bpill("+  Put in a menu") {
+            val ms = (layout()?.datas?.values?.filter { it.type == "multi_select" }?.map { it.name to (it.desc ?: it.name) } ?: emptyList())
+                .filter { m -> builder.settings.none { it.name == m.first } && inMenus.none { it.first == m.first } }
+            if (ms.isEmpty()) return@bpill
+            choose("Put ${s.desc} in", ms.map { "${it.second}  (${it.first})" }) { i -> builder.menuAdds.add(ms[i].first to s.name); changed(); refresh() }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, activity.bdp(38)).apply { topMargin = activity.bdp(6) })
+        box.addView(activity.bpill("Delete setting") {
+            builder.removeSetting(s); openSetting = null; changed(); refresh()
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, activity.bdp(38)).apply { topMargin = activity.bdp(10) })
+    }
+
+    // ---- Tiles & info tab ----
+
+    private val icons = listOf("card", "frame", "text", "name", "stats", "image", "star", "layers", "link", "tag", "sets", "eye", "fit", "plus")
+
+    private fun buildTilesInfo() {
+        body.addView(activity.btv("Template info", 12f, Theme.pink, true))
+        for ((label, get, set) in listOf<Triple<String, () -> String, (String) -> Unit>>(
+            Triple("Description", { builder.description }, { v -> builder.description = v }),
+            Triple("Author", { builder.author }, { v -> builder.author = v }),
+            Triple("Version", { builder.version }, { v -> builder.version = v }),
+        )) {
+            body.addView(activity.btv(label, 11f, Theme.muted), lpw(6))
+            body.addView(textField(get(), label) { v -> set(v); updateCount() }, lpw(2))
+        }
+        body.addView(activity.btv("Menu tiles", 12f, Theme.pink, true), lpw(16))
+        if (!builder.blank) {
+            for (t in layout()?.tiles.orEmpty().filter { tt -> builder.tilesAdd.none { it.menu == tt.menu } }) {
+                val hidden = t.menu in builder.tilesHide
+                val r = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                r.addView(activity.btv(t.label + "  (${t.menu})", 13f, if (hidden) Theme.muted else Color.WHITE), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                r.addView(activity.bpill(if (hidden) "Show" else "Hide", hidden) {
+                    if (hidden) builder.tilesHide.remove(t.menu) else builder.tilesHide.add(t.menu); changed(); refresh()
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, activity.bdp(36)))
+                body.addView(r, lpw(4))
+            }
+            // Hidden tiles stay listed so they can be shown again.
+            for (m in builder.tilesHide.filter { h -> layout()?.tiles.orEmpty().none { it.menu == h } }) {
+                val r = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                r.addView(activity.btv(m, 13f, Theme.muted), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                r.addView(activity.bpill("Show", true) { builder.tilesHide.remove(m); changed(); refresh() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, activity.bdp(36)))
+                body.addView(r, lpw(4))
+            }
+        }
+        for (t in builder.tilesAdd.toList()) {
+            val r = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            r.addView(textField(t.label, "Tile name") { v -> t.label = v; changed() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            r.addView(activity.bpill(t.icon.ifBlank { "icon" } + " ▾") { choose("Icon", icons) { i -> t.icon = icons[i]; changed(); refresh() } }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, activity.bdp(38)).apply { leftMargin = activity.bdp(4) })
+            r.addView(activity.bpill("✕") { builder.tilesAdd.remove(t); changed(); refresh() }, LinearLayout.LayoutParams(activity.bdp(38), activity.bdp(38)).apply { leftMargin = activity.bdp(4) })
+            body.addView(r, lpw(4))
+            body.addView(activity.btv("opens ${t.menu}", 11f, Theme.muted))
+        }
+        body.addView(activity.bpill("+  Tile") {
+            val ms = menus()
+            if (ms.isEmpty()) return@bpill ask("Menu the tile opens", "", "menu setting name") { v -> if (v.isNotBlank()) { builder.tilesAdd.add(TemplateBuilder.TileDef(v, v, "card")); changed(); refresh() } }
+            choose("Tile opens", ms.map { "${it.second}  (${it.first})" }) { i -> builder.tilesAdd.add(TemplateBuilder.TileDef(ms[i].first, ms[i].second, "card")); changed(); refresh() }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, activity.bdp(40)).apply { topMargin = activity.bdp(8) })
+        val kept = builder.extrasAdd.size + builder.extrasRoot.size
+        if (kept > 0) body.addView(activity.btv("$kept more line(s) of the template the builder doesn't edit are kept as written.", 12f, Theme.muted), lpw(12))
+        body.addView(activity.bpill("View XML") { showXml() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, activity.bdp(40)).apply { topMargin = activity.bdp(16) })
+    }
+
+    private fun showXml() {
+        val xml = try { xmlText() } catch (e: Exception) { "Could not write the XML: ${e.message}" }
+        val tv = TextView(activity).apply {
+            text = xml
+            setTextColor(Color.WHITE)
+            typeface = Typeface.MONOSPACE
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextIsSelectable(true)
+            setPadding(activity.bdp(16), activity.bdp(8), activity.bdp(16), activity.bdp(8))
+        }
+        val hs = android.widget.HorizontalScrollView(activity).apply { addView(tv) }
+        ThemedBuilder(activity).setTitle("Template XML").setView(ScrollView(activity).apply { addView(hs) })
+            .setPositiveButton("Copy") { _, _ ->
+                val cm = activity.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("template", xml))
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
     fun close() { dlg?.dismiss() }
 
     fun show() {
@@ -307,28 +653,7 @@ class BuilderPanel(
         val grip = View(activity)
         root.addView(grip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, activity.bdp(14)))
         root.addView(title)
-        val adds = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
-        adds.addView(activity.bpill("+  Picture") { onAddPicture() }, LinearLayout.LayoutParams(0, activity.bdp(40), 1f).apply { rightMargin = activity.bdp(4) })
-        adds.addView(activity.bpill("+  Text") { onAddText() }, LinearLayout.LayoutParams(0, activity.bdp(40), 1f).apply { leftMargin = activity.bdp(4) })
-        root.addView(adds, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = activity.bdp(4); bottomMargin = activity.bdp(8) })
-        val search = EditText(activity).apply {
-            hint = "Search parts"
-            setHintTextColor(Theme.muted)
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setSingleLine()
-            background = Theme.field(activity.bdp(8).toFloat(), activity.bdp(1).toFloat())
-            setPadding(activity.bdp(10), activity.bdp(6), activity.bdp(10), activity.bdp(6))
-            addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                override fun afterTextChanged(s: Editable?) { filter = s?.toString().orEmpty(); refresh() }
-            })
-        }
-        val body = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-        body.addView(detail, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        body.addView(search, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = activity.bdp(12); bottomMargin = activity.bdp(8) })
-        body.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        root.addView(tabsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = activity.bdp(4); bottomMargin = activity.bdp(8) })
         root.addView(ScrollView(activity).apply { addView(body) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         d.setContentView(root)
         d.setOnDismissListener {
