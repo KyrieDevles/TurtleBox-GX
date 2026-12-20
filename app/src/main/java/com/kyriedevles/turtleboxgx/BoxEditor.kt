@@ -21,6 +21,14 @@ class BoxEditor(val rect: RectF, val cardW: Float, val cardH: Float) {
      */
     var rot = 0f
 
+    /** The template builder: parts may sit partly or wholly off the card (no clamping to its edges). */
+    var free = false
+
+    /** A tap that is not on the box or a handle, as fractions of the card (the builder picks another part with it). */
+    var onTap: ((Float, Float) -> Unit)? = null
+    private var downX = 0f
+    private var downY = 0f
+
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         color = Theme.hot
@@ -82,6 +90,8 @@ class BoxEditor(val rect: RectF, val cardW: Float, val cardH: Float) {
             MotionEvent.ACTION_DOWN -> {
                 lastX = ev.x
                 lastY = ev.y
+                downX = ev.x
+                downY = ev.y
                 val (px, py) = unrotate(ev.x, ev.y, r.centerX(), r.centerY())
                 val reach = 30f * density
                 var best = -1
@@ -105,9 +115,14 @@ class BoxEditor(val rect: RectF, val cardW: Float, val cardH: Float) {
                 if (mode == 15) {
                     val w = rect.width()
                     val h = rect.height()
-                    val l = if (rot == 0f) (rect.left + dx).coerceIn(0f, cardW - w) else rect.left + dx
-                    val t = if (rot == 0f) (rect.top + dy).coerceIn(0f, cardH - h) else rect.top + dy
+                    val l = if (rot == 0f && !free) (rect.left + dx).coerceIn(0f, cardW - w) else rect.left + dx
+                    val t = if (rot == 0f && !free) (rect.top + dy).coerceIn(0f, cardH - h) else rect.top + dy
                     rect.set(l, t, l + w, t + h)
+                } else if (rot == 0f && free) {
+                    if (mode and 1 != 0) rect.left = minOf(rect.left + dx, rect.right - min)
+                    if (mode and 2 != 0) rect.top = minOf(rect.top + dy, rect.bottom - min)
+                    if (mode and 4 != 0) rect.right = maxOf(rect.right + dx, rect.left + min)
+                    if (mode and 8 != 0) rect.bottom = maxOf(rect.bottom + dy, rect.top + min)
                 } else if (rot == 0f) {
                     if (mode and 1 != 0) rect.left = (rect.left + dx).coerceIn(0f, rect.right - min)
                     if (mode and 2 != 0) rect.top = (rect.top + dy).coerceIn(0f, rect.bottom - min)
@@ -134,7 +149,13 @@ class BoxEditor(val rect: RectF, val cardW: Float, val cardH: Float) {
                 redraw?.invoke()
                 onChange?.invoke()
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> mode = 0
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                val slop = 12f * density
+                if (ev.actionMasked == MotionEvent.ACTION_UP && mode == 0 && abs(ev.x - downX) < slop && abs(ev.y - downY) < slop) {
+                    onTap?.invoke((ev.x - dest.left) / dest.width(), (ev.y - dest.top) / dest.height())
+                }
+                mode = 0
+            }
         }
         return true
     }

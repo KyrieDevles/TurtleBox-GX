@@ -33,6 +33,42 @@ import com.kyriedevles.turtleboxgx.xml.XNode
  * template it builds on, nearest first. A missing or looping base falls back to the base layout with a note.
  */
 object Templates {
+    /**
+     * One element a template can name: [key] is its id, or the slug of the comment above it (`label#2`, `#3`… for
+     * repeats), or `#N` (its place among the layout's elements) when it has neither. [comment] is the comment's text.
+     */
+    class Target(val key: String, val comment: String?, val no: Int, val element: XElement)
+
+    /** The elements of a `<layout>` in order, with the names templates use for them (see [apply]). */
+    fun targetsOf(layoutEl: XElement): List<Target> {
+        val out = ArrayList<Target>()
+        var comment: String? = null
+        var commentText: String? = null
+        var elementNo = 0
+        val labelCount = HashMap<String, Int>()
+        for (n in layoutEl.children.toList()) {
+            when {
+                n is XComment -> { comment = slug(n.text).ifBlank { null }; commentText = n.text.trim() }
+                n is XElement && (n.tagName == "image" || n.tagName == "text") -> {
+                    val id = n.getAttribute("id").ifBlank { comment }
+                    var key = "#$elementNo"
+                    if (id != null) {
+                        val k = (labelCount[id] ?: 0) + 1
+                        labelCount[id] = k
+                        // The first element with a label is `label`, the next ones `label#2`, `label#3`, …
+                        key = if (k == 1) id else "$id#$k"
+                    }
+                    out.add(Target(key, commentText, elementNo, n))
+                    elementNo++
+                    comment = null
+                    commentText = null
+                }
+                n is XElement -> { comment = null; commentText = null }
+            }
+        }
+        return out
+    }
+
     class Info(val name: String, val label: String, val xml: String, val description: String = "", val author: String = "", val version: String = "")
     class Result(val xml: String, val notes: List<String>)
 
@@ -149,28 +185,11 @@ object Templates {
         for (a in listOf("width", "height")) if (troot.hasAttribute(a)) root.setAttribute(a, troot.getAttribute(a))
         val layoutEl = kids(root).firstOrNull { it.tagName == "layout" } ?: return Result(base, listOf("The base layout has no <layout>."))
 
-        // Targets: id attribute, or the comment above the element.
+        // Targets: id attribute, or the comment above the element, and #N for every element.
         val targets = LinkedHashMap<String, XElement>()
-        var comment: String? = null
-        var elementNo = 0
-        val labelCount = HashMap<String, Int>()
-        for (n in layoutEl.children.toList()) {
-            when {
-                n is XComment -> comment = slug(n.text).ifBlank { null }
-                n is XElement && (n.tagName == "image" || n.tagName == "text") -> {
-                    val id = n.getAttribute("id").ifBlank { comment }
-                    if (id != null) {
-                        val k = (labelCount[id] ?: 0) + 1
-                        labelCount[id] = k
-                        // The first element with a label is `label`, the next ones `label#2`, `label#3`, …
-                        targets[if (k == 1) id else "$id#$k"] = n
-                    }
-                    targets["#$elementNo"] = n
-                    elementNo++
-                    comment = null
-                }
-                n is XElement -> comment = null
-            }
+        for (tg in targetsOf(layoutEl)) {
+            if (tg.key != "#${tg.no}") targets[tg.key] = tg.element
+            targets["#${tg.no}"] = tg.element
         }
 
         // The auto flag.

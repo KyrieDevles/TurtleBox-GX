@@ -29,6 +29,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.ScrollView
@@ -201,22 +202,221 @@ class MainActivity : Activity() {
         }
     }
 
-    /** The base layout with the selected template patched in (or the base alone). */
+    /** The base layout with the selected template patched in (or the base alone), and the template builder's draft on top. */
     private fun buildLayout(base: String): Layout {
         val t = templates[selectedTemplate]
+        var xml: String
         if (t == null) {
             templateNotes = emptyList()
             mergedXml = null
-            return LayoutParser.parse(base).also { undefinedNames = NameCheck.undefined(base, it) }
+            xml = base
+        } else {
+            val r = try {
+                Templates.applyChain(base, t, templates)
+            } catch (e: Exception) {
+                Templates.Result(base, listOf("template ${t.name}: ${e.javaClass.simpleName}: ${e.message}"))
+            }
+            templateNotes = r.notes
+            mergedXml = r.xml
+            xml = r.xml
         }
-        val r = try {
-            Templates.applyChain(base, t, templates)
-        } catch (e: Exception) {
-            Templates.Result(base, listOf("template ${t.name}: ${e.javaClass.simpleName}: ${e.message}"))
+        builder?.let { b ->
+            if (b.preXml != xml) b.rebuild(xml)
+            if (b.changedCount > 0) {
+                xml = try { Templates.apply(xml, b.previewInfo()).xml } catch (e: Exception) { xml }
+            }
         }
-        templateNotes = r.notes
-        mergedXml = r.xml
-        return LayoutParser.parse(r.xml).also { undefinedNames = NameCheck.undefined(r.xml, it) }
+        val pre = xml
+        return LayoutParser.parse(pre).also { undefinedNames = NameCheck.undefined(pre, it) }
+    }
+
+    // ---- Template builder (dev mode) ----
+
+    @Volatile private var builder: TemplateBuilder? = null
+    private var builderPanel: BuilderPanel? = null
+    private var builderSaved = false
+    private val builderHandler = Handler(Looper.getMainLooper())
+    private var builderBusy = false
+    private var builderAgain = false
+
+    /** The draft changed: rebuild the layout with it (one rebuild at a time, the latest wins) and redraw. */
+    private fun builderRefresh() {
+        if (builderBusy) { builderAgain = true; return }
+        builderBusy = true
+        thread {
+            try {
+                layout = buildLayout(baseXml)
+            } catch (e: Exception) {
+                runOnUiThread { toast("Builder: ${e.message}") }
+            }
+            runOnUiThread {
+                state?.let { renderState(it) }
+                builderBusy = false
+                if (builderAgain) { builderAgain = false; builderRefresh() }
+            }
+        }
+    }
+
+    private fun openBuilder() {
+        if (layout == null || state == null) return toast("Choose a layout folder first.")
+        val pre = mergedXml ?: baseXml
+        val b = builder ?: TemplateBuilder(pre).also { builder = it }
+        showTab(0)
+        lateinit var panel: BuilderPanel
+        panel = BuilderPanel(
+            this, b,
+            ctx = { layout?.let { l -> state?.let { s -> Ctx(l, s.values) } } },
+            onChanged = { builderRefresh() },
+            onSelect = { p -> builderShowBox(p, panel) },
+            pickPicture = { cur, done -> builderPickPicture(cur, done) },
+            onSave = { builderSave() },
+            onTop = { topY ->
+                if (topY < 0) {
+                    cardView.insetBottom = 0
+                } else {
+                    val loc = IntArray(2)
+                    cardView.getLocationOnScreen(loc)
+                    cardView.insetBottom = (loc[1] + cardView.height - topY).coerceIn(0, maxOf(0, cardView.height - dp(60)))
+                }
+                cardView.invalidate()
+            },
+            onClosed = { builderClosed() },
+        )
+        builderPanel = panel
+        panel.show()
+        builderShowBox(panel.selected, panel)
+    }
+
+    /** The selected part's size as a box on the card: drag to move, handles to resize; a tap elsewhere picks another part. */
+    private fun builderShowBox(p: TemplateBuilder.Part?, panel: BuilderPanel) {
+        val l = layout
+        val st = state
+        val b = builder
+        if (p == null || l == null || st == null || b == null) {
+            cardView.boxEditor = builderTapCatcher(panel)
+            cardView.invalidate()
+            return
+        }
+        val ctx = Ctx(l, st.values)
+        val r = b.rect(p, ctx) ?: floatArrayOf(0f, 0f, l.width, l.height)
+        val rect = android.graphics.RectF(r[0], r[1], r[0] + r[2], r[1] + r[3])
+        val ed = BoxEditor(rect, l.width, l.height)
+        ed.free = true
+        ed.onChange = {
+            b.setRect(p, ctx, rect.left, rect.top, rect.width(), rect.height())
+            panel.boxMoved()
+            builderRefresh()
+        }
+        ed.onTap = { fx, fy -> builderPickAt(fx, fy, panel) }
+        cardView.boxEditor = ed
+        cardView.invalidate()
+    }
+
+    /** With nothing selected, a box that is never hit: it only passes taps on the card to [builderPickAt]. */
+    private fun builderTapCatcher(panel: BuilderPanel): BoxEditor? {
+        val l = layout ?: return null
+        val ed = BoxEditor(android.graphics.RectF(-10000f, -10000f, -9999f, -9999f), l.width, l.height)
+        ed.free = true
+        ed.onTap = { fx, fy -> builderPickAt(fx, fy, panel) }
+        return ed
+    }
+
+    /** The topmost shown part under a tap on the card (the selected one is skipped, so taps go through it). */
+    private fun builderPickAt(fx: Float, fy: Float, panel: BuilderPanel) {
+        val l = layout ?: return
+        val st = state ?: return
+        val b = builder ?: return
+        val ctx = Ctx(l, st.values)
+        val x = fx * l.width
+        val y = fy * l.height
+        val visible = l.elements.withIndex().associate { (i, e) -> i to (e.visible == null || try { Expr.eval(e.visible!!, ctx) } catch (ex: Exception) { true }) }
+        val hit = b.parts.filter { p ->
+            !p.hidden && p !== panel.selected && (visible[p.no] ?: true) && b.rect(p, ctx)?.let { r -> x >= r[0] && x <= r[0] + r[2] && y >= r[1] && y <= r[1] + r[3] } == true
+        }.maxWithOrNull(compareBy<TemplateBuilder.Part> { it.work.getAttribute("index").toFloatOrNull() ?: 0f }.thenBy { it.no })
+        if (hit != null) panel.select(hit)
+    }
+
+    private fun builderPickPicture(current: String, done: (String) -> Unit) {
+        val st = state ?: return
+        val a = try { Assets(zipFile, st.files, cacheDir, selectedTemplate.ifBlank { null }, templateAssetDir(), templateParents()) } catch (e: Exception) { null } ?: return
+        val all = try { a.imageFiles() } finally { a.close() }
+        if (all.isEmpty()) return toast("No pictures found in the layout's zip or folder.")
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), 0) }
+        val search = EditText(this).apply {
+            hint = "Search"
+            setText(current.substringBeforeLast('/', "").let { if (it.isNotBlank()) "$it/" else "" })
+            setSingleLine()
+        }
+        box.addView(search)
+        val lv = android.widget.ListView(this)
+        val adapter = android.widget.ArrayAdapter(this, android.R.layout.simple_list_item_1, ArrayList(all))
+        lv.adapter = adapter
+        box.addView(lv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(360)))
+        fun filterList(q: String) {
+            adapter.clear()
+            adapter.addAll(all.filter { q.isBlank() || it.contains(q.trim(), ignoreCase = true) })
+        }
+        filterList(search.text.toString())
+        search.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) = filterList(s?.toString().orEmpty())
+        })
+        val dlg = ThemedBuilder(this).setTitle("Choose a picture").setView(box).setNegativeButton("Cancel", null).create()
+        lv.setOnItemClickListener { _, _, i, _ -> adapter.getItem(i)?.let { done(it) }; dlg.dismiss() }
+        dlg.show()
+    }
+
+    /** Writes the draft as templates/<name>.xml in the layout folder. */
+    private fun builderSave() {
+        val b = builder ?: return
+        if (b.changedCount == 0) return toast("Nothing changed yet.")
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
+        val nameF = EditText(this).apply { hint = "File name (letters, numbers, - and _)"; setSingleLine() }
+        val labelF = EditText(this).apply { hint = "Name shown in the app"; setSingleLine() }
+        box.addView(nameF)
+        box.addView(labelF)
+        val on = selectedTemplate.takeIf { it.isNotBlank() }
+        if (on != null) box.addView(label("Builds on the template in use: $on", 12f, Theme.muted).apply { setPadding(0, dp(8), 0, 0) })
+        ThemedBuilder(this).setTitle("Save as template").setView(box)
+            .setPositiveButton("Save") { _, _ ->
+                val name = nameF.text.toString().trim().replace(Regex("[^A-Za-z0-9_-]+"), "-").trim('-')
+                if (name.isBlank()) return@setPositiveButton toast("Give it a file name.")
+                val lab = labelF.text.toString().trim().ifBlank { name }
+                val xml = b.templateXml(name, lab, base = on)
+                thread {
+                    val ok = try {
+                        val root = folderUri?.let { DocumentFile.fromTreeUri(this, it) }
+                        val dir = templatesDoc ?: root?.findFile("templates")?.takeIf { it.isDirectory } ?: root?.createDirectory("templates")
+                        val f = dir?.findFile("$name.xml") ?: dir?.createFile("text/xml", "$name.xml")
+                        f?.let { doc -> contentResolver.openOutputStream(doc.uri, "wt")?.use { it.write(xml.toByteArray(Charsets.UTF_8)) } } != null
+                    } catch (e: Exception) { false }
+                    runOnUiThread {
+                        if (ok) { builderSaved = true; toast("Saved templates/$name.xml") } else toast("Could not save the template.")
+                    }
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun builderClosed() {
+        builderPanel = null
+        cardView.boxEditor = null
+        cardView.invalidate()
+        val b = builder ?: return
+        fun finish() {
+            builder = null
+            if (builderSaved) { builderSaved = false; folderUri?.let { scan(it) } } else builderRefresh()
+        }
+        if (b.changedCount > 0 && !builderSaved) {
+            ThemedBuilder(this).setTitle("Close the builder?")
+                .setMessage("${b.changedCount} changed part(s) haven't been saved as a template. They stay in the draft if you keep editing.")
+                .setPositiveButton("Discard") { _, _ -> finish() }
+                .setNegativeButton("Keep editing") { _, _ -> openBuilder() }
+                .setCancelable(false)
+                .show()
+        } else finish()
     }
 
     private fun selectTemplate(name: String) {
@@ -1846,6 +2046,19 @@ class MainActivity : Activity() {
             add(up, 12)
         }
         add(folder)
+
+        // Template builder: only while the TurtleBox dev folder is loaded.
+        if (devMode() && layout != null) {
+            val tb = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = Theme.card(dp(18).toFloat(), dp(5).toFloat(), dp(3).toFloat(), false)
+                setPadding(dp(16), dp(14), dp(16), dp(14))
+            }
+            tb.addView(label("Template builder", 12f, Theme.pink))
+            tb.addView(label("Move, resize and change the parts of the layout in use on the card, then save the changes as a template.", 13f, Theme.label).apply { setPadding(0, dp(2), 0, 0) })
+            tb.addView(pill("Open builder", true) { openBuilder() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)).apply { topMargin = dp(12) })
+            add(tb, 14)
+        }
         // This build and a way back to an update put off with Later.
         run {
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }

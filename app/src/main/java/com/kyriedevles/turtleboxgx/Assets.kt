@@ -149,6 +149,18 @@ class Assets(
         return out.values.filterNot { it.startsWith("templates/", true) || it.startsWith("__MACOSX", true) }
     }
 
+    /** Every picture (.png / .jpg / .webp) the layout and the active template offer, for the template builder. */
+    fun imageFiles(): List<String> {
+        fun isImg(n: String) = n.endsWith(".png", true) || n.endsWith(".jpg", true) || n.endsWith(".jpeg", true) || n.endsWith(".webp", true)
+        val out = LinkedHashMap<String, String>()
+        fun add(n: String) { if (isImg(n) && !n.startsWith("__MACOSX", true)) out.putIfAbsent(n.lowercase(), n) }
+        tplIndex.keys.forEach(::add)
+        tplZipIndex.values.forEach(::add)
+        dirIndex.values.forEach { f -> layoutZip?.let { add(f.relativeTo(it).path.replace('\\', '/')) } }
+        zipIndex.values.forEach(::add)
+        return out.values.sortedBy { it.lowercase() }
+    }
+
     fun bitmap(name: String): Bitmap? {
         val b = bytes(name)
         if (b == null) {
