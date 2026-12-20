@@ -114,11 +114,14 @@ class RenderCheckTest {
             try {
                 val values = HashMap(c.values)
                 if (c.layers.isNotEmpty()) ImageLayers.write(values, c.layers)
+                // The test cards are written for a 421-wide layout, like cards saved before the 813 px one.
+                LayoutUnits.ensure(values, layout)
                 TextLayers.sync(layout, values, fonts)
                 val assets = Assets(zip, extra, cache)
                 try {
                     val r = Renderer(layout, Ctx(layout, values), assets, values)
-                    val bmp = r.render(2f)
+                    // Always 842 px wide, whatever the layout's width, so renders can be compared across layouts.
+                    val bmp = r.render(842f / layout.width)
                     File(out, "${c.name}.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
                     report.append("${c.name}: ok, ${r.drawn} elements").append(if (assets.missing.isNotEmpty()) ", missing ${assets.missing.take(5)}" else "").append('\n')
                 } finally {
