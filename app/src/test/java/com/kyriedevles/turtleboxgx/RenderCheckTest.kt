@@ -134,4 +134,70 @@ class RenderCheckTest {
         File(out, "report.txt").writeText(report.toString())
         println(report)
     }
+
+    /**
+     * RENDER_SET: a saved card set (.msoe-set) to open, draw and save the way the app does (Open set, then Save set),
+     * reporting any error and the times. Its pictures are also tried at a large size (each one swapped for a noisy
+     * picture of 623 × 590 and of 2000 × 2000), in case a small copy was sent.
+     */
+    @Test
+    fun openAndSaveSet() {
+        val setFile = System.getenv("RENDER_SET")?.let(::File)?.takeIf { it.isFile } ?: return
+        check(xml.isFile) { "RENDER_LAYOUT is not a file: $xml" }
+        val layout = LayoutParser.parse(xml.readText())
+        val cache = File(out, "cache").apply { mkdirs() }
+        val report = StringBuilder("Set ${setFile.length()} bytes\n")
+        fun noisy(w: Int, h: Int): ByteArray {
+            val rnd = java.util.Random(1)
+            val px = IntArray(w * h) { rnd.nextInt() or (0xff shl 24) }
+            val b = Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
+            return java.io.ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        }
+        val original = setFile.readBytes()
+        val trials = listOf<Pair<String, (CardSet) -> CardSet>>(
+            "as sent" to { it },
+            "pictures 623x590" to { s -> CardSet(s.values, s.files.mapValues { noisy(623, 590) }) },
+            "pictures 2000x2000" to { s -> CardSet(s.values, s.files.mapValues { noisy(2000, 2000) }) },
+        )
+        for ((name, change) in trials) {
+            var step = "read"
+            try {
+                val t0 = System.currentTimeMillis()
+                val set = change(CardSet.read(original))
+                report.append("[$name] ${set.values.size} values, files ${set.files.map { "'${it.key}' ${it.value.size} B" }}\n")
+                step = "open"
+                val st = CardState.from(set)
+                LayoutUnits.ensure(st.values, layout)
+                val fonts = Assets(zip.takeIf { it.isFile }, emptyMap(), cache).let { a -> try { a.fontFiles() } finally { a.close() } }
+                TextLayers.sync(layout, st.values, fonts)
+                step = "draw"
+                val assets = Assets(zip.takeIf { it.isFile }, st.files, cache)
+                try {
+                    val r = Renderer(layout, Ctx(layout, st.values), assets, st.values)
+                    val bmp = r.render(842f / layout.width)
+                    if (name == "as sent") File(out, "set-as-sent.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                    report.append("  drawn: ${r.drawn} elements" + (if (assets.missing.isNotEmpty()) ", missing ${assets.missing.take(8)}" else "") + "\n")
+                } finally {
+                    assets.close()
+                }
+                step = "save"
+                val t1 = System.currentTimeMillis()
+                val bytes = SetWriter.build(layout, st)
+                val t2 = System.currentTimeMillis()
+                step = "read the saved set back"
+                val back = CardSet.read(bytes)
+                val lost = st.values.keys.filter { it !in back.values }
+                report.append("  saved ${bytes.size} B in ${t2 - t1} ms (whole run ${t2 - t0} ms); read back ${back.values.size} values, files ${back.files.keys}" + (if (lost.isNotEmpty()) ", LOST $lost" else "") + "\n")
+                step = "save again"
+                SetWriter.build(layout, CardState.from(back))
+                report.append("  saved again: ok\n")
+            } catch (e: Throwable) {
+                report.append("  FAILED at $step: $e\n${e.stackTrace.take(12).joinToString("\n") { "    at $it" }}\n")
+            }
+        }
+        val rt = Runtime.getRuntime()
+        report.append("Memory used ${(rt.totalMemory() - rt.freeMemory()) / 1048576} MB of ${rt.maxMemory() / 1048576} MB\n")
+        File(out, "set-report.txt").writeText(report.toString())
+        println(report)
+    }
 }

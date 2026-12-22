@@ -29,14 +29,18 @@ on:
         description: "Render check only: extra asset files to try (a zip, then base64), found before the Assets release's"
         type: string
         default: ""
+      set_b64:
+        description: "Render check only: a card set (.msoe-set, base64) to open, draw and save like the app does"
+        type: string
+        default: ""
 
 permissions:
   contents: write
 
 jobs:
   build:
-    # A layout trial (layout_b64) only needs the render check.
-    if: ${{ !inputs.layout_b64 }}
+    # A layout or card set trial (layout_b64, set_b64) only needs the render check.
+    if: ${{ !inputs.layout_b64 && !inputs.set_b64 }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -183,6 +187,15 @@ jobs:
           unzip -l "$RUNNER_TEMP/extra.zip"
           echo "RENDER_EXTRA=$RUNNER_TEMP/extra.zip" >> "$GITHUB_ENV"
 
+      - name: Use the card set being tried
+        if: ${{ inputs.set_b64 }}
+        env:
+          SET_B64: ${{ inputs.set_b64 }}
+        run: |
+          echo "$SET_B64" | base64 -d > "$RUNNER_TEMP/trial.msoe-set"
+          unzip -l "$RUNNER_TEMP/trial.msoe-set"
+          echo "RENDER_SET=$RUNNER_TEMP/trial.msoe-set" >> "$GITHUB_ENV"
+
       - name: Draw the test cards
         env:
           RENDER_LAYOUT_RELEASE: ${{ github.workspace }}/render-assets/yugioh-9-en.xml
@@ -197,7 +210,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           [ -d render-check ] || exit 0
-          (cd render-check && zip -q ../render-check.zip *.png report.txt)
+          (cd render-check && zip -q ../render-check.zip *.png *.txt)
           gh release view render-check >/dev/null 2>&1 || gh release create render-check --prerelease --title "Render check" --notes "Test cards drawn by CI for the latest push. Not an app build."
           gh release upload render-check render-check.zip --clobber
 
