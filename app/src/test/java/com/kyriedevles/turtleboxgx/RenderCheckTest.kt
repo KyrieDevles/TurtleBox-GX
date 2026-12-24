@@ -83,6 +83,28 @@ class RenderCheckTest {
                 "cardtext" to "2+ Effect Monsters\nGains 500 ATK for each monster it points to.",
             ),
         ),
+        // Smooth fit (fit steps off) and fit steps at several text lengths.
+        Case("12-smooth-short", mapOf("fitsteps_effect" to "off", "cardtext" to effectTwo)),
+        Case("13-smooth-medium", mapOf("fitsteps_effect" to "off", "cardtext" to (1..3).joinToString(" ") { "If this card is Special Summoned: you can add 1 Level 4 or lower monster from your Deck to your hand, then shuffle your Deck." })),
+        Case("14-smooth-long", mapOf("fitsteps_effect" to "off", "cardtext" to (1..9).joinToString(" ") { "If this card is Special Summoned: you can add 1 Level 4 or lower monster from your Deck to your hand, then shuffle your Deck." })),
+        Case("15-steps-medium", mapOf("cardtext" to (1..3).joinToString(" ") { "If this card is Special Summoned: you can add 1 Level 4 or lower monster from your Deck to your hand, then shuffle your Deck." })),
+        Case("16-steps-very-long", mapOf("cardtext" to (1..9).joinToString(" ") { "If this card is Special Summoned: you can add 1 Level 4 or lower monster from your Deck to your hand, then shuffle your Deck." })),
+        Case(
+            "17-pendulum-long",
+            mapOf(
+                "cardtype" to "effect", "pendulum" to "normal", "cardpleft" to "4", "cardpright" to "4",
+                "cardptext" to (1..3).joinToString(" ") { "Once per turn: You can target 1 card in your Pendulum Zone; destroy it." },
+                "cardtext" to (1..5).joinToString(" ") { "If this card is Special Summoned: you can add 1 Level 4 or lower monster from your Deck to your hand." },
+            ),
+        ),
+        Case(
+            "18-pendulum-smooth",
+            mapOf(
+                "cardtype" to "effect", "pendulum" to "normal", "cardpleft" to "4", "cardpright" to "4", "fitsteps_effect" to "off", "fitsteps_pendulum" to "off",
+                "cardptext" to (1..3).joinToString(" ") { "Once per turn: You can target 1 card in your Pendulum Zone; destroy it." },
+                "cardtext" to (1..5).joinToString(" ") { "If this card is Special Summoned: you can add 1 Level 4 or lower monster from your Deck to your hand." },
+            ),
+        ),
         Case("05-name-effects", mapOf("cardname" to "The Grandwalker Dragon", "namestyle" to "predefined|Anime (Type Gold)")),
         Case("06-effect-paragraphs", mapOf("cardtext" to "2 Level 4 monsters\n<para align=right left=40>Once per turn, you can detach 1 material from this card; draw 1 card.")),
         Case("07-effect-tags", mapOf("cardtext" to "Normal <b>bold</b> <i>italic</i> <u>under</u> <s>strike</s> x<sup>2</sup> H<sub>2</sub>O <sc>Small Caps</sc> <caps>caps</caps> <fauxitalic>faux</fauxitalic> <fauxbold=40>fauxbold</fauxbold> <vscale=140>tall</vscale> K<kern=200>e</kern>rn <size=16>big</size> <color=#c00000>red</color>")),
