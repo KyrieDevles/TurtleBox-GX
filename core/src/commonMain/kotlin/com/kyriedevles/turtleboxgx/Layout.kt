@@ -275,7 +275,8 @@ object LayoutParser {
         } catch (e: Exception) {
         }
         // <textmenu>id</textmenu> on a text element builds its settings and menu (after labels: the menu title uses it).
-        TextMenu.expand(datas, elements)
+        // Fit presets are written for a card 421 wide.
+        TextMenu.expand(datas, elements, if (width > 0f) width / 421f else 1f)
         return Layout(width, height, datas, bools, elements, styleInfo, tiles).also { it.legacyWidth = legacy }
     }
 

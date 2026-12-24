@@ -110,4 +110,14 @@ class TextMenuTest {
         assertEquals("{{fitsteps_dz}}", e.options["fitsteps"])
         assertTrue(datas["fitmenu_dz"]!!.items.any { it.second == "fitforce_dz" })
     }
+
+    @Test
+    fun fitPresetsFollowTheLayoutWidth() {
+        fun step1(w: Int) = LayoutParser.parse(
+            "<style width=\"$w\" height=\"${w * 1185 / 813}\"><layout><text><size left=\"0\" top=\"0\" width=\"100\" height=\"50\"/>" +
+                "<font name=\"a.ttf\" size=\"12\"/><text>x</text><fitpreset>effect</fitpreset></text></layout></style>",
+        ).elements[0].options["fitstep1"]
+        assertEquals("12.58 / 12.83 / 7", step1(421))
+        assertEquals("24.293 / 24.776 / 7", step1(813))
+    }
 }

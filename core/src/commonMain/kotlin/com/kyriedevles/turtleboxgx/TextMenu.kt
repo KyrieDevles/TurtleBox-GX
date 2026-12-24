@@ -93,28 +93,28 @@ object TextMenu {
 
     /**
      * Named fit-step presets for `<fitpreset>name</fitpreset>`: the template's Effect and Pendulum steps
-     * (size px / leading px / tracking).
+     * (size px / leading px / tracking), in the units of a card 421 wide: scaled to the layout's width when used.
      */
     val fitPresets: Map<String, List<String>> = mapOf(
         "effect" to listOf("12.58 / 12.83 / 7", "10.65 / 11.14 / -5", "9.74 / 9.74 / 0", "8.65 / 8.65 / 0", "7.77 / 7.77 / 0"),
         "pendulum" to listOf("12.61 / 12.64 / 0", "10.1 / 10.48 / 0", "8.8 / 9.01 / 0", "7.61 / 7.93 / 0"),
     )
 
-    /** Fills `<fitstepN>` from the element's `<fitpreset>`; a step written by hand (non-blank) wins. */
-    private fun applyFitPreset(e: Element) {
+    /** Fills `<fitstepN>` from the element's `<fitpreset>`, at [unit] × the preset's sizes; a step written by hand (non-blank) wins. */
+    private fun applyFitPreset(e: Element, unit: Float) {
         val steps = fitPresets[e.options["fitpreset"]?.trim()?.lowercase() ?: return] ?: return
         for ((i, v) in steps.withIndex()) {
             val k = "fitstep${i + 1}"
-            if (e.options[k].isNullOrBlank()) e.options[k] = v
+            if (e.options[k].isNullOrBlank()) e.options[k] = if (kotlin.math.abs(unit - 1f) < 0.0001f) v else LayoutUnits.scaleFitStep(v, unit)
         }
         if (e.options["textmenu"] == null) { if ("fitsteps" !in e.options) e.options["fitsteps"] = "on" }
     }
 
     /** Adds what every `<textmenu>` element needs to [datas] and to the element itself. */
-    fun expand(datas: MutableMap<String, DataDef>, elements: List<Element>) {
+    fun expand(datas: MutableMap<String, DataDef>, elements: List<Element>, unit: Float = 1f) {
         for (e in elements) {
             if (e.kind != "text") continue
-            applyFitPreset(e)
+            applyFitPreset(e, unit)
             val id = e.options["textmenu"]?.trim()?.takeIf { it.matches(Regex("[A-Za-z0-9_]+")) } ?: continue
             val hasSteps = e.options.containsKey("fitstep1")
 
