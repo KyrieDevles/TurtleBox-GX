@@ -57,9 +57,9 @@ object Box {
         val head = h("div", "panel-head")
         head.appendChild(h("h1", "panel-title", "TEXT BOX"))
         val plate = h("div", "plate")
-        plate.appendChild(btn("CANCEL", "plate-btn") { cancel() })
+        plate.appendChild(btn("CLOSE", "plate-btn") { cancel() })
         plate.appendChild(h("span", "plate-sep"))
-        plate.appendChild(btn("DONE", "plate-btn hot") { finish() })
+        plate.appendChild(btn("SAVE", "plate-btn hot") { finish() })
         head.appendChild(plate)
         p.appendChild(head)
         val body = h("div", "panel-scroll")
@@ -120,6 +120,7 @@ object Box {
         val (x0, y0) = App.toCard(ev.clientX as Double, ev.clientY as Double)
         val r0 = Rect(rect.left, rect.top, rect.right, rect.bottom)
         val l = App.layout ?: return
+        val u = l.unit
         val target: dynamic = ev.currentTarget
         target.setPointerCapture(ev.pointerId)
         val move: (dynamic) -> Unit = move@{ e ->
@@ -127,10 +128,10 @@ object Box {
             val dx = x - x0; val dy = y - y0
             val r = Rect(r0.left, r0.top, r0.right, r0.bottom)
             if (kind == "m") { r.left += dx; r.right += dx; r.top += dy; r.bottom += dy }
-            if ('w' in kind) r.left = minOf(r0.left + dx, r.right - 4f)
-            if ('e' in kind) r.right = maxOf(r0.right + dx, r.left + 4f)
-            if ('n' in kind) r.top = minOf(r0.top + dy, r.bottom - 4f)
-            if ('s' in kind) r.bottom = maxOf(r0.bottom + dy, r.top + 4f)
+            if ('w' in kind) r.left = minOf(r0.left + dx, r.right - 4f * u)
+            if ('e' in kind) r.right = maxOf(r0.right + dx, r.left + 4f * u)
+            if ('n' in kind) r.top = minOf(r0.top + dy, r.bottom - 4f * u)
+            if ('s' in kind) r.bottom = maxOf(r0.bottom + dy, r.top + 4f * u)
             if (r.left < -l.width || r.top < -l.height) return@move
             rect = r
             place()

@@ -1,5 +1,6 @@
 package com.kyriedevles.turtleboxgx.web
 
+import com.kyriedevles.turtleboxgx.LayoutUnits
 import com.kyriedevles.turtleboxgx.Cond
 import com.kyriedevles.turtleboxgx.DataDef
 import com.kyriedevles.turtleboxgx.Element
@@ -169,7 +170,7 @@ object TextLayers {
         values["font_$t"] = defaultFont(layout)
         values["color_$t"] = "#000000"
         values["style_$t"] = "auto"
-        values["sizepx_$t"] = "24"
+        values["sizepx_$t"] = LayoutUnits.num(DEFAULT_SIZE * layout.unit)
     }
 
     fun defaultFont(layout: Layout): String {
@@ -188,7 +189,7 @@ object TextLayers {
         val t = tm(l.id)
         val e = Element("text", hashMapOf("click" to "layermenu_$t", "boxdata" to "-", "keepWord" to "true"), 0)
         e.sizes.add(Cond(null, Rect4(-l.w / 2f, -l.h / 2f, l.w, l.h)))
-        e.fonts.add(Cond(null, FontSpec(fontFile(layout, values, l.id), "", DEFAULT_SIZE)))
+        e.fonts.add(Cond(null, FontSpec(fontFile(layout, values, l.id), "", DEFAULT_SIZE * layout.unit)))
         e.colors.add(Cond(null, "{{color_$t}}"))
         e.text = "{{text_$t}}"
         e.options["textmenu"] = t
@@ -206,7 +207,7 @@ object TextLayers {
     fun sync(layout: Layout, values: MutableMap<String, String>) {
         @Suppress("UNCHECKED_CAST")
         val datas = layout.datas as? MutableMap<String, DataDef> ?: return
-        convertToBox(values)
+        convertToBox(values, layout.unit)
         for (l in ImageLayers.read(values).filter { it.isText }) {
             val t = tm(l.id)
             boxElement(l, layout, values, datas)
@@ -249,7 +250,7 @@ object TextLayers {
     private val modeKeys = listOf("sizepx", "hscale", "vscale", "tracking", "leadingpx", "baseline")
 
     /** Switching between point and box text: each mode keeps its own sizes (box fitting changes them), as Android. */
-    private fun convertToBox(values: MutableMap<String, String>) {
+    private fun convertToBox(values: MutableMap<String, String>, u: Float) {
         val all = ImageLayers.read(values)
         var changed = false
         fun snap(t: String) = modeKeys.joinToString("|") { k -> values["${k}_$t"] ?: "" }
@@ -281,8 +282,8 @@ object TextLayers {
                 parts.getOrNull(modeKeys.size + 1)?.toFloatOrNull()?.let { l.h = it }
             } else {
                 values["sizepx_$t"] = "0"
-                l.w = maxOf(l.w, 240f)
-                l.h = maxOf(l.h, 90f)
+                l.w = maxOf(l.w, 240f * u)
+                l.h = maxOf(l.h, 90f * u)
             }
             changed = true
         }

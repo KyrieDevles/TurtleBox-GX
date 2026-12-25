@@ -62,7 +62,7 @@ object Ui {
         for ((i, l) in labels.withIndex()) {
             list.appendChild(btn(l, if (i == selected) "choice on" else "choice") { close(); pick(i) })
         }
-        close = modal(title, list, listOf(Triple("Cancel", false) { true }))
+        close = modal(title, list, listOf(Triple("Close", false) { true }))
     }
 
     fun confirm(title: String, msg: String, okLabel: String, ok: () -> Unit) {

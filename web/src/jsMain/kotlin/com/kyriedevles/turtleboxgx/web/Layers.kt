@@ -16,7 +16,10 @@ object Layers {
     var dragged = false
     private var frame: dynamic = null
     private var erasing = false
-    private var brush = 18f
+    private var brush = 18f // card px of a 421-wide card (scaled by u())
+
+    /** Distances and sizes set for a 421-wide card follow the layout width. */
+    private fun u(): Float = App.layout?.unit ?: 1f
     private var hardness = 0.6f
 
     private val values get() = App.state.values
@@ -65,7 +68,7 @@ object Layers {
         val head = h("div", "panel-head")
         head.appendChild(h("h1", "panel-title", "LAYERS"))
         val plate = h("div", "plate")
-        plate.appendChild(btn("DONE", "plate-btn hot") { Menu.idle() })
+        plate.appendChild(btn("CLOSE", "plate-btn hot") { Menu.idle() })
         head.appendChild(plate)
         p.appendChild(head)
         val sc = h("div", "panel-scroll")
@@ -129,7 +132,7 @@ object Layers {
         val canvas = list.firstOrNull { it.id == parent && it.isCanvas }
         val layer = Layer(id, "Text $n", if (canvas != null) (ImageLayers.childrenOf(canvas, list).maxOfOrNull { it.z } ?: 0f) + 1f else top + 1f, kind = "text")
         if (canvas != null) { layer.parent = canvas.id; layer.cx = 0f; layer.cy = 0f } else { layer.cx = l.width / 2f; layer.cy = l.height / 2f }
-        layer.w = 120f; layer.h = 30f
+        layer.w = 120f * l.unit; layer.h = 30f * l.unit
         list.add(layer)
         save(list)
         TextLayers.newValues(values, l, id, "Text")
@@ -463,7 +466,7 @@ object Layers {
         if (kind == "erase") {
             g.eraser = Eraser.begin(raw0)
             val (lx0, ly0) = toLayer(start, px0, py0)
-            g.eraser?.stroke(lx0, ly0, brush, hardness)
+            g.eraser?.stroke(lx0, ly0, brush * u(), hardness)
         }
         if (kind == "pan") g.picBmp = App.assets?.image(raw0.file)
         gesture = g
@@ -505,7 +508,7 @@ object Layers {
         val (px, py) = g.pts.values.first()
         if (eraser != null) {
             val (lx, ly) = toLayer(start, px, py)
-            eraser.stroke(lx, ly, brush, hardness)
+            eraser.stroke(lx, ly, brush * u(), hardness)
             return
         }
         val list = all()
@@ -519,7 +522,7 @@ object Layers {
             var deg = pinch.rot + ((atan2((b.second - a.second).toDouble(), (b.first - a.first).toDouble()) - g.pinchA) * 180 / PI).toFloat()
             if (grid) deg = kotlin.math.round(deg / 15f) * 15f
             nw.copyFrom(pinch)
-            nw.w = (pinch.w * k).coerceAtLeast(4f); nw.h = (pinch.h * k).coerceAtLeast(4f)
+            nw.w = (pinch.w * k).coerceAtLeast(4f * u()); nw.h = (pinch.h * k).coerceAtLeast(4f * u())
             nw.rot = ((deg + 540f) % 360f) - 180f
             nw.cx = pinch.cx + ((a.first + b.first) / 2f - g.pinchMx)
             nw.cy = pinch.cy + ((a.second + b.second) / 2f - g.pinchMy)
@@ -549,10 +552,10 @@ object Layers {
                 val (lx, ly) = toLayer(start, px, py)
                 var left = -start.w / 2f; var right = start.w / 2f; var top = -start.h / 2f; var bottom = start.h / 2f
                 val hd = g.handle
-                if ('e' in hd) right = maxOf(lx, left + 4f)
-                if ('w' in hd) left = minOf(lx, right - 4f)
-                if ('n' in hd) top = minOf(ly, bottom - 4f)
-                if ('s' in hd) bottom = maxOf(ly, top + 4f)
+                if ('e' in hd) right = maxOf(lx, left + 4f * u())
+                if ('w' in hd) left = minOf(lx, right - 4f * u())
+                if ('n' in hd) top = minOf(ly, bottom - 4f * u())
+                if ('s' in hd) bottom = maxOf(ly, top + 4f * u())
                 var w = right - left
                 var h = bottom - top
                 if (lock && hd.length == 2) {
@@ -603,7 +606,7 @@ object Layers {
             val t = TextLayers.tm(l.id)
             val sy = nw.h / start.h
             val sx = nw.w / start.w
-            val size0 = g.textStart["sizepx"]?.toFloatOrNull()?.takeIf { it > 0f } ?: TextLayers.DEFAULT_SIZE
+            val size0 = g.textStart["sizepx"]?.toFloatOrNull()?.takeIf { it > 0f } ?: (TextLayers.DEFAULT_SIZE * u())
             values["sizepx_$t"] = fmtNum(size0 * sy)
             g.textStart["leadingpx"]?.toFloatOrNull()?.takeIf { it > 0f }?.let { values["leadingpx_$t"] = fmtNum(it * sy) }
             g.textStart["baseline"]?.toFloatOrNull()?.takeIf { it != 0f }?.let { values["baseline_$t"] = fmtNum(it * sy) }
@@ -670,14 +673,14 @@ object Layers {
             editing = null; erasing = false; pan = false; placeOverlay(); Menu.idle()
             if (backToPanel) { backToPanel = false; openPanel() }
         }
-        plate.appendChild(btn("CANCEL", "plate-btn") {
+        plate.appendChild(btn("CLOSE", "plate-btn") {
             values.clear(); values.putAll(beforeValues)
             App.state.files.clear(); App.state.files.putAll(beforeFiles)
             App.assets?.forget(l0.file)
             App.changed(); leave()
         })
         plate.appendChild(h("span", "plate-sep"))
-        plate.appendChild(btn("DONE", "plate-btn hot") { App.changed(); leave() })
+        plate.appendChild(btn("SAVE", "plate-btn hot") { App.changed(); leave() })
         head.appendChild(plate)
         p.appendChild(head)
         val box = h("div", "panel-scroll")
@@ -839,7 +842,7 @@ object Layers {
         if (!l.isCanvas && !l.isFrame) more.appendChild(btn("Replace…", "seg-btn") { Pick.layerImage(id) })
         more.appendChild(btn("Duplicate", "seg-btn") {
             update { x, ls ->
-                val c = x.copy(); c.id = ImageLayers.newId(); c.name = x.name + " copy"; c.z = siblings(x, ls).maxOf { it.z } + 1f; c.cx += 10f; c.cy += 10f
+                val c = x.copy(); c.id = ImageLayers.newId(); c.name = x.name + " copy"; c.z = siblings(x, ls).maxOf { it.z } + 1f; c.cx += 10f * u(); c.cy += 10f * u()
                 App.state.files[x.file]?.let { App.state.files[c.file] = it }
                 values["style_il${x.id}"]?.let { values["style_il${c.id}"] = it }
                 ls.add(c)

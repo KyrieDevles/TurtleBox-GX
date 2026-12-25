@@ -178,7 +178,7 @@ class WebRenderer(private val layout: Layout, private val ctx: Ctx, private val 
     private fun pointPaint(l: Layer): TPaint {
         val p = TPaint()
         p.font = assets.font(TextLayers.fontFile(layout, values, l.id))
-        p.size = layerValue("sizepx", l).toFloatOrNull()?.takeIf { it > 0f } ?: TextLayers.DEFAULT_SIZE
+        p.size = layerValue("sizepx", l).toFloatOrNull()?.takeIf { it > 0f } ?: (TextLayers.DEFAULT_SIZE * layout.unit)
         p.color = cssColor(layerValue("color", l))
         if (layerValue("italic", l).equals("on", true)) p.skewX = -0.25f
         layerValue("tracking", l).toFloatOrNull()?.let { p.letterEm = it / 1000f }
@@ -711,9 +711,22 @@ class WebRenderer(private val layout: Layout, private val ctx: Ctx, private val 
         probe.fit()
         val natural = probe.naturalWidth
         val hs0 = base.hScale.takeIf { it > 0f } ?: 100f
-        val squeeze = if (natural > size.width && natural > 0f) (size.width / natural).coerceAtLeast(ONE_LINE_MIN_SQUEEZE) else 1f
-        val opt = base.copy(hScale = hs0 * squeeze)
-        val bw = maxOf(size.width, natural * squeeze) + 0.01f
+        var squeeze = if (natural > size.width && natural > 0f) (size.width / natural).coerceAtLeast(ONE_LINE_MIN_SQUEEZE) else 1f
+        // A <scale=..> run keeps its own width while the rest squeezes, so the squeezed line is measured again (laid out
+        // without a width limit, so it can't wrap) and squeezed a little more if it is still too wide.
+        var opt = base.copy(hScale = hs0 * squeeze)
+        var w = natural * squeeze
+        for (pass in 0 until 3) {
+            if (squeeze == 1f) break
+            val p = WebTextEngine(body, paint, tall, tall, opt, ::fontLookup, imageLookup = inlineImage)
+            p.fit()
+            w = p.naturalWidth
+            if (w <= size.width + 0.01f || squeeze <= ONE_LINE_MIN_SQUEEZE) break
+            squeeze = (squeeze * size.width / w).coerceAtLeast(ONE_LINE_MIN_SQUEEZE)
+            opt = base.copy(hScale = hs0 * squeeze)
+        }
+        // A hair wider than the line so it never wraps.
+        val bw = maxOf(size.width, w) + 0.01f
         val left = size.left + (size.width - bw) * h / 2f
         val engine = WebTextEngine(body, paint, bw, tall, opt, ::fontLookup, imageLookup = inlineImage)
         engine.imageSink = { b, r -> inlineShapes.getOrPut(e) { ArrayList() }.add(Pair(b, r)) }

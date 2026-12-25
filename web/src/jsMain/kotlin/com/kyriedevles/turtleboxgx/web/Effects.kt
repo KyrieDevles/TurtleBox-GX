@@ -54,14 +54,14 @@ object Effects {
         head.appendChild(btn("‹", "sq back") { back() })
         head.appendChild(h("h1", "panel-title", "LAYER EFFECTS"))
         val plate = h("div", "plate")
-        plate.appendChild(btn("CANCEL", "plate-btn") {
+        plate.appendChild(btn("CLOSE", "plate-btn") {
             if (before == null) values.remove(key) else values[key] = before
             if (beforeUser == null) values.remove(USER_KEY) else values[USER_KEY] = beforeUser
             App.changed()
             back()
         })
         plate.appendChild(h("span", "plate-sep"))
-        plate.appendChild(btn("DONE", "plate-btn hot") { App.changed(); back() })
+        plate.appendChild(btn("SAVE", "plate-btn hot") { App.changed(); back() })
         head.appendChild(plate)
         p.appendChild(head)
         val scroll = h("div", "panel-scroll")

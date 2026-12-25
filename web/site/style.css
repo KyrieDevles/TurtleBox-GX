@@ -531,3 +531,4 @@ header.top { background: var(--g-plane); border-image: var(--strip) 1; }
 .bottom-nav.mob { background: rgba(18, 18, 20, .86); }
 .nav-tab.on, .nav-tab.on .icon { color: var(--pink); }
 .icon { color: var(--pink); }
+.img-clear { flex: none; width: 40px; height: 40px; border: none; background: none; color: var(--pink); font-size: 18px; font-weight: 700; cursor: pointer; }

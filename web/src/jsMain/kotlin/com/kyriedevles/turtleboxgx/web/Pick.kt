@@ -173,6 +173,6 @@ object Fonts {
             }
             list.appendChild(line)
         }
-        close = Ui.modal(title, list, listOf(Triple("Cancel", false) { true }))
+        close = Ui.modal(title, list, listOf(Triple("Close", false) { true }))
     }
 }

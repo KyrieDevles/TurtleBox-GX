@@ -96,9 +96,31 @@ object Menu {
     /** Thumbnails beside "Choose image…" rows, by data name. */
     private val thumbs = HashMap<String, dynamic>()
 
+    /** The ✕ beside each "Choose image…" row, shown while the card holds its own picture for that row. */
+    private val clears = HashMap<String, dynamic>()
+
+    /** The text fields of the open menu by setting name, so a preset can fill one in. */
+    private val editTexts = HashMap<String, dynamic>()
+
+    /** Removes a row's saved picture from the card (its own file only) and empties the slot. */
+    private fun clearPicture(name: String) {
+        val path = App.state.values[name]?.takeIf { it.isNotBlank() } ?: return
+        trackFiles()
+        track(name)
+        // Only the card's own copy goes; another row pointing at the same file keeps it.
+        if (App.state.values.none { (k, v) -> k != name && v == path }) App.state.files.remove(path)
+        // Back to the layout's default (usually empty).
+        App.state.values[name] = layout.datas[name]?.default ?: ""
+        refreshThumb(name)
+        live()
+    }
+
     /** Redraws the thumbnail of image row [key] from the card's saved picture (blank when none). */
     fun refreshThumb(key: String) {
         val th: dynamic = thumbs[key] ?: return
+        val own = App.state.values[key]?.takeIf { it.isNotBlank() }?.let { App.state.files[it] != null } == true
+        val cx: dynamic = clears[key]
+        if (cx != null) cx.style.display = if (own) "" else "none"
         val size = 48
         th.width = size * 2
         th.height = size * 2
@@ -162,13 +184,15 @@ object Menu {
     // ---- Sliders ----
 
     private fun boxFontSize(name: String): Float {
-        if (TextLayers.ownerOf(name) != null) return TextLayers.DEFAULT_SIZE
+        if (TextLayers.ownerOf(name) != null) return TextLayers.DEFAULT_SIZE * layout.unit
         val ref = Regex("^\\s*\\{\\{\\s*" + Regex.escape(name) + "\\s*\\}\\}\\s*$")
-        return layout.elements.firstOrNull { e -> e.options["sizepx"]?.let { ref.matches(it) } == true }?.fonts?.firstOrNull()?.value?.size ?: 20f
+        return layout.elements.firstOrNull { e -> e.options["sizepx"]?.let { ref.matches(it) } == true }?.fonts?.firstOrNull()?.value?.size ?: (20f * layout.unit)
     }
 
     private fun baseSliderRange(name: String): Pair<Int, Int>? {
         val n = name.lowercase()
+        // Ranges in card px were set for a 421-wide card.
+        fun u(v: Int) = kotlin.math.round(v * layout.unit).toInt()
         return when {
             n.startsWith("extopacity") || n.startsWith("overopacity") -> 0 to 100
             n.startsWith("condense") -> 30 to 100
@@ -176,17 +200,17 @@ object Menu {
             n.startsWith("minsize") -> 0 to 100
             n.startsWith("fontscale") -> 0 to 200
             n.startsWith("tracking") -> -1000 to 1000
-            n.startsWith("leadingpx") -> 0 to 100
+            n.startsWith("leadingpx") -> 0 to u(100)
             n.startsWith("leading") -> 50 to 200
             n.startsWith("hscale") || n.startsWith("vscale") -> 30 to 200
-            n.startsWith("baseline") -> -50 to 50
+            n.startsWith("baseline") -> -u(50) to u(50)
             n.startsWith("wordspace") -> 0 to 300
             n.startsWith("weight") -> 0 to 100
             n.startsWith("justifylast") || n.startsWith("justifyflow") -> 0 to 100
-            n.startsWith("sizepx") -> 0 to maxOf(40, kotlin.math.ceil(boxFontSize(name) * 2.0).toInt())
-            n.startsWith("indentfirst") -> -50 to 100
-            n.startsWith("indentleft") || n.startsWith("indentright") -> 0 to 100
-            n.startsWith("spacebefore") || n.startsWith("spaceafter") -> 0 to 50
+            n.startsWith("sizepx") -> 0 to maxOf(u(40), kotlin.math.ceil(boxFontSize(name) * 2.0).toInt())
+            n.startsWith("indentfirst") -> -u(50) to u(100)
+            n.startsWith("indentleft") || n.startsWith("indentright") -> 0 to u(100)
+            n.startsWith("spacebefore") || n.startsWith("spaceafter") -> 0 to u(50)
             n.startsWith("materials") && n != "materials" -> 50 to 150
             else -> null
         }
@@ -280,9 +304,9 @@ object Menu {
         val head = h("div", "panel-head")
         head.appendChild(h("h1", "panel-title", title.uppercase()))
         val plate = h("div", "plate")
-        plate.appendChild(btn("CANCEL", "plate-btn") { cancel() })
+        plate.appendChild(btn("CLOSE", "plate-btn") { cancel() })
         plate.appendChild(h("span", "plate-sep"))
-        plate.appendChild(btn("DONE", "plate-btn hot") { done() })
+        plate.appendChild(btn("SAVE", "plate-btn hot") { done() })
         head.appendChild(plate)
         p.appendChild(head)
         val scroll = h("div", "panel-scroll")
@@ -585,6 +609,11 @@ object Menu {
                     thumbs[f.name] = th
                     line.appendChild(th)
                     line.appendChild(btn("Choose image…", "hot-btn") { Pick.forField(f.name) })
+                    // ✕: removes this row's picture from the card.
+                    val x = btn("✕", "img-clear") { clearPicture(f.name) }
+                    x.title = "Remove " + (f.desc ?: f.name)
+                    clears[f.name] = x
+                    line.appendChild(x)
                     into.appendChild(line)
                     refreshThumb(f.name)
                     return
@@ -613,6 +642,30 @@ object Menu {
             }
             val current = cur(f.name)
             when {
+                f.presetsFor != null && f.items.isNotEmpty() -> {
+                    // Ready-made texts for another field: picking one writes it there (still editable afterwards).
+                    val target = f.presetsFor!!
+                    val title = f.desc?.takeIf { it.isNotBlank() } ?: "Presets"
+                    into.appendChild(btn("$title  ▾", "hot-btn") {
+                        val list = h("div", "choice-list")
+                        var close: () -> Unit = {}
+                        for ((nm, v) in f.items) {
+                            val line = h("button", "choice")
+                            line.type = "button"
+                            line.appendChild(h("span", null, nm))
+                            on(line, "click") {
+                                track(target)
+                                values[target] = v
+                                val et: dynamic = editTexts[target]
+                                if (et != null) et.value = v
+                                live()
+                                close()
+                            }
+                            list.appendChild(line)
+                        }
+                        close = Ui.modal(title, list, listOf(Triple("Close", false) { true }))
+                    })
+                }
                 f.items.isNotEmpty() && f.items.size <= 8 && f.items.all { it.first.length <= 34 } -> {
                     into.appendChild(label(desc))
                     var chosen = current
@@ -715,6 +768,7 @@ object Menu {
                     val et = h(if (multi) "textarea" else "input", if (multi) "field area" else "field")
                     if (!multi) et.type = "text"
                     et.value = current
+                    editTexts[f.name] = et
                     et.spellcheck = false
                     on(et, "input") {
                         track(f.name)
@@ -775,7 +829,7 @@ object Menu {
                         on(line, "click") { track(f.name); values[f.name] = v; paintCell(); live(); close() }
                         list.appendChild(line)
                     }
-                    close = Ui.modal(f.desc ?: f.name, list, listOf(Triple("Cancel", false) { true }))
+                    close = Ui.modal(f.desc ?: f.name, list, listOf(Triple("Close", false) { true }))
                 }
                 dimRules.add { paintCell() }
                 bar.appendChild(cell)
@@ -953,7 +1007,7 @@ object Menu {
     fun colorDialog(title: String, start: String?, allowNone: Boolean, done: (String?) -> Unit) {
         var chosen = start
         val row = colorRow(start ?: "", allowNone) { chosen = it }
-        Ui.modal(title, row, listOf(Triple("Cancel", false) { true }, Triple("Apply", true) { done(chosen); true }))
+        Ui.modal(title, row, listOf(Triple("Close", false) { true }, Triple("Save", true) { done(chosen); true }))
     }
 
     // ---- A settings panel (gear) ----
@@ -972,8 +1026,8 @@ object Menu {
         }
         Ui.modal(g.desc?.takeIf { it.isNotBlank() } ?: g.name, box, listOf(
             Triple("Reset", false) { resets.forEach { it() }; false },
-            Triple("Cancel", false) { for ((k, v) in before) if (v == null) values.remove(k) else values[k] = v; App.changed(); open(back); true },
-            Triple("Done", true) { App.changed(); open(back); true },
+            Triple("Close", false) { for ((k, v) in before) if (v == null) values.remove(k) else values[k] = v; App.changed(); open(back); true },
+            Triple("Save", true) { App.changed(); open(back); true },
         ))
     }
 

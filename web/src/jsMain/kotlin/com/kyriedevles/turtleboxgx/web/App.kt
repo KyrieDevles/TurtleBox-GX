@@ -4,6 +4,7 @@ import com.kyriedevles.turtleboxgx.Ctx
 import com.kyriedevles.turtleboxgx.Expr
 import com.kyriedevles.turtleboxgx.Layout
 import com.kyriedevles.turtleboxgx.LayoutParser
+import com.kyriedevles.turtleboxgx.LayoutUnits
 import com.kyriedevles.turtleboxgx.NameCheck
 import com.kyriedevles.turtleboxgx.Templates
 import com.kyriedevles.turtleboxgx.Tile
@@ -347,8 +348,8 @@ object App {
         val l = layout ?: return 2f
         val dpr = (window.devicePixelRatio as? Number)?.toDouble() ?: 1.0
         val shown = cardDisplayWidth()
-        // Sharp at the size shown, at least 2x the card, at most ~2400 px wide.
-        return ((shown * dpr / l.width).coerceIn(2.0, 2400.0 / l.width)).toFloat()
+        // Sharp at the size shown: at least 842 px wide (as the app's card picture), at most ~2400 px wide.
+        return ((shown * dpr / l.width).coerceIn(842.0 / l.width, 2400.0 / l.width)).toFloat()
     }
 
     fun renderNow() {
@@ -358,6 +359,8 @@ object App {
         a.setFiles = state.files
         applyZoom()
         try {
+            // A card saved with the layout at another width (e.g. before the layout went to 813 px) is rescaled first.
+            LayoutUnits.ensure(state.values, l)
             migrateMaterials(l, state)
             TextLayers.sync(l, state.values)
             val r = WebRenderer(l, Ctx(l, state.values), a, state.values)
@@ -448,7 +451,7 @@ object App {
         box.appendChild(btn(if (libraryId != null) "Save as a new card in library" else "Save in library", "choice") { close(); saveToLibrary(asNew = true) })
         box.appendChild(btn("Download card file (.msoe-set)", "choice") { close(); downloadSet() })
         box.appendChild(h("p", "muted small", "The library lives in this browser. Download the file to keep a copy or use it in the Android app."))
-        close = Ui.modal("Save card", box, listOf(Triple("Cancel", false) { true }))
+        close = Ui.modal("Save card", box, listOf(Triple("Close", false) { true }))
     }
 
     fun openSetFile() {
@@ -865,6 +868,7 @@ fun testRender() {
                     ImageLayers.write(values, list)
                 }
             }
+            LayoutUnits.ensure(values, layout)
             TextLayers.sync(layout, values)
             val assets = WebAssets(zip, HashMap())
             val cv: dynamic = document.getElementById("card")
