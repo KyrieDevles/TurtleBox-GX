@@ -493,6 +493,19 @@ body { color: var(--text); }
 .layer-row.on::before { clip-path: var(--oct8); }
 .layer-row.on::after, .set-card.on::after, .tpl-row.on::after { inset: 2px; background: linear-gradient(90deg, var(--hotc) 0 3px, transparent 3px), var(--plane2); }
 .layer-row, .layer-row.child { box-shadow: none; }
+/* The older flat look set a background / inset edge on the element itself for these states. The shapes are drawn by
+   ::before / ::after now, so the element stays clear, or a rectangle shows behind the octagon. */
+.tile:hover, .tile.on, .tile.tpl, .oct-btn.hot, .btn.hot, .choice.on, .fx-tile.on, .tcell.on, .tcell.has-pic.on, .chip.on,
+.chip.part, .fit-chip.on, .hot-btn:hover, .layer-row:hover, .layer-row.on, .layer-row.child.on, .set-card.on, .tpl-row.on {
+  background: none; box-shadow: none;
+}
+/* Keyboard focus: the octagon's edge lights instead of a square outline. */
+.oct-btn:focus-visible, .tile:focus-visible, .icon-btn:focus-visible, .pill-btn:focus-visible, .dock-chev:focus-visible,
+.hot-btn:focus-visible, .choice:focus-visible, .btn:focus-visible, .fx-tile:focus-visible, .tcell:focus-visible,
+.gear:focus-visible, .chip:focus-visible, .fit-chip:focus-visible, .seg-btn:focus-visible { outline: none; }
+.oct-btn:focus-visible::before, .tile:focus-visible::before, .icon-btn:focus-visible::before, .pill-btn:focus-visible::before,
+.dock-chev:focus-visible::before, .hot-btn:focus-visible::before, .choice:focus-visible::before, .btn:focus-visible::before,
+.fx-tile:focus-visible::before, .tcell:focus-visible::before, .chip:focus-visible::before, .fit-chip:focus-visible::before { background: var(--hotc); }
 .section-head, .heading, .panel-title, .page-title, .side-title, .modal-title { color: var(--hotc); }
 .sub-heading { color: var(--pink); }
 .lbl, .mini { color: var(--soft); }
