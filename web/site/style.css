@@ -464,7 +464,13 @@ body { color: var(--text); }
 /* Inputs can't hold ::before / ::after: an edge drawn by a two-layer background, corners cut. */
 .field, .select {
   border: 1.5px solid transparent; box-shadow: none; color: var(--text);
-  background: linear-gradient(var(--plane2), var(--plane2)) padding-box, var(--edge-grad) border-box;
+  /* The cut corners' diagonal edges first (the clip removes the border there), then the fill and the edge. */
+  background:
+    linear-gradient(135deg, transparent 0 4.2px, rgba(255, 107, 179, .92) 4.2px 5.9px, transparent 5.9px) left top / 8px 8px no-repeat border-box,
+    linear-gradient(225deg, transparent 0 4.2px, rgba(255, 107, 179, .3) 4.2px 5.9px, transparent 5.9px) right top / 8px 8px no-repeat border-box,
+    linear-gradient(315deg, transparent 0 4.2px, rgba(255, 107, 179, .43) 4.2px 5.9px, transparent 5.9px) right bottom / 8px 8px no-repeat border-box,
+    linear-gradient(45deg, transparent 0 4.2px, rgba(255, 107, 179, .3) 4.2px 5.9px, transparent 5.9px) left bottom / 8px 8px no-repeat border-box,
+    linear-gradient(var(--plane2), var(--plane2)) padding-box, var(--edge-grad) border-box;
   clip-path: var(--oct6);
 }
 .select option { background: var(--plane2); color: var(--text); }
