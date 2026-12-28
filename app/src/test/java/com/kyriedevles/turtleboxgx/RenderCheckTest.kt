@@ -128,22 +128,44 @@ class RenderCheckTest {
     fun renderCards() {
         check(xml.isFile) { "RENDER_LAYOUT is not a file: $xml" }
         check(zip.isFile) { "RENDER_ZIP is not a file: $zip" }
-        val layout = LayoutParser.parse(xml.readText())
+        // A "template.xml" among the extra files is applied to the layout; its pictures come from RENDER_TEMPLATE_DIR.
+        var source = xml.readText()
+        val templateDir = System.getenv("RENDER_TEMPLATE_DIR")?.let(::File)?.takeIf { it.isDirectory }
+        extra["template.xml"]?.let { bytes ->
+            val applied = Templates.apply(source, Templates.info(templateDir?.name ?: "trial", String(bytes)))
+            applied.notes.forEach { println(it) }
+            source = applied.xml
+        }
+        val layout = LayoutParser.parse(source)
         val cache = File(out, "cache").apply { mkdirs() }
         val fonts = Assets(zip, extra, cache).let { a -> try { a.fontFiles() } finally { a.close() } }
         val report = StringBuilder()
-        for (c in cases) {
+        // Rush Maximum: three cards from one, with one picture across them.
+        val maximum = if (layout.spread == null) null else Case(
+            "19-maximum",
+            mapOf(
+                "cardtype" to "effect", "rdmaximum" to "rdmaximum", "cardcode_image" to "maxart.png", "cardname" to "Sky Emperor Dragon Tree",
+                "cardlevel" to "10", "atkvalue" to "2000", "defvalue" to "0", "rdmaxatk" to "4000", "cardtext" to "Middle card effect text.",
+                "cardtext_l" to "Left card effect text.", "atkvalue_l" to "900", "cardlevel_l" to "4",
+                "cardtext_r" to "Right card effect text.", "atkvalue_r" to "600", "cardlevel_r" to "3",
+            ),
+        )
+        for (c in listOfNotNull(maximum) + cases) {
             try {
                 val values = HashMap(c.values)
                 if (c.layers.isNotEmpty()) ImageLayers.write(values, c.layers)
                 // The test cards are written for a 421-wide layout, like cards saved before the 813 px one.
                 LayoutUnits.ensure(values, layout)
                 TextLayers.sync(layout, values, fonts)
-                val assets = Assets(zip, extra, cache)
+                val assets = Assets(zip, extra, cache, templateDir?.name, templateDir)
                 try {
-                    val r = Renderer(layout, Ctx(layout, values), assets, values)
+                    val ctx = Ctx(layout, values)
+                    val r = Renderer(layout, ctx, assets, values)
+                    val spread = SpreadDraw.active(layout, ctx)
+                    r.spreading = spread != null
                     // Always 842 px wide, whatever the layout's width, so renders can be compared across layouts.
-                    val bmp = r.render(842f / layout.width)
+                    var bmp = r.render(842f / layout.width)
+                    if (spread != null) bmp = SpreadDraw.join(bmp, layout, spread, values, ctx, assets, 842f / layout.width).bitmap
                     File(out, "${c.name}.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
                     report.append("${c.name}: ok, ${r.drawn} elements").append(if (assets.missing.isNotEmpty()) ", missing ${assets.missing.take(5)}" else "").append('\n')
                 } finally {

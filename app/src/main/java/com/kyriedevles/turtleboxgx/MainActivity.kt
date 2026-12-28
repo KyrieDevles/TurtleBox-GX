@@ -629,6 +629,8 @@ class MainActivity : Activity() {
     @Volatile private var editAbove: Bitmap? = null
     private var pendingLayerReplace: String? = null
     private var lastBmp: Bitmap? = null
+    /** The shown picture has side cards (a `<spread>`): the middle card is then its middle third. */
+    private var shownSpread = false
     private var fullStatus = ""
 
     // What the Layouts page shows.
@@ -2120,7 +2122,8 @@ class MainActivity : Activity() {
     /** A tap on the card, as fractions of its width and height: open the topmost tappable element. */
     private fun onTap(fx: Float, fy: Float) {
         val l = layout ?: return
-        val hit = hits.lastOrNull { it.rect.contains(fx * l.width, fy * l.height) } ?: return
+        val x = if (shownSpread) fx * 3f * l.width - l.width else fx * l.width
+        val hit = hits.lastOrNull { it.rect.contains(x, fy * l.height) } ?: return
         openEditor(hit.click)
     }
 
@@ -2788,12 +2791,18 @@ class MainActivity : Activity() {
         thread {
             try {
                 var bmp: Bitmap = lastBmp!!
-                if (bmp.width != w) {
+                // w is one card's width; a spread is three of them side by side.
+                val ctx = Ctx(l, st.values)
+                val spread = SpreadDraw.active(l, ctx)
+                val full = w * (1 + (spread?.sides?.size ?: 0))
+                if (bmp.width != full) {
                     val assets = Assets(z, st.files, cacheDir, selectedTemplate.ifBlank { null }, templateAssetDir(), templateParents())
-                    val r = Renderer(l, Ctx(l, st.values), assets, st.values)
-                    val big = r.render(w / l.width)
+                    val r = Renderer(l, ctx, assets, st.values)
+                    r.spreading = spread != null
+                    var big = r.render(w / l.width)
+                    if (spread != null) big = SpreadDraw.join(big, l, spread, st.values, ctx, assets, w / l.width).bitmap
                     val hh = if (w == 804) h else Math.round(w * l.height / l.width)
-                    bmp = if (big.width == w && big.height == hh) big else Bitmap.createScaledBitmap(big, w, hh, true)
+                    bmp = if (big.width == full && big.height == hh) big else Bitmap.createScaledBitmap(big, full, hh, true)
                 }
                 val out = java.io.ByteArrayOutputStream()
                 if (q == 0) bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
@@ -2829,7 +2838,10 @@ class MainActivity : Activity() {
                 val w = c.whenExpr
                 if (w == null || Expr.eval(w, ctx)) {
                     val r = c.value
-                    if (r.width > 0f && r.height > 0f) return r.width / r.height
+                    // Spanned artwork is as wide as its box plus a card on each side.
+                    val spread = SpreadDraw.active(l, ctx)
+                    val extra = if (spread != null && e.attrs["id"] in spread.span) 2 * l.width else 0f
+                    if (r.width > 0f && r.height > 0f) return (r.width + extra) / r.height
                 }
             }
         }
@@ -2849,11 +2861,11 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun shrinkToPng(bytes: ByteArray): ByteArray {
+    private fun shrinkToPng(bytes: ByteArray, longSide: Int = 2000): ByteArray {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 2000) sample *= 2
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= longSide) sample *= 2
         val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
             ?: throw IllegalArgumentException("That file is not an image.")
         val out = java.io.ByteArrayOutputStream()
@@ -2989,7 +3001,9 @@ class MainActivity : Activity() {
                         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
                         var sample = 1
-                        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 2000) sample *= 2
+                        // Artwork across a spread is very wide, so it keeps more pixels.
+                        val longSide = if (aspect > 2f) 2400 else 2000
+                        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= longSide) sample *= 2
                         val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
                             ?: throw IllegalArgumentException("That file is not an image.")
                         Cropper.show(this, bmp, bytes, bounds.outWidth, aspect, onCrop = { cropped ->
@@ -2997,7 +3011,7 @@ class MainActivity : Activity() {
                             cropped.compress(Bitmap.CompressFormat.PNG, 100, out)
                             store(out.toByteArray())
                         }, onWhole = { original ->
-                            store(if (original) fullPng(bytes) else shrinkToPng(bytes))
+                            store(if (original) fullPng(bytes) else shrinkToPng(bytes, longSide))
                         })
                     }
                 } catch (e: Exception) {
@@ -3330,6 +3344,8 @@ class MainActivity : Activity() {
         if (builder?.blank != true) LayoutUnits.ensure(st.values, l)
         migrateMaterials(l, st)
         syncText(l, st)
+        // Side cards are left out while something is being moved on the card (and in the template builder).
+        val alone = builder != null || editingLayerId != null || cardView.editor != null
         thread {
             val t0 = SystemClock.elapsedRealtime()
             var bmp: Bitmap? = null
@@ -3337,12 +3353,15 @@ class MainActivity : Activity() {
             var assets: Assets? = null
             var newHits: List<Hit> = emptyList()
             var newBoxes: Map<String, RectF> = emptyMap()
+            var joined = false
             try {
                 val ctx = Ctx(l, st.values)
                 assets = Assets(z, st.files, cacheDir, selectedTemplate.ifBlank { null }, templateAssetDir(), templateParents())
                 val r = Renderer(l, ctx, assets, st.values)
                 r.hideLayerId = editingLayerId
                 r.probeName = TextProbe.name
+                val spread = if (alone) null else SpreadDraw.active(l, ctx)
+                r.spreading = spread != null
                 var aboveBmp: Bitmap? = null
                 val fits = ArrayList<AutoFit.Group>()
                 val editing = editingLayerId?.let { id -> ImageLayers.read(st.values).firstOrNull { it.id == id } }
@@ -3362,6 +3381,16 @@ class MainActivity : Activity() {
                 fits.addAll(r.fitGroups)
                 AutoFit.publish(fits)
                 bmp?.let { full -> makePreview(r, full, l, ctx, assets!!, st)?.let { TextProbe.publish(it) } }
+                var sideHits: List<Hit> = emptyList()
+                var sideOverset: List<String> = emptyList()
+                val middle = bmp
+                if (spread != null && middle != null) {
+                    val j = SpreadDraw.join(middle, l, spread, st.values, ctx, assets, PREVIEW_WIDTH / l.width)
+                    bmp = j.bitmap
+                    sideHits = j.hits
+                    sideOverset = j.overset
+                    joined = true
+                }
                 val ms = SystemClock.elapsedRealtime() - t0
                 val blank = assets.missing.filter { isBlankOnPurpose(it) }
                 val real = assets.missing.filter { !isBlankOnPurpose(it) }
@@ -3375,11 +3404,12 @@ class MainActivity : Activity() {
                 }
                 if (real.isNotEmpty()) msg.append(" · ${real.size} not found (tap for details)")
                 msg.append("\n")
-                newHits = r.hits
+                // Side cards' targets go first, so the middle card's win where they overlap.
+                newHits = sideHits + r.hits
                 newBoxes = HashMap(r.boxes)
                 r.notes.forEach { msg.append(it).append('\n') }
                 // Like Photoshop's red overset mark: say which text boxes have hidden lines.
-                r.overset.forEach { msg.append("⊞ Text doesn't fit · ").append(it).append('\n') }
+                (r.overset + sideOverset).forEach { msg.append("⊞ Text doesn't fit · ").append(it).append('\n') }
                 if (blank.isNotEmpty()) msg.append("Blank on purpose (none/off images): ${blank.size}\n")
                 if (real.isNotEmpty()) {
                     msg.append("\nNot found / failed (${real.size}):\n")
@@ -3398,6 +3428,8 @@ class MainActivity : Activity() {
                     lastBmp = bmp
                     cardView.bitmap = bmp
                     cardView.editor?.above = editAbove
+                    shownSpread = joined
+                    if (joined) cardView.emptyFrames = emptyList()
                     cardView.invalidate()
                     hits = newHits
                     lastBoxes = newBoxes

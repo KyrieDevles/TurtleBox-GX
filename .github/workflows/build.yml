@@ -29,6 +29,10 @@ on:
         description: "Render check only: extra asset files to try (a zip, then base64), found before the Assets release's"
         type: string
         default: ""
+      template_zip:
+        description: "Render check only: a template on the 'Templates' release (rush, ymo) whose pictures to use"
+        type: string
+        default: ""
       set_b64:
         description: "Render check only: a card set (.msoe-set, base64) to open, draw and save like the app does"
         type: string
@@ -186,6 +190,16 @@ jobs:
           echo "$FILES_B64" | base64 -d > "$RUNNER_TEMP/extra.zip"
           unzip -l "$RUNNER_TEMP/extra.zip"
           echo "RENDER_EXTRA=$RUNNER_TEMP/extra.zip" >> "$GITHUB_ENV"
+
+      - name: Fetch the template pictures being tried
+        if: ${{ inputs.template_zip }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: ${{ inputs.template_zip }}
+        run: |
+          gh release download Templates --pattern "$NAME.zip" --dir "$RUNNER_TEMP"
+          unzip -q "$RUNNER_TEMP/$NAME.zip" -d "$RUNNER_TEMP/tpl/$NAME"
+          echo "RENDER_TEMPLATE_DIR=$RUNNER_TEMP/tpl/$NAME" >> "$GITHUB_ENV"
 
       - name: Use the card set being tried
         if: ${{ inputs.set_b64 }}
