@@ -198,6 +198,7 @@ jobs:
           NAME: ${{ inputs.template_zip }}
         run: |
           gh release download Templates --pattern "$NAME.zip" --dir "$RUNNER_TEMP"
+          mkdir -p "$RUNNER_TEMP/tpl/$NAME"
           unzip -q "$RUNNER_TEMP/$NAME.zip" -d "$RUNNER_TEMP/tpl/$NAME"
           echo "RENDER_TEMPLATE_DIR=$RUNNER_TEMP/tpl/$NAME" >> "$GITHUB_ENV"
 
