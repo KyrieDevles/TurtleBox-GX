@@ -28,6 +28,15 @@ class SpreadTest {
     }
 
     @Test
+    fun headingStillNamesAnElementWithALongerNote() {
+        val xml = """<style width="813" height="1185"><layout>
+            <!-- ATK value (box = 4 digits wide) --><text><size left="1" top="2" width="3" height="4"/></text>
+            <!-- CARDCOPY --><!-- A long note. --><text><size left="1" top="2" width="3" height="4"/></text></layout></style>"""
+        val hide = """<template name="t"><hide target="atk-value"/><hide target="cardcopy"/></template>"""
+        assertEquals(emptyList<String>(), Templates.apply(xml, Templates.Info("t", "T", hide)).notes)
+    }
+
+    @Test
     fun sidesSwapValues() {
         val l = layout()
         val s = l.spread!!

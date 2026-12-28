@@ -37,18 +37,23 @@ object Templates {
      * One element a template can name: [key] is its id, or the slug of the comment above it (`label#2`, `#3`… for
      * repeats), or `#N` (its place among the layout's elements) when it has neither. [comment] is the comment's text.
      */
-    class Target(val key: String, val comment: String?, val no: Int, val element: XElement)
+    class Target(val key: String, val comment: String?, val no: Int, val element: XElement) {
+        /** Other names it answers to when no element has that name itself: its short headings. */
+        var aliases: List<String> = emptyList()
+    }
 
     /** The elements of a `<layout>` in order, with the names templates use for them (see [apply]). */
     fun targetsOf(layoutEl: XElement): List<Target> {
         val out = ArrayList<Target>()
         var comment: String? = null
         var commentText: String? = null
+        // Every comment in the run above an element: a heading stays usable when a longer note is added under it.
+        val run = ArrayList<String>()
         var elementNo = 0
         val labelCount = HashMap<String, Int>()
         for (n in layoutEl.children.toList()) {
             when {
-                n is XComment -> { comment = slug(n.text).ifBlank { null }; commentText = n.text.trim() }
+                n is XComment -> { comment = slug(n.text).ifBlank { null }; commentText = n.text.trim(); run.add(n.text) }
                 n is XElement && (n.tagName == "image" || n.tagName == "text") -> {
                     val id = n.getAttribute("id").ifBlank { comment }
                     var key = "#$elementNo"
@@ -58,12 +63,16 @@ object Templates {
                         // The first element with a label is `label`, the next ones `label#2`, `label#3`, …
                         key = if (k == 1) id else "$id#$k"
                     }
-                    out.add(Target(key, commentText, elementNo, n))
+                    out.add(Target(key, commentText, elementNo, n).also { t ->
+                        // "ATK value (box = …)" is also `atk-value`; a "CARDCOPY" line above a note is also `cardcopy`.
+                        if (n.getAttribute("id").isBlank()) t.aliases = run.map { slug(it.substringBefore('(')) }.filter { it.isNotBlank() && it != key }
+                    })
+                    run.clear()
                     elementNo++
                     comment = null
                     commentText = null
                 }
-                n is XElement -> { comment = null; commentText = null }
+                n is XElement -> { comment = null; commentText = null; run.clear() }
             }
         }
         return out
@@ -191,6 +200,7 @@ object Templates {
             if (tg.key != "#${tg.no}") targets[tg.key] = tg.element
             targets["#${tg.no}"] = tg.element
         }
+        for (tg in targetsOf(layoutEl)) for (a in tg.aliases) if (a !in targets) targets[a] = tg.element
 
         // The auto flag.
         val flag = "is_" + t.name.lowercase().replace(Regex("[^a-z0-9_]+"), "_")
