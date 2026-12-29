@@ -15,7 +15,7 @@ import android.text.TextPaint
  */
 class Hit(val click: String, val rect: RectF)
 
-class Renderer(private val layout: Layout, private val ctx: Ctx, private val assets: Assets, private val values: Map<String, String> = emptyMap()) {
+class Renderer(private val layout: Layout, private val ownCtx: Ctx, private val assets: Assets, private val values: Map<String, String> = emptyMap()) {
     companion object {
         /** Longest style sample: longer text would make the preview so small its effects are hard to see. */
         const val SAMPLE_MAX = 16
@@ -90,9 +90,18 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
 
     private var curScale = 1f
 
-    /** Which card of a [Spread] is being drawn: -1 left, 0 middle, 1 right. Only read while [spreading]. */
-    var spreadAt = 0
-    var spreading = false
+    /** The settings in use: this card's own, or the main card's while a shared element of a [Spread] is drawn. */
+    private var ctx: Ctx = ownCtx
+
+    /** The spread this card belongs to, and which of its cards this is. */
+    var spread: Spread? = null
+    var card: Spread.Card? = null
+
+    /** The main card's settings, for the elements every card shares (null on the main card). */
+    var sharedCtx: Ctx? = null
+
+    /** Drawn as part of the whole picture: shared elements and image layers lie across all the cards. */
+    var across = false
     private var spanned: Set<Element> = emptySet()
 
     fun render(scale: Float): Bitmap {
@@ -108,24 +117,29 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
         // PNG exports keep it, JPEG ones are flattened on white).
         c.scale(scale, scale)
         inlineShapes.clear()
-        spanned = if (spreading) layout.spread?.span?.flatMap { elementsNamed(it) }?.toSet() ?: emptySet() else emptySet()
+        val shared = spread?.sharedElements(layout) ?: emptySet()
+        spanned = if (across) shared else emptySet()
+        fun ctxFor(e: Element) = if (e in shared) sharedCtx ?: ownCtx else ownCtx
         // The card can move a built-in part to another index and fade it (Layers, dashed rows).
         val ovr = ElementOverrides.read(values)
         curOvr = ovr
-        fun idx(e: Element) = ovr[ElementOverrides.nameOf(e)]?.index ?: e.indexFor(ctx)
+        fun idx(e: Element) = ovr[ElementOverrides.nameOf(e)]?.index ?: e.indexFor(ctxFor(e))
         val sorted = layout.elements.filter { part == 0 || (part == 1) == (idx(it) <= splitZ) }.sortedWith(compareBy<Element> { idx(it) }.thenBy { it.order })
         val allLayers = ImageLayers.read(values)
         val layers = ImageLayers.topLevel(allLayers).filter { it.vis && it.id != hideLayerId && (part == 0 || (part == 1) == (it.z <= splitZ)) }.sortedBy { it.z }
-        // Image layers are placed on the middle card and lie across a spread: a side card sees them shifted.
+        // Image layers are placed on the main card and lie across a spread: the other cards see them shifted.
         fun drawLayer(c: Canvas, l: Layer) {
             val saved = c.save()
-            if (spreading) c.translate(-spreadAt * layout.width, 0f)
+            val at = if (across) card else null
+            if (at != null) c.translate(-at.x * layout.width, -at.y * layout.height)
             if (l.isCanvas) drawCanvasGroup(c, l, allLayers) else this.drawLayer(c, l)
             c.restoreToCount(saved)
         }
         var li = 0
         for (e in sorted) {
+            ctx = ownCtx
             while (li < layers.size && layers[li].z < idx(e)) drawLayer(c, layers[li++])
+            ctx = ctxFor(e)
             val vis = e.visible
             if (vis != null && !Expr.eval(vis, ctx)) continue
             if (ovr[ElementOverrides.nameOf(e)]?.hidden == true) continue
@@ -141,6 +155,7 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
             }
             if (saved >= 0) c.restoreToCount(saved)
         }
+        ctx = ownCtx
         while (li < layers.size) drawLayer(c, layers[li++])
         return bmp
     }
@@ -621,9 +636,14 @@ class Renderer(private val layout: Layout, private val ctx: Ctx, private val ass
     private class ImgGeo(val bmp: Bitmap?, val crop: android.graphics.Rect?, val rect: RectF, val dest: RectF, val clip: Boolean, val key: String = "")
 
     private fun imageGeo(e: Element, size0: Rect4): ImgGeo {
-        // A spanned element's box grows by a card on each side; each card draws its own part of that one picture.
+        // A shared element's box stretches from the first card's window to the last one's; each card draws its part.
         val span = e in spanned
-        val size = if (span) Rect4(size0.left - (1 + spreadAt) * layout.width, size0.top, size0.width + 2 * layout.width, size0.height) else size0
+        val sp = spread
+        val at = card
+        val size = if (span && sp != null && at != null) Rect4(
+            size0.left + (sp.minX - at.x) * layout.width, size0.top + (sp.minY - at.y) * layout.height,
+            size0.width + (sp.cols - 1) * layout.width, size0.height + (sp.rows - 1) * layout.height,
+        ) else size0
         var rect = RectF(size.left, size.top, size.left + size.width, size.top + size.height)
         val src = pick(e.srcs) ?: return ImgGeo(null, null, rect, rect, false)
         val key = ctx.sub(src)

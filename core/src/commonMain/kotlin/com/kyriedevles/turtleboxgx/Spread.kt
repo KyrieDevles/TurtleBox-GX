@@ -1,28 +1,142 @@
 package com.kyriedevles.turtleboxgx
 
 /**
- * `<spread when="…" span="element-id">`: while `when` holds, the card is drawn with one more card on each side of it
- * (Rush Duel Maximum). Every side is the same layout with some values replaced (its `<set>`s). The elements named in
- * `span` (the artwork) are drawn once across all three, and image layers lie across all three too.
+ * `<spread when="…" shared="…" label="…">`: while `when` holds, the card is drawn together with the extra cards listed
+ * inside it (`<card at="x,y" label="…">`), each one placed by how many cards it sits from the main card at 0,0 (Rush
+ * Duel Maximum: -1,0 and 1,0). Every card is a full card with its own settings; only what `shared` names (the artwork)
+ * comes from the main card. A shared element is drawn once across all the cards, and image layers lie across them too.
  */
-class Spread(val whenExpr: String, val span: List<String>, val sides: List<Side>) {
-    /** `keep`: an empty new value leaves the middle card's value. */
-    class Set(val name: String, val value: String, val keep: Boolean)
+class Spread(val whenExpr: String, val shared: List<String>, mainLabel: String, extra: List<Card>) {
+    /** One card: [x] and [y] count cards right and down from the main one. */
+    class Card(val x: Int, val y: Int, val label: String) {
+        val isMain: Boolean get() = x == 0 && y == 0
 
-    /** One side card: `at` is -1 (left) or 1 (right); a tap anywhere on it opens `menu`, when given. */
-    class Side(val at: Int, val menu: String?, val sets: List<Set>)
+        /** Where this card's own settings are kept in the card's values ("" for the main card). */
+        val prefix: String get() = if (isMain) "" else "@$x,$y/"
 
-    fun active(ctx: Ctx): Boolean = sides.isNotEmpty() && (whenExpr.isBlank() || Expr.eval(whenExpr, ctx))
+        /** The same for a file name. */
+        val filePrefix: String get() = if (isMain) "" else "card_${x}_${y}_"
+    }
 
-    /** The card values of [side]: the card's own, with the side's replacements (all read from the middle card). */
-    fun valuesFor(side: Side, values: Map<String, String>, ctx: Ctx): HashMap<String, String> {
-        val out = HashMap(values)
-        for (s in side.sets) {
-            // `keep`: nothing typed for this side (every {{name}} in the value is empty) leaves the middle card's value.
-            val refs = Regex("\\{\\{[^{}]+\\}\\}").findAll(s.value).map { ctx.sub(it.value) }.toList()
-            if (s.keep && (if (refs.isEmpty()) s.value.isBlank() else refs.all { it.isBlank() })) continue
-            out[s.name] = ctx.sub(s.value)
+    val main = Card(0, 0, mainLabel.ifBlank { "Main" })
+
+    /** Every card, in reading order (top to bottom, then left to right). */
+    val cards: List<Card> = (listOf(main) + extra.filterNot { it.isMain }.distinctBy { it.x to it.y })
+        .sortedWith(compareBy<Card> { it.y }.thenBy { it.x })
+
+    val minX = cards.minOf { it.x }
+    val maxX = cards.maxOf { it.x }
+    val minY = cards.minOf { it.y }
+    val maxY = cards.maxOf { it.y }
+
+    /** The picture's size in cards. */
+    val cols = maxX - minX + 1
+    val rows = maxY - minY + 1
+
+    fun active(ctx: Ctx): Boolean = cards.size > 1 && (whenExpr.isBlank() || Expr.eval(whenExpr, ctx))
+
+    fun cardAt(x: Int, y: Int): Card? = cards.firstOrNull { it.x == x && it.y == y }
+
+    /** The elements drawn once across all the cards: the ones `shared` names by id. */
+    fun sharedElements(layout: Layout): Set<Element> {
+        val ids = shared.map { it.lowercase() }.toSet()
+        return layout.elements.filter { it.attrs["id"]?.lowercase() in ids }.toSet()
+    }
+
+    /**
+     * The settings every card takes from the main card: the settings and menus `shared` names (a menu brings everything
+     * in it), and what a shared element is filled from (its `click` and the `{{names}}` in its pictures).
+     */
+    fun sharedSettings(layout: Layout): Set<String> {
+        cache?.let { if (it.first === layout) return it.second }
+        val out = HashSet<String>()
+        fun add(name: String) {
+            val d = layout.datas[name] ?: return
+            if (!out.add(name)) return
+            if (d.type == "multi_select" || d.type == "togglegrid") d.items.forEach { add(it.second) }
+            d.gear?.let { add(it) }
         }
+        shared.forEach { add(it) }
+        val refs = Regex("\\{\\{\\s*([^{}]+?)\\s*\\}\\}")
+        for (e in sharedElements(layout)) {
+            e.attrs["click"]?.let { add(it) }
+            e.srcs.forEach { s -> refs.findAll(s.value).forEach { add(it.groupValues[1]) } }
+        }
+        cache = layout to out
         return out
+    }
+
+    private var cache: Pair<Layout, Set<String>>? = null
+
+    /** True for a stored value that belongs to the whole picture, whichever card is being edited. */
+    private fun isWhole(key: String, settings: Set<String>): Boolean =
+        key in settings || key == "template" || key == LayoutUnits.KEY || key == ElementOverrides.KEY ||
+            key == "imglayers" || key.startsWith("style_il") || textLayerKey.containsMatchIn(key)
+
+    /** [values] (the whole card's) as [card] sees them: reading and writing go to that card's own settings. */
+    fun view(layout: Layout, card: Card, values: MutableMap<String, String>): MutableMap<String, String> {
+        if (card.isMain) return values
+        val settings = sharedSettings(layout)
+        return CardValues(values, card.prefix) { isWhole(it, settings) }
+    }
+
+    private companion object {
+        val textLayerKey = Regex("_tl[0-9a-z]+$")
+    }
+}
+
+/** One card's window on the stored values: its own keys carry [prefix], shared ones do not. */
+class CardValues(
+    private val base: MutableMap<String, String>,
+    private val prefix: String,
+    private val shared: (String) -> Boolean,
+) : AbstractMutableMap<String, String>() {
+    private fun stored(key: String) = if (shared(key)) key else prefix + key
+
+    override fun get(key: String): String? = base[stored(key)]
+    override fun containsKey(key: String): Boolean = base.containsKey(stored(key))
+    override fun put(key: String, value: String): String? = base.put(stored(key), value)
+    override fun remove(key: String): String? = base.remove(stored(key))
+
+    /** A copy of this card's entries (removing through its iterator removes the stored value). */
+    override val entries: MutableSet<MutableMap.MutableEntry<String, String>>
+        get() {
+            val list = ArrayList<MutableMap.MutableEntry<String, String>>()
+            for ((k, v) in base.entries.map { it.key to it.value }) {
+                val name = if (k.startsWith(prefix)) k.substring(prefix.length) else if (!k.startsWith("@") && shared(k)) k else continue
+                list.add(Entry(name, v))
+            }
+            return object : AbstractMutableSet<MutableMap.MutableEntry<String, String>>() {
+                override val size: Int get() = list.size
+                override fun add(element: MutableMap.MutableEntry<String, String>): Boolean {
+                    put(element.key, element.value)
+                    return true
+                }
+                override fun iterator(): MutableIterator<MutableMap.MutableEntry<String, String>> {
+                    val inner = list.iterator()
+                    return object : MutableIterator<MutableMap.MutableEntry<String, String>> {
+                        var last: MutableMap.MutableEntry<String, String>? = null
+                        override fun hasNext() = inner.hasNext()
+                        override fun next() = inner.next().also { last = it }
+                        override fun remove() {
+                            val e = last ?: return
+                            inner.remove()
+                            this@CardValues.remove(e.key)
+                        }
+                    }
+                }
+            }
+        }
+
+    private inner class Entry(override val key: String, private var v: String) : MutableMap.MutableEntry<String, String> {
+        override val value: String get() = v
+        override fun setValue(newValue: String): String {
+            val old = v
+            v = newValue
+            this@CardValues.put(key, newValue)
+            return old
+        }
+        override fun equals(other: Any?) = other is Map.Entry<*, *> && other.key == key && other.value == v
+        override fun hashCode() = key.hashCode() xor v.hashCode()
     }
 }

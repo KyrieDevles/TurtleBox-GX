@@ -237,6 +237,37 @@ class CardView(context: Context) : View(context) {
             invalidate()
         }
 
+    /** The card just switched to in a spread, as fractions of the picture: outlined, then slowly faded away. */
+    private var flashRect: RectF? = null
+    private var flashAt = 0L
+    private val flashEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+
+    fun flash(part: RectF) {
+        flashRect = part
+        flashAt = android.os.SystemClock.uptimeMillis()
+        invalidate()
+    }
+
+    private fun drawFlash(c: Canvas) {
+        val part = flashRect ?: return
+        val age = android.os.SystemClock.uptimeMillis() - flashAt
+        // Fully visible for a second, then gone over the next one and a half.
+        if (age >= 2500L) {
+            flashRect = null
+            return
+        }
+        val alpha = if (age <= 1000L) 1f else 1f - (age - 1000L) / 1500f
+        val dn = resources.displayMetrics.density
+        flashEdge.strokeWidth = 3f * dn
+        flashEdge.color = Color.argb((alpha * 255).toInt(), 255, 79, 157)
+        val inset = flashEdge.strokeWidth / 2f
+        c.drawRect(
+            dest.left + part.left * dest.width() + inset, dest.top + part.top * dest.height() + inset,
+            dest.left + part.right * dest.width() - inset, dest.top + part.bottom * dest.height() - inset, flashEdge,
+        )
+        if (age < 1000L) postInvalidateDelayed(1000L - age) else postInvalidateOnAnimation()
+    }
+
     /** Frames with no picture yet, outlined on the card (they are not part of the card picture). */
     var emptyFrames: List<Layer> = emptyList()
         set(v) {
@@ -308,6 +339,7 @@ class CardView(context: Context) : View(context) {
         // A checkerboard under the card shows where it is transparent (only seen if a part such as the background is hidden).
         c.drawRect(dest, checker())
         c.drawBitmap(b, null, dest, bmpPaint)
+        drawFlash(c)
         if (emptyFrames.isNotEmpty() && cardW > 0f) {
             val dn = resources.displayMetrics.density
             val k = dest.width() / cardW

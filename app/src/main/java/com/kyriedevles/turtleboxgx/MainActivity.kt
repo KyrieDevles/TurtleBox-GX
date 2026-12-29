@@ -622,6 +622,14 @@ class MainActivity : Activity() {
     private var zipFile: File? = null
     private var state: CardState? = null
     private var hits: List<Hit> = emptyList()
+    /** Tap targets of each card by position while a spread is shown, each in its own card's units. */
+    private var spreadHits: Map<Pair<Int, Int>, List<Hit>> = emptyMap()
+    /** The card of a spread being edited, by position (0,0 is the main card). */
+    private var cardPos = 0 to 0
+    /** A text layer's box is being moved on the card (layers are placed on the main card). */
+    private var layerBoxing = false
+    private lateinit var cardSwitch: LinearLayout
+    private var switchSig = ""
     private var pendingImageKey: String? = null
     private var layersPanel: LayersPanel? = null
     private var editWindow: LayerEditWindow? = null
@@ -630,7 +638,8 @@ class MainActivity : Activity() {
     private var pendingLayerReplace: String? = null
     private var lastBmp: Bitmap? = null
     /** The shown picture has side cards (a `<spread>`): the middle card is then its middle third. */
-    private var shownSpread = false
+    /** The spread the Card page's picture shows, or null when it shows one card. */
+    private var shownSpread: Spread? = null
     private var fullStatus = ""
 
     // What the Layouts page shows.
@@ -1083,6 +1092,12 @@ class MainActivity : Activity() {
             hint = "Open the Layouts tab and choose\nthe folder with your layout files."
             onTapCard = { fx, fy -> onTap(fx, fy) }
         }
+        cardSwitch = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(8), dp(14), dp(2))
+            visibility = View.GONE
+        }
+        page.addView(cardSwitch, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         page.addView(cardView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         statusLine = label("", 11f, Theme.muted).apply {
@@ -1178,6 +1193,73 @@ class MainActivity : Activity() {
         return page
     }
 
+    // ---- the cards of a spread ----
+
+    /** The spread the card is drawn as right now (Rush Maximum, say), or null. */
+    private fun spreadNow(): Spread? {
+        val l = layout ?: return null
+        val st = state ?: return null
+        return if (builder != null) null else l.spreadFor(Ctx(l, st.values))
+    }
+
+    private fun selectedCard(s: Spread): Spread.Card = s.cardAt(cardPos.first, cardPos.second) ?: s.main
+
+    /** The settings the menus edit: the selected card's own (with the shared ones), or simply the card's. */
+    private fun editing(): CardState? {
+        val st = state ?: return null
+        val l = layout ?: return st
+        val s = spreadNow() ?: return st
+        val c = selectedCard(s)
+        return if (c.isMain) st else CardState(s.view(l, c, st.values), st.files)
+    }
+
+    private fun selectCard(card: Spread.Card, flash: Boolean = true) {
+        val s = spreadNow() ?: return
+        cardPos = card.x to card.y
+        if (flash) cardView.flash(
+            RectF(
+                (card.x - s.minX).toFloat() / s.cols, (card.y - s.minY).toFloat() / s.rows,
+                (card.x - s.minX + 1f) / s.cols, (card.y - s.minY + 1f) / s.rows,
+            ),
+        )
+        refreshSwitch(s)
+        refreshDock(true)
+        state?.let { renderState(it) }
+    }
+
+    /** The switch above the card: one button per card, the selected one filled. Up to three in a row, else by rows. */
+    private fun refreshSwitch(s: Spread?) {
+        if (!::cardSwitch.isInitialized) return
+        val sel = s?.let { selectedCard(it) }
+        val sig = if (s == null) "" else s.cards.joinToString("|") { "${it.x},${it.y},${it.label}" } + "#${sel?.x},${sel?.y}"
+        cardSwitch.visibility = if (s == null) View.GONE else View.VISIBLE
+        if (s == null || sig == switchSig) return
+        switchSig = sig
+        cardSwitch.removeAllViews()
+        val rows = if (s.cards.size <= 3) listOf(s.cards) else s.cards.groupBy { it.y }.toSortedMap().values.toList()
+        for (cards in rows) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for (card in cards) {
+                val on = card.x == sel?.x && card.y == sel?.y
+                val b = TextView(this).apply {
+                    text = card.label
+                    gravity = Gravity.CENTER
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                    typeface = Typeface.DEFAULT_BOLD
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    setTextColor(if (on) Theme.onPink else Color.WHITE)
+                    background = Theme.choice(on, dp(8).toFloat(), dp(1).toFloat() * 1.5f, dp(3).toFloat())
+                    contentDescription = if (on) "${card.label} card, selected" else "Edit the ${card.label} card"
+                    isSelected = on
+                    setOnClickListener { selectCard(card) }
+                }
+                row.addView(b, LinearLayout.LayoutParams(0, dp(34), 1f).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
+            }
+            cardSwitch.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+    }
+
     // ---- edit dock ----
 
     private fun dockTiles(): List<Tile> {
@@ -1191,7 +1273,7 @@ class MainActivity : Activity() {
         } else {
             // <tile when="..."> shows only on cards where the condition is true.
             val l = layout
-            val st = state
+            val st = editing()
             t.filter { tile ->
                 val w = tile.whenExpr ?: return@filter true
                 if (l == null || st == null) true else Expr.eval(w, Ctx(l, st.values))
@@ -1203,7 +1285,7 @@ class MainActivity : Activity() {
     /** True when something in the menu differs from its default (shown as a dot on the tile). */
     private fun menuChanged(menu: String, seen: MutableSet<String> = HashSet()): Boolean {
         val l = layout ?: return false
-        val st = state ?: return false
+        val st = editing() ?: return false
         if (menu == "@layers") return ImageLayers.read(st.values).isNotEmpty()
         if (!seen.add(menu)) return false
         val d = l.datas[menu] ?: return false
@@ -1214,7 +1296,7 @@ class MainActivity : Activity() {
 
     private fun tileStatus(t: Tile): String? {
         val l = layout
-        val st = state
+        val st = editing()
         if (t.menu == "@layers") {
             if (st == null) return null
             val n = ImageLayers.read(st.values).size
@@ -1852,7 +1934,8 @@ class MainActivity : Activity() {
     /** Moves and resizes a text box (the element with boxdata="name") on the card; the new box is kept in the card's values. */
     private fun beginBoxEdit(name: String, after: () -> Unit) {
         val l = layout ?: return after()
-        val st = state ?: return after()
+        val whole = state ?: return after()
+        val st = editing() ?: return after()
         if (name.startsWith("box_tl")) return beginLayerBoxEdit(name.removePrefix("box_tl"), after)
         val old = st.values[name]
         val natural = lastBoxes[name]
@@ -1870,11 +1953,13 @@ class MainActivity : Activity() {
             write()
             if (!pending) {
                 pending = true
-                handler.postDelayed({ pending = false; renderState(st) }, 100)
+                handler.postDelayed({ pending = false; renderState(whole) }, 100)
             }
         }
         showTab(0)
         cardView.boxEditor = ed
+        // With a spread, the card being edited is now drawn on its own.
+        renderState(whole)
         var kept = true
         val dlg = ThemedBuilder(this).setTitle("Text box")
             .setMessage("Drag inside the box to move it. Drag a corner or edge handle to resize it.")
@@ -1887,7 +1972,7 @@ class MainActivity : Activity() {
             if (!kept) { if (old == null) st.values.remove(name) else st.values[name] = old }
             cardView.boxEditor = null
             cardView.insetBottom = 0
-            renderState(st)
+            renderState(whole)
             after()
         }
         dlg.show()
@@ -1901,7 +1986,7 @@ class MainActivity : Activity() {
             st.values.remove(name)
             natural?.let { cur.set(it) }
             cardView.invalidate()
-            renderState(st)
+            renderState(whole)
         }
         dlg.window?.decorView?.post {
             val loc = IntArray(2)
@@ -1957,7 +2042,9 @@ class MainActivity : Activity() {
             }
         }
         showTab(0)
+        layerBoxing = true
         cardView.boxEditor = ed
+        renderState(st)
         var kept = true
         val dlg = ThemedBuilder(this).setTitle("Text box")
             .setMessage("Drag inside the box to move it. Drag a corner or edge handle to resize it. The text rewraps as you go.")
@@ -1969,6 +2056,7 @@ class MainActivity : Activity() {
         dlg.setOnDismissListener {
             handler.removeCallbacksAndMessages(null)
             if (!kept) write(original)
+            layerBoxing = false
             cardView.boxEditor = null
             cardView.insetBottom = 0
             renderState(st)
@@ -2060,15 +2148,18 @@ class MainActivity : Activity() {
 
     private fun openEditor(click: String) {
         val l = layout
-        val st = state
-        if (l == null || st == null) {
+        val whole = state
+        if (l == null || whole == null) {
             toast("Choose a layout folder first.")
             return
         }
-        syncText(l, st)
+        syncText(l, whole)
+        // Text layers are placed on the main card, so their menus are used with it selected.
+        if (click.startsWith("layermenu_")) spreadNow()?.let { if (!selectedCard(it).isMain) selectCard(it.main, flash = false) }
+        val st = editing() ?: return
         currentEditor = Editor(
             this, l, st,
-            onChanged = { renderState(st) },
+            onChanged = { renderState(whole) },
             pickImage = { key ->
                 if (key == "overframe") {
                     // The overframe is an image layer (index -4), not a card picture.
@@ -2122,8 +2213,22 @@ class MainActivity : Activity() {
     /** A tap on the card, as fractions of its width and height: open the topmost tappable element. */
     private fun onTap(fx: Float, fy: Float) {
         val l = layout ?: return
-        val x = if (shownSpread) fx * 3f * l.width - l.width else fx * l.width
-        val hit = hits.lastOrNull { it.rect.contains(x, fy * l.height) } ?: return
+        var x = fx * l.width
+        var y = fy * l.height
+        var targets = hits
+        val s = shownSpread
+        if (s != null) {
+            // Where the tap is, counted in cards from the main one.
+            val gx = fx * s.cols + s.minX
+            val gy = fy * s.rows + s.minY
+            val card = s.cardAt(kotlin.math.floor(gx).toInt(), kotlin.math.floor(gy).toInt()) ?: return
+            x = (gx - card.x) * l.width
+            y = (gy - card.y) * l.height
+            targets = spreadHits[card.x to card.y] ?: emptyList()
+            // Tapping a card also selects it.
+            if ((card.x to card.y) != cardPos) selectCard(card)
+        }
+        val hit = targets.lastOrNull { it.rect.contains(x, y) } ?: return
         openEditor(hit.click)
     }
 
@@ -2767,11 +2872,18 @@ class MainActivity : Activity() {
         // Layout size: one pixel per layout unit (a template written in pixels, e.g. 1920 × 1080, saves at exactly that).
         val lw = layout?.let { Math.round(it.width) } ?: cur.width
         val lh = layout?.let { Math.round(it.height) } ?: cur.height
-        val labels = arrayOf("Layout size ($lw × $lh)", "Preview size (${cur.width} × ${cur.height})") + sizes.mapIndexed { n, it -> "${it.first} × ${it.second}" + if (n == 0 && proxy) "  (official proxy)" else "" }.toTypedArray()
+        // With a spread the sizes are of one card; the labels show the whole picture.
+        val spread = spreadNow()
+        val across = spread?.cols ?: 1
+        val down = spread?.rows ?: 1
+        val pw = cur.width / (shownSpread?.cols ?: 1)
+        val ph = cur.height / (shownSpread?.rows ?: 1)
+        val labels = arrayOf("Layout size (${lw * across} × ${lh * down})", "Preview size (${pw * across} × ${ph * down})") +
+            sizes.mapIndexed { n, it -> "${it.first * across} × ${it.second * down}" + if (n == 0 && proxy) "  (official proxy)" else "" }.toTypedArray()
         ThemedBuilder(this).setTitle("Image size")
             .setItems(labels) { _, i ->
-                val w = when (i) { 0 -> lw; 1 -> cur.width; else -> sizes[i - 2].first }
-                val h = when (i) { 0 -> lh; 1 -> cur.height; else -> sizes[i - 2].second }
+                val w = when (i) { 0 -> lw; 1 -> pw; else -> sizes[i - 2].first }
+                val h = when (i) { 0 -> lh; 1 -> ph; else -> sizes[i - 2].second }
                 ThemedBuilder(this).setTitle("Format")
                     .setItems(arrayOf("PNG (lossless)", "JPG high (95%)", "JPG medium (80%)", "JPG small (60%)")) { _, f ->
                         val q = intArrayOf(0, 95, 80, 60)[f]
@@ -2791,17 +2903,17 @@ class MainActivity : Activity() {
         thread {
             try {
                 var bmp: Bitmap = lastBmp!!
-                // w is one card's width; a spread is three of them side by side.
+                // w and h are one card's size; a spread is several cards joined, so it is always drawn again.
                 val ctx = Ctx(l, st.values)
-                val spread = SpreadDraw.active(l, ctx)
-                val full = w * (1 + (spread?.sides?.size ?: 0))
-                if (bmp.width != full) {
+                val spread = l.spreadFor(ctx)
+                if (spread != null || bmp.width != w) {
                     val assets = Assets(z, st.files, cacheDir, selectedTemplate.ifBlank { null }, templateAssetDir(), templateParents())
-                    val r = Renderer(l, ctx, assets, st.values)
-                    r.spreading = spread != null
-                    var big = r.render(w / l.width)
-                    if (spread != null) big = SpreadDraw.join(big, l, spread, st.values, ctx, assets, w / l.width).bitmap
-                    val hh = if (w == 804) h else Math.round(w * l.height / l.width)
+                    var big = if (spread == null) Renderer(l, ctx, assets, st.values).render(w / l.width) else {
+                        val first = SpreadDraw.renderer(l, spread, spread.main, st.values, assets).render(w / l.width)
+                        SpreadDraw.join(first, spread.main, l, spread, st.values, assets, w / l.width).bitmap
+                    }
+                    val full = w * (spread?.cols ?: 1)
+                    val hh = (if (w == 804) h else Math.round(w * l.height / l.width)) * (spread?.rows ?: 1)
                     bmp = if (big.width == full && big.height == hh) big else Bitmap.createScaledBitmap(big, full, hh, true)
                 }
                 val out = java.io.ByteArrayOutputStream()
@@ -2838,10 +2950,11 @@ class MainActivity : Activity() {
                 val w = c.whenExpr
                 if (w == null || Expr.eval(w, ctx)) {
                     val r = c.value
-                    // Spanned artwork is as wide as its box plus a card on each side.
-                    val spread = SpreadDraw.active(l, ctx)
-                    val extra = if (spread != null && e.attrs["id"] in spread.span) 2 * l.width else 0f
-                    if (r.width > 0f && r.height > 0f) return (r.width + extra) / r.height
+                    // Shared artwork stretches from the first card's window to the last one's.
+                    val spread = spreadNow()?.takeIf { e in it.sharedElements(l) }
+                    val across = if (spread != null) (spread.cols - 1) * l.width else 0f
+                    val down = if (spread != null) (spread.rows - 1) * l.height else 0f
+                    if (r.width > 0f && r.height > 0f) return (r.width + across) / (r.height + down)
                 }
             }
         }
@@ -2961,14 +3074,15 @@ class MainActivity : Activity() {
             REQ_FONT -> {
                 val key = pendingImageKey ?: return
                 val l = layout ?: return
-                val st = state ?: return
+                val whole = state ?: return
+                val st = editing() ?: return
                 try {
                     val file = storeFont(st, uri)
                     val name = file.substringAfterLast('/')
                     val target = key.replaceFirst("fontimport_", "font_")
                     st.values[target] = file
-                    syncText(l, st)
-                    renderState(st)
+                    syncText(l, whole)
+                    renderState(whole)
                     toast("Imported ${name.substringBeforeLast('.')}")
                     TextLayers.ownerOf(key)?.let { openEditor("layermenu_" + TextLayers.tm(it)) }
                     // A <textmenu> box's Font row: reopen that box's menu.
@@ -2982,27 +3096,31 @@ class MainActivity : Activity() {
             REQ_IMAGE -> {
                 val key = pendingImageKey ?: return
                 val l = layout ?: return
-                val st = state ?: return
+                val whole = state ?: return
+                val st = editing() ?: return
+                // A card's own picture gets its own file name, so the cards of a spread do not overwrite each other's.
+                val own = spreadNow()?.let { s -> selectedCard(s).takeUnless { it.isMain || key in s.sharedSettings(l) } }
                 try {
                     val bytes = contentResolver.openInputStream(uri)!!.use { it.readBytes() }
                     val def = l.datas[key]?.default ?: ""
                     var fileName = Ctx(l, st.values).sub(def).ifBlank { "$key.png" }
                     if (!fileName.contains('.')) fileName += ".png"
+                    if (own != null) fileName = own.filePrefix + fileName
                     fun store(png: ByteArray) {
                         st.files[fileName] = png
                         st.values[key] = fileName
-                        renderState(st)
+                        renderState(whole)
                         currentEditor?.refreshThumb(key)
                     }
-                    val aspect = artAspect(l, st, key)
+                    val aspect = artAspect(l, if (own == null) whole else st, key)
                     if (aspect == null) {
                         store(fullPng(bytes))
                     } else {
                         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
                         var sample = 1
-                        // Artwork across a spread is very wide, so it keeps more pixels.
-                        val longSide = if (aspect > 2f) 2400 else 2000
+                        // Artwork across a spread is very wide or tall, so it keeps more pixels.
+                        val longSide = if (aspect > 2f || aspect < 0.5f) 2400 else 2000
                         while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= longSide) sample *= 2
                         val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
                             ?: throw IllegalArgumentException("That file is not an image.")
@@ -3280,6 +3398,7 @@ class MainActivity : Activity() {
             st.values["template"] = selectedTemplate
         }
         state = st
+        cardPos = 0 to 0
         runOnUiThread { refreshSetsPage(); cardView.resetZoom() }
         renderState(st)
     }
@@ -3344,8 +3463,11 @@ class MainActivity : Activity() {
         if (builder?.blank != true) LayoutUnits.ensure(st.values, l)
         migrateMaterials(l, st)
         syncText(l, st)
-        // Side cards are left out while something is being moved on the card (and in the template builder).
-        val alone = builder != null || editingLayerId != null || cardView.editor != null
+        val spread = if (builder != null) null else l.spreadFor(Ctx(l, st.values))
+        // While something is moved on the card one card is drawn alone: layers sit on the main card, a text box on its own.
+        val onLayer = editingLayerId != null || cardView.editor != null || layerBoxing
+        val alone = onLayer || cardView.boxEditor != null
+        val focus = spread?.let { if (onLayer) it.main else selectedCard(it) }
         thread {
             val t0 = SystemClock.elapsedRealtime()
             var bmp: Bitmap? = null
@@ -3353,15 +3475,19 @@ class MainActivity : Activity() {
             var assets: Assets? = null
             var newHits: List<Hit> = emptyList()
             var newBoxes: Map<String, RectF> = emptyMap()
-            var joined = false
+            var joined: Spread? = null
+            var cardHits: Map<Pair<Int, Int>, List<Hit>> = emptyMap()
             try {
-                val ctx = Ctx(l, st.values)
+                // The card being edited: the one card, or the selected card of a spread.
+                val values = if (spread == null || focus == null) st.values else spread.view(l, focus, st.values)
+                val ctx = Ctx(l, values)
                 assets = Assets(z, st.files, cacheDir, selectedTemplate.ifBlank { null }, templateAssetDir(), templateParents())
-                val r = Renderer(l, ctx, assets, st.values)
+                val drawing = assets!!
+                fun renderer() = if (spread == null || focus == null) Renderer(l, ctx, drawing, values)
+                    else SpreadDraw.renderer(l, spread, focus, st.values, drawing, across = !alone)
+                val r = renderer()
                 r.hideLayerId = editingLayerId
                 r.probeName = TextProbe.name
-                val spread = if (alone) null else SpreadDraw.active(l, ctx)
-                r.spreading = spread != null
                 var aboveBmp: Bitmap? = null
                 val fits = ArrayList<AutoFit.Group>()
                 val editing = editingLayerId?.let { id -> ImageLayers.read(st.values).firstOrNull { it.id == id } }
@@ -3369,7 +3495,7 @@ class MainActivity : Activity() {
                     val ez = ImageLayers.parentOf(editing, ImageLayers.read(st.values))?.z ?: editing.z
                     r.splitZ = ez
                     r.part = 1
-                    val r2 = Renderer(l, ctx, assets, st.values)
+                    val r2 = renderer()
                     r2.hideLayerId = editingLayerId
                     r2.splitZ = ez
                     r2.part = 2
@@ -3380,16 +3506,17 @@ class MainActivity : Activity() {
                 editAbove = aboveBmp
                 fits.addAll(r.fitGroups)
                 AutoFit.publish(fits)
-                bmp?.let { full -> makePreview(r, full, l, ctx, assets!!, st)?.let { TextProbe.publish(it) } }
-                var sideHits: List<Hit> = emptyList()
-                var sideOverset: List<String> = emptyList()
-                val middle = bmp
-                if (spread != null && middle != null) {
-                    val j = SpreadDraw.join(middle, l, spread, st.values, ctx, assets, PREVIEW_WIDTH / l.width)
+                bmp?.let { full -> makePreview(r, full, l, ctx, drawing, CardState(values, st.files))?.let { TextProbe.publish(it) } }
+                var otherOverset: List<String> = emptyList()
+                var otherNotes: List<String> = emptyList()
+                val drawn = bmp
+                if (spread != null && focus != null && !alone && drawn != null) {
+                    val j = SpreadDraw.join(drawn, focus, l, spread, st.values, drawing, PREVIEW_WIDTH / l.width)
                     bmp = j.bitmap
-                    sideHits = j.hits
-                    sideOverset = j.overset
-                    joined = true
+                    cardHits = j.hits + ((focus.x to focus.y) to r.hits.toList())
+                    otherOverset = j.overset
+                    otherNotes = j.notes
+                    joined = spread
                 }
                 val ms = SystemClock.elapsedRealtime() - t0
                 val blank = assets.missing.filter { isBlankOnPurpose(it) }
@@ -3404,12 +3531,11 @@ class MainActivity : Activity() {
                 }
                 if (real.isNotEmpty()) msg.append(" · ${real.size} not found (tap for details)")
                 msg.append("\n")
-                // Side cards' targets go first, so the middle card's win where they overlap.
-                newHits = sideHits + r.hits
+                newHits = r.hits
                 newBoxes = HashMap(r.boxes)
-                r.notes.forEach { msg.append(it).append('\n') }
+                (r.notes + otherNotes).forEach { msg.append(it).append('\n') }
                 // Like Photoshop's red overset mark: say which text boxes have hidden lines.
-                (r.overset + sideOverset).forEach { msg.append("⊞ Text doesn't fit · ").append(it).append('\n') }
+                (r.overset.map { if (joined != null && focus != null) "${focus.label}: $it" else it } + otherOverset).forEach { msg.append("⊞ Text doesn't fit · ").append(it).append('\n') }
                 if (blank.isNotEmpty()) msg.append("Blank on purpose (none/off images): ${blank.size}\n")
                 if (real.isNotEmpty()) {
                     msg.append("\nNot found / failed (${real.size}):\n")
@@ -3424,12 +3550,14 @@ class MainActivity : Activity() {
             runOnUiThread {
                 setStatus(msg.toString())
                 refreshDock()
+                refreshSwitch(if (alone) null else spread)
                 if (bmp != null) {
                     lastBmp = bmp
                     cardView.bitmap = bmp
                     cardView.editor?.above = editAbove
                     shownSpread = joined
-                    if (joined) cardView.emptyFrames = emptyList()
+                    spreadHits = cardHits
+                    if (joined != null) cardView.emptyFrames = emptyList()
                     cardView.invalidate()
                     hits = newHits
                     lastBoxes = newBoxes

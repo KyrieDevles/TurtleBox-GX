@@ -141,13 +141,15 @@ class RenderCheckTest {
         val fonts = Assets(zip, extra, cache).let { a -> try { a.fontFiles() } finally { a.close() } }
         val report = StringBuilder()
         // Rush Maximum: three cards from one, with one picture across them.
-        val maximum = if (layout.spread == null) null else Case(
+        val maximum = if (layout.spreads.isEmpty()) null else Case(
             "19-maximum",
             mapOf(
                 "cardtype" to "effect", "rdmaximum" to "rdmaximum", "cardcode_image" to "maxart.png", "cardname" to "Sky Emperor Dragon Tree",
                 "cardlevel" to "10", "atkvalue" to "2000", "defvalue" to "0", "rdmaxatk" to "4000", "cardtext" to "Middle card effect text.",
-                "cardtext_l" to "Left card effect text.", "atkvalue_l" to "900", "cardlevel_l" to "4",
-                "cardtext_r" to "Right card effect text.", "atkvalue_r" to "600", "cardlevel_r" to "3",
+                "@-1,0/cardtype" to "effect", "@-1,0/cardname" to "Sky Emperor Dragon Tree [L]", "@-1,0/cardtext" to "Left card effect text.",
+                "@-1,0/atkvalue" to "900", "@-1,0/defvalue" to "0", "@-1,0/cardlevel" to "4",
+                "@1,0/cardtype" to "effect", "@1,0/cardname" to "Sky Emperor Dragon Tree [R]", "@1,0/cardtext" to "Right card effect text.",
+                "@1,0/atkvalue" to "600", "@1,0/defvalue" to "0", "@1,0/cardlevel" to "3",
             ),
         )
         for (c in listOfNotNull(maximum) + cases) {
@@ -160,12 +162,11 @@ class RenderCheckTest {
                 val assets = Assets(zip, extra, cache, templateDir?.name, templateDir)
                 try {
                     val ctx = Ctx(layout, values)
-                    val r = Renderer(layout, ctx, assets, values)
-                    val spread = SpreadDraw.active(layout, ctx)
-                    r.spreading = spread != null
+                    val spread = layout.spreadFor(ctx)
+                    val r = if (spread == null) Renderer(layout, ctx, assets, values) else SpreadDraw.renderer(layout, spread, spread.main, values, assets)
                     // Always 842 px wide, whatever the layout's width, so renders can be compared across layouts.
                     var bmp = r.render(842f / layout.width)
-                    if (spread != null) bmp = SpreadDraw.join(bmp, layout, spread, values, ctx, assets, 842f / layout.width).bitmap
+                    if (spread != null) bmp = SpreadDraw.join(bmp, spread.main, layout, spread, values, assets, 842f / layout.width).bitmap
                     File(out, "${c.name}.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
                     report.append("${c.name}: ok, ${r.drawn} elements").append(if (assets.missing.isNotEmpty()) ", missing ${assets.missing.take(5)}" else "").append('\n')
                 } finally {

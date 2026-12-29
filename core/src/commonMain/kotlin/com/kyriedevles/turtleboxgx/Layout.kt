@@ -112,8 +112,11 @@ class Layout(
     /** Root `legacywidth`: the width cards and templates without a recorded one were made for (see [LayoutUnits]). */
     var legacyWidth: Float = 0f
 
-    /** The `<spread>` rules (side cards), when the layout or its template has them. */
-    var spread: Spread? = null
+    /** The `<spread>` rules (extra cards), when the layout or its template has them; the first that holds is used. */
+    var spreads: List<Spread> = emptyList()
+
+    /** The spread this card is drawn as, or null. */
+    fun spreadFor(ctx: Ctx): Spread? = spreads.firstOrNull { it.active(ctx) }
 
     /** Sizes the app picks itself (a new text layer, snap distances…) were set for a 421-wide card; this scales them. */
     val unit: Float get() = width / 421f
@@ -154,9 +157,10 @@ object LayoutParser {
         var inStyleInfo = false
         var inSpread = false
         var spreadWhen = ""
-        var spreadSpan: List<String> = emptyList()
-        val spreadSides = ArrayList<Spread.Side>()
-        var sideSets = ArrayList<Spread.Set>()
+        var spreadShared: List<String> = emptyList()
+        var spreadLabel = ""
+        var spreadCards = ArrayList<Spread.Card>()
+        val spreads = ArrayList<Spread>()
         var inLayout = false
         var cur: Element? = null
         var curDepth = 0
@@ -177,16 +181,13 @@ object LayoutParser {
                         n == "spread" && !inLayout -> {
                             inSpread = true
                             spreadWhen = p.getAttributeValue(null, "when") ?: ""
-                            spreadSpan = (p.getAttributeValue(null, "span") ?: "").split(',').map { it.trim() }.filter { it.isNotEmpty() }
+                            spreadShared = (p.getAttributeValue(null, "shared") ?: "").split(',', ' ').map { it.trim() }.filter { it.isNotEmpty() }
+                            spreadLabel = p.getAttributeValue(null, "label") ?: ""
+                            spreadCards = ArrayList()
                         }
-                        inSpread && n == "side" -> {
-                            val at = if (p.getAttributeValue(null, "at")?.trim()?.lowercase() == "right") 1 else -1
-                            sideSets = ArrayList()
-                            spreadSides.add(Spread.Side(at, p.getAttributeValue(null, "menu"), sideSets))
-                        }
-                        inSpread && n == "set" -> {
-                            val name = p.getAttributeValue(null, "name")
-                            if (name != null) sideSets.add(Spread.Set(name, p.getAttributeValue(null, "value") ?: "", p.getAttributeValue(null, "keep") == "true"))
+                        inSpread && n == "card" -> {
+                            val at = (p.getAttributeValue(null, "at") ?: "").split(',').mapNotNull { it.trim().toIntOrNull() }
+                            if (at.size == 2) spreadCards.add(Spread.Card(at[0], at[1], p.getAttributeValue(null, "label") ?: "${at[0]},${at[1]}"))
                         }
                         n == "styleinfo" -> inStyleInfo = true
                         inStyleInfo -> styleInfo[n] = p.nextText().trim()
@@ -257,6 +258,7 @@ object LayoutParser {
                         curData = null
                     } else if (c == null && p.name == "spread") {
                         inSpread = false
+                        spreads.add(Spread(spreadWhen, spreadShared, spreadLabel, spreadCards))
                     } else if (c == null && p.name == "styleinfo") {
                         inStyleInfo = false
                     }
@@ -303,7 +305,7 @@ object LayoutParser {
         TextMenu.expand(datas, elements, if (width > 0f) width / 421f else 1f)
         return Layout(width, height, datas, bools, elements, styleInfo, tiles).also {
             it.legacyWidth = legacy
-            if (spreadSides.isNotEmpty()) it.spread = Spread(spreadWhen, spreadSpan, spreadSides)
+            it.spreads = spreads
         }
     }
 

@@ -214,6 +214,7 @@ object Templates {
             root.insertBefore(b, layoutEl)
         }
 
+        var spreadReplaced = false
         for (c in kids(troot)) {
             when (c.tagName) {
                 "patch" -> {
@@ -340,8 +341,9 @@ object Templates {
                     if (d == null) notes.add("template ${t.name}: no data '${c.getAttribute("name")}' for default") else d.setAttribute("default", c.getAttribute("value"))
                 }
                 "spread" -> {
-                    // The side cards (see [Spread]); a template's rules replace any the base has.
-                    kids(root).filter { it.tagName == "spread" }.forEach { root.removeChild(it) }
+                    // The extra cards (see [Spread]); a template's rules replace any the base has.
+                    if (!spreadReplaced) kids(root).filter { it.tagName == "spread" }.forEach { root.removeChild(it) }
+                    spreadReplaced = true
                     root.insertBefore(c.copy(), layoutEl)
                 }
                 else -> notes.add("template ${t.name}: unknown <${c.tagName}> ignored")
