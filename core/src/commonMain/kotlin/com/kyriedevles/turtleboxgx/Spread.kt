@@ -9,6 +9,9 @@ package com.kyriedevles.turtleboxgx
 class Spread(val whenExpr: String, val shared: List<String>, mainLabel: String, extra: List<Card>) {
     /** One card: [x] and [y] count cards right and down from the main one. */
     class Card(val x: Int, val y: Int, val label: String) {
+        /** `<default name value>` inside `<card>`: what this card shows while it has no value of its own. */
+        val defaults = LinkedHashMap<String, String>()
+
         val isMain: Boolean get() = x == 0 && y == 0
 
         /** Where this card's own settings are kept in the card's values ("" for the main card). */
@@ -77,7 +80,9 @@ class Spread(val whenExpr: String, val shared: List<String>, mainLabel: String, 
     fun view(layout: Layout, card: Card, values: MutableMap<String, String>): MutableMap<String, String> {
         if (card.isMain) return values
         val settings = sharedSettings(layout)
-        return CardValues(values, card.prefix) { isWhole(it, settings) }
+        // A card default is read from the main card: {{cardname}} there is the main card's name.
+        val fallback = { name: String -> card.defaults[name]?.let { Ctx(layout, values).sub(it) } }
+        return CardValues(values, card.prefix, fallback) { isWhole(it, settings) }
     }
 
     private companion object {
@@ -89,6 +94,8 @@ class Spread(val whenExpr: String, val shared: List<String>, mainLabel: String, 
 class CardValues(
     private val base: MutableMap<String, String>,
     private val prefix: String,
+    /** The card's default for a setting, or null. Not a stored value: [get] does not return it, [Ctx] uses it. */
+    val fallback: (String) -> String?,
     private val shared: (String) -> Boolean,
 ) : AbstractMutableMap<String, String>() {
     private fun stored(key: String) = if (shared(key)) key else prefix + key

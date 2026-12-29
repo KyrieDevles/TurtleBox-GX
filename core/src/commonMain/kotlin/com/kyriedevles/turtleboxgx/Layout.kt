@@ -189,6 +189,11 @@ object LayoutParser {
                             val at = (p.getAttributeValue(null, "at") ?: "").split(',').mapNotNull { it.trim().toIntOrNull() }
                             if (at.size == 2) spreadCards.add(Spread.Card(at[0], at[1], p.getAttributeValue(null, "label") ?: "${at[0]},${at[1]}"))
                         }
+                        inSpread && n == "default" -> {
+                            val name = p.getAttributeValue(null, "name")
+                            val value = p.getAttributeValue(null, "value")
+                            if (name != null && value != null) spreadCards.lastOrNull()?.defaults?.put(name, value)
+                        }
                         n == "styleinfo" -> inStyleInfo = true
                         inStyleInfo -> styleInfo[n] = p.nextText().trim()
                         n == "data" && !inLayout -> {

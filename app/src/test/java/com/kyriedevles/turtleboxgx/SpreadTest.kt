@@ -70,4 +70,24 @@ class SpreadTest {
         assertEquals("Tree", values["cardname"])
         assertEquals("Tree", s.view(l, s.main, values)["cardname"])
     }
+
+    @Test
+    fun cardDefaultFollowsTheMainCardUntilTheCardHasItsOwn() {
+        val t = template.replace("<card at=\"1,0\" label=\"Right\"/>",
+            "<card at=\"1,0\" label=\"Right\"><default name=\"cardname\" value=\"{{cardname}} (R)\"/></card>")
+        val l = LayoutParser.parse(Templates.apply(base, Templates.Info("t", "T", t)).xml)
+        val values = linkedMapOf("max" to "on", "cardname" to "Tree")
+        val s = l.spreadFor(Ctx(l, values))!!
+        val v = s.view(l, s.cardAt(1, 0)!!, values)
+        assertEquals("Tree (R)", Ctx(l, v).value("cardname"))
+        // Not stored: the set does not freeze the name.
+        assertNull(v["cardname"])
+        values["cardname"] = "Bush"
+        assertEquals("Bush (R)", Ctx(l, v).value("cardname"))
+        v["cardname"] = "Own"
+        assertEquals("Own", Ctx(l, v).value("cardname"))
+        v["cardname"] = ""
+        assertEquals("Bush (R)", Ctx(l, v).value("cardname"))
+        assertEquals("Dragon", Ctx(l, s.view(l, s.cardAt(-1, 0)!!, values)).value("cardname"))
+    }
 }

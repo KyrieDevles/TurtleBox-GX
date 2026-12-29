@@ -25,7 +25,11 @@ class Ctx(private val layout: Layout, private val values: Map<String, String>) {
             } else {
                 // Inside a section whose master switch is off, a setting counts as its default.
                 val muted = layout.mutedBy[name]?.any { ms -> layout.datas[ms]?.offOn()?.let { value(ms) != it.second } ?: false } == true
-                val raw = (if (muted) null else values[name]) ?: layout.datas[name]?.default ?: ""
+                // A side card of a spread can have its own default. An emptied text goes back to following it.
+                val card = (values as? CardValues)?.fallback?.invoke(name)
+                val stored = if (muted) null else values[name]
+                val follows = card != null && stored?.isEmpty() == true && layout.datas[name]?.items?.isEmpty() != false
+                val raw = stored?.takeUnless { follows } ?: card ?: layout.datas[name]?.default ?: ""
                 sub(raw)
             }
             cache[name] = result
