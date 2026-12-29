@@ -29,8 +29,14 @@ class Spread(val whenExpr: String, val shared: List<String>, mainLabel: String, 
     /** The modes the button cycles through, in file order; the first is the default. Empty: no button. */
     var modes: List<Mode> = emptyList()
 
-    /** `button="dropdown"`: the button lists the modes to pick from, instead of going to the next one. */
-    var dropdown = false
+    /**
+     * `button=`: "cycle" (default) goes to the next mode on a tap, "dropdown" lists the modes on a tap, "hybrid" goes
+     * to the next on a tap and lists them when held.
+     */
+    var button = "cycle"
+
+    val listOnTap: Boolean get() = button == "dropdown"
+    val listOnHold: Boolean get() = button == "hybrid"
 
     val main = Card(0, 0, mainLabel.ifBlank { "Main" })
 

@@ -1150,6 +1150,7 @@ class MainActivity : Activity() {
             ellipsize = android.text.TextUtils.TruncateAt.END
             visibility = View.GONE
             setOnClickListener { tapModeButton() }
+            setOnLongClickListener { holdModeButton() }
         }
         handle.addView(modeButton, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(28), Gravity.END or Gravity.CENTER_VERTICAL).apply { rightMargin = dp(56) })
         var downY = 0f
@@ -1230,10 +1231,14 @@ class MainActivity : Activity() {
         if (rule == null || mode == null) return
         // Unfilled only when the mode is the plain single card.
         val on = rule.inMode(mode.label).cards.let { it.size > 1 || !it.first().isMain }
-        modeButton.text = if (rule.dropdown) "${mode.label}  ▾" else mode.label
+        modeButton.text = if (rule.listOnTap || rule.listOnHold) "${mode.label}  ▴" else mode.label
         modeButton.setTextColor(if (on) Theme.onPink else Color.WHITE)
         modeButton.background = Theme.choice(on, dp(8).toFloat(), dp(1).toFloat() * 1.5f, dp(4).toFloat())
-        modeButton.contentDescription = "Card layout: ${mode.label}. " + if (rule.dropdown) "Tap to choose." else "Tap to change."
+        modeButton.contentDescription = "Card layout: ${mode.label}. " + when {
+            rule.listOnTap -> "Tap to choose."
+            rule.listOnHold -> "Tap to change, hold to choose."
+            else -> "Tap to change."
+        }
     }
 
     /** Goes to the next mode, or with `button="dropdown"` lists them all. */
@@ -1241,12 +1246,21 @@ class MainActivity : Activity() {
         val l = layout ?: return
         val st = state ?: return
         val rule = l.spreadRuleFor(Ctx(l, st.values)) ?: return
-        val stored = st.values[Spread.MODE_KEY]
-        if (!rule.dropdown) {
-            setSpreadMode(rule.nextMode(stored) ?: return)
-            return
-        }
-        val current = rule.modeFor(stored)
+        if (rule.listOnTap) showModeList(rule) else setSpreadMode(rule.nextMode(st.values[Spread.MODE_KEY]) ?: return)
+    }
+
+    /** `button="hybrid"`: holding the button lists the modes. False leaves the hold to count as a tap. */
+    private fun holdModeButton(): Boolean {
+        val l = layout ?: return false
+        val st = state ?: return false
+        val rule = l.spreadRuleFor(Ctx(l, st.values)) ?: return false
+        if (!rule.listOnHold) return false
+        showModeList(rule)
+        return true
+    }
+
+    private fun showModeList(rule: Spread) {
+        val current = rule.modeFor(state?.values?.get(Spread.MODE_KEY))
         val list = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(4), dp(4), dp(4), dp(4))
