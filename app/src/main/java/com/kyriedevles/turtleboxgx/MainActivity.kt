@@ -1278,8 +1278,15 @@ class MainActivity : Activity() {
             }
             list.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
         }
-        // The button sits low on the screen, so the list opens above it when there is no room below.
-        pop.showAsDropDown(modeButton)
+        // The button sits low on the screen, so the list always opens upwards; a long one scrolls in the room there is.
+        val at = IntArray(2)
+        modeButton.getLocationOnScreen(at)
+        scroll.measure(
+            View.MeasureSpec.makeMeasureSpec(dp(180), View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+        )
+        pop.height = minOf(scroll.measuredHeight, (at[1] - dp(32)).coerceAtLeast(dp(92)))
+        pop.showAtLocation(modeButton, Gravity.TOP or Gravity.START, (at[0] + modeButton.width - dp(180)).coerceAtLeast(dp(8)), at[1] - pop.height - dp(4))
     }
 
     private fun setSpreadMode(label: String) {
