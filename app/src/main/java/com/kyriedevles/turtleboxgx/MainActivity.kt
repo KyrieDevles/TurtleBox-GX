@@ -1280,7 +1280,7 @@ class MainActivity : Activity() {
         }
         // The button sits low on the screen, so the list always opens upwards; a long one scrolls in the room there is.
         val at = IntArray(2)
-        modeButton.getLocationOnScreen(at)
+        modeButton.getLocationInWindow(at)
         scroll.measure(
             View.MeasureSpec.makeMeasureSpec(dp(180), View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
