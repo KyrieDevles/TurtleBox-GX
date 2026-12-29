@@ -146,9 +146,9 @@ class RenderCheckTest {
             mapOf(
                 "cardtype" to "effect", "rdmaximum" to "rdmaximum", "cardcode_image" to "maxart.png", "cardname" to "Sky Emperor Dragon Tree",
                 "cardlevel" to "10", "atkvalue" to "2000", "defvalue" to "0", "rdmaxatk" to "4000", "cardtext" to "Middle card effect text.",
-                "@-1,0/cardtype" to "effect", "@-1,0/cardname" to "Sky Emperor Dragon Tree [L]", "@-1,0/cardtext" to "Left card effect text.",
+                "@-1,0/cardtype" to "effect", "@-1,0/cardtext" to "Left card effect text.",
                 "@-1,0/atkvalue" to "900", "@-1,0/defvalue" to "0", "@-1,0/cardlevel" to "4",
-                "@1,0/cardtype" to "effect", "@1,0/cardname" to "Sky Emperor Dragon Tree [R]", "@1,0/cardtext" to "Right card effect text.",
+                "@1,0/cardtype" to "effect", "@1,0/cardtext" to "Right card effect text.",
                 "@1,0/atkvalue" to "600", "@1,0/defvalue" to "0", "@1,0/cardlevel" to "3",
             ),
         )
