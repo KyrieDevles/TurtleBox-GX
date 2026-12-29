@@ -155,6 +155,23 @@ class CropView(context: Context, base: Bitmap, private val aspect: Float, privat
 
     fun snapshot() = CropParams(cx, cy, fw, theta, flipH, flipV)
 
+    /** Puts the frame back where an earlier crop had it; the default frame if it no longer fits. */
+    fun restore(p: CropParams) {
+        reset()
+        if (p.flipH) flip(false)
+        if (p.flipV) flip(true)
+        // The art box may have another shape by now (card type changed): shrink about the centre to fit.
+        val w = fitAbout(p.cx, p.cy, p.theta, p.fw)
+        if (w >= minW()) {
+            cx = p.cx
+            cy = p.cy
+            theta = p.theta
+            fw = w
+        }
+        onAngle?.invoke(theta)
+        changed()
+    }
+
     private enum class Mode { NONE, MOVE, RESIZE }
 
     private var mode = Mode.NONE
@@ -356,7 +373,10 @@ object Cropper {
     }
 
     /** Full-screen crop. [onCrop] gets the cropped picture, [onWhole] means "use the whole image" (true = keep the original resolution). */
-    fun show(activity: Activity, preview: Bitmap, bytes: ByteArray, origW: Int, aspect: Float, onCrop: (Bitmap) -> Unit, onWhole: (Boolean) -> Unit) {
+    fun show(
+        activity: Activity, preview: Bitmap, bytes: ByteArray, origW: Int, aspect: Float, onCrop: (Bitmap) -> Unit, onWhole: (Boolean) -> Unit,
+        start: CropParams? = null, onParams: ((CropParams) -> Unit)? = null,
+    ) {
         val d = activity.resources.displayMetrics.density
         val pink = Theme.pink
         val dlg = Dialog(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
@@ -487,6 +507,7 @@ object Cropper {
                 val out = render(params, aspect, preview, bytes, origW, if (keepOriginal) 8192 else 2000)
                 activity.runOnUiThread {
                     dlg.dismiss()
+                    onParams?.invoke(params)
                     onCrop(out)
                 }
             }.start()
@@ -499,6 +520,8 @@ object Cropper {
         root.addView(keep, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         dlg.setContentView(root)
+        // After the angle and size read-outs are connected, so they show the restored frame.
+        start?.let { cv.restore(it) }
         dlg.show()
     }
 }

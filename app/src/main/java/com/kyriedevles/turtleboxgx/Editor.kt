@@ -46,6 +46,10 @@ class CardState(val values: MutableMap<String, String> = LinkedHashMap(), val fi
 }
 
 /** Writes a .msoe-set file: a zip with a `set` XML (key/value pairs) and the stored files. */
+/** Files and settings behind "crop again": the uncropped picture stored beside the card's artwork, and the frame used. */
+const val ART_ORIG = "artorig/"
+const val ART_CROP = "artcrop_"
+
 object SetWriter {
     private fun esc(s: String): String = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
@@ -97,6 +101,8 @@ class Editor(
     private val state: CardState,
     private val onChanged: () -> Unit,
     private val pickImage: (String) -> Unit,
+    /** Opens the crop screen again for the picture an image setting holds. */
+    private val recropImage: ((String) -> Unit)? = null,
     /** Style samples for the style editor: the styles, and the setting being edited (a text layer shows its own text). */
     private val namePreview: ((List<Map<String, String>?>, String) -> List<android.graphics.Bitmap>)? = null,
     /** Called with the screen y where a docked menu starts (so the card can fit above it), or -1 when it closes. */
@@ -152,9 +158,14 @@ class Editor(
         // Only the card's own copy goes; a layout picture named by a default is never touched. Another row that
         // happens to point at the same file keeps it.
         val shared = state.values.any { (k, v) -> k != name && v == path }
-        if (!shared) state.files.remove(path)
+        if (!shared) {
+            state.files.remove(path)
+            state.files.remove(ART_ORIG + path)
+        }
+        state.values.remove(ART_CROP + name)
         // Back to the layout's default (usually empty; a default naming a layout picture shows that picture again).
-        state.values[name] = layout.datas[name]?.default ?: ""
+        // A default built from other settings (the artwork's "{{cardcode}}.png") is left empty instead.
+        state.values[name] = layout.datas[name]?.default?.takeUnless { "{{" in it } ?: ""
         refreshThumb(name)
         onChanged()
     }
@@ -164,7 +175,12 @@ class Editor(
         val v = thumbs[name] ?: return
         val path = state.values[name] ?: layout.datas[name]?.default?.let { Ctx(layout, state.values).sub(it) }
         val bmp = path?.takeIf { it.isNotBlank() }?.let { try { loadBitmap?.invoke(it) } catch (e: Exception) { null } }
-        v.setImageBitmap(bmp)
+        // A full-resolution picture can be too big for a view to draw: show a smaller copy.
+        val shown = bmp?.let { b ->
+            val k = 1200f / maxOf(b.width, b.height)
+            if (k >= 1f) b else android.graphics.Bitmap.createScaledBitmap(b, maxOf(1, (b.width * k).toInt()), maxOf(1, (b.height * k).toInt()), true)
+        }
+        v.setImageBitmap(shown)
         v.visibility = if (bmp != null) android.view.View.VISIBLE else android.view.View.GONE
         // The ✕ shows only for a picture saved in the card.
         val own = state.values[name]?.takeIf { it.isNotBlank() }?.let { state.files.containsKey(it) } == true
@@ -716,6 +732,34 @@ class Editor(
                     val box = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
                     layerPanel?.invoke(box)
                     into.addView(box, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                }
+                f.type == "image" && click == "artwork" -> {
+                    // The artwork menu: a large preview (tap to crop again) above Replace and Delete.
+                    val col = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+                    val preview = android.widget.ImageView(activity).apply {
+                        scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                        contentDescription = (f.desc ?: f.name) + ": tap to crop again"
+                        setOnClickListener {
+                            val own = state.values[f.name]?.let { state.files.containsKey(it) } == true
+                            commitAll(commits)
+                            if (own && recropImage != null) recropImage.invoke(f.name) else pickImage(f.name)
+                        }
+                    }
+                    col.addView(preview, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(180)).apply { bottomMargin = dp(8) })
+                    val buttons = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+                    val b = hotButton("Choose image…")
+                    b.setOnClickListener { commitAll(commits); pickImage(f.name) }
+                    buttons.addView(b, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                    val del = hotButton("Delete")
+                    del.setOnClickListener { commitAll(commits); clearPicture(f.name) }
+                    buttons.addView(del, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
+                    Theme.noClip(buttons)
+                    col.addView(buttons)
+                    clears[f.name] = del
+                    thumbs[f.name] = preview
+                    refreshThumb(f.name)
+                    Theme.noClip(col)
+                    into.addView(col, row())
                 }
                 f.type == "image" -> {
                     // The saved picture as a small thumbnail beside the button, so it is clear what the card holds.

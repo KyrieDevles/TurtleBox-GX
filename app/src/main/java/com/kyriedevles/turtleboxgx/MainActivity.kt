@@ -2174,6 +2174,7 @@ class MainActivity : Activity() {
                     )
                 }
             },
+            recropImage = { key -> recropArtwork(key) },
             onBox = { name, after -> beginBoxEdit(name, after) },
             layerPanel = { box -> overframePanel(box) },
             importFile = { kind, done -> importForEffects(kind, done) },
@@ -2961,6 +2962,75 @@ class MainActivity : Activity() {
         return null
     }
 
+    /** Crop again: from the uncropped picture when the card has it, else from the saved one. */
+    private fun recropArtwork(key: String) {
+        val st = editing() ?: return
+        val path = st.values[key] ?: return
+        val bytes = st.files[ART_ORIG + path] ?: st.files[path] ?: return
+        try {
+            useArtwork(key, bytes, again = true)
+        } catch (e: Exception) {
+            setStatus("Could not use that image: ${e.javaClass.simpleName}: ${e.message}")
+        }
+    }
+
+    /**
+     * Puts the picture in [bytes] into the image setting [key], through the crop screen when the setting has a shape.
+     * [again]: [bytes] is the card's own picture being cropped again, so the crop screen starts at the last frame.
+     */
+    private fun useArtwork(key: String, bytes: ByteArray, again: Boolean) {
+        val l = layout ?: return
+        val whole = state ?: return
+        val st = editing() ?: return
+        // A card's own picture gets its own file name, so the cards of a spread do not overwrite each other's.
+        val own = spreadNow()?.let { s -> selectedCard(s).takeUnless { it.isMain || key in s.sharedSettings(l) } }
+        val def = l.datas[key]?.default ?: ""
+        var fileName = Ctx(l, st.values).sub(def).ifBlank { "$key.png" }
+        if (!fileName.contains('.')) fileName += ".png"
+        if (own != null) fileName = own.filePrefix + fileName
+        var frame: String? = null
+        fun store(png: ByteArray, cropped: Boolean) {
+            val old = st.values[key]
+            if (old != null && old != fileName) st.files.remove(ART_ORIG + old)
+            st.files[fileName] = png
+            // The uncropped picture stays beside a cropped one, so the crop can be changed later.
+            if (cropped) st.files[ART_ORIG + fileName] = bytes else st.files.remove(ART_ORIG + fileName)
+            frame?.let { st.values[ART_CROP + key] = it } ?: st.values.remove(ART_CROP + key)
+            st.values[key] = fileName
+            renderState(whole)
+            currentEditor?.refreshThumb(key)
+        }
+        val aspect = artAspect(l, if (own == null) whole else st, key)
+        if (aspect == null) {
+            store(fullPng(bytes), false)
+            return
+        }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        var sample = 1
+        // Artwork across a spread is very wide or tall, so it keeps more pixels.
+        val longSide = if (aspect > 2f || aspect < 0.5f) 2400 else 2000
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= longSide) sample *= 2
+        val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+            ?: throw IllegalArgumentException("That file is not an image.")
+        // The frame is saved in shares of the preview's width, so it survives another preview size.
+        val pw = bmp.width.toFloat()
+        val last = if (!again || st.files[ART_ORIG + st.values[key]] == null) null else st.values[ART_CROP + key]?.split(',')?.let { v ->
+            val n = v.take(4).mapNotNull { it.toFloatOrNull() }
+            if (v.size != 6 || n.size != 4) null else CropParams(n[0] * pw, n[1] * pw, n[2] * pw, n[3], v[4] == "1", v[5] == "1")
+        }
+        Cropper.show(this, bmp, bytes, bounds.outWidth, aspect, onCrop = { cropped ->
+            val out = java.io.ByteArrayOutputStream()
+            cropped.compress(Bitmap.CompressFormat.PNG, 100, out)
+            store(out.toByteArray(), true)
+        }, onWhole = { original ->
+            frame = null
+            store(if (original) fullPng(bytes) else shrinkToPng(bytes, longSide), false)
+        }, start = last, onParams = { p ->
+            frame = "${p.cx / pw},${p.cy / pw},${p.fw / pw},${p.theta},${if (p.flipH) 1 else 0},${if (p.flipV) 1 else 0}"
+        })
+    }
+
     /** The whole picture at full resolution: a PNG is kept byte for byte, anything else is decoded without shrinking. */
     private fun fullPng(bytes: ByteArray): ByteArray {
         if (bytes.size > 8 && bytes[0] == 0x89.toByte() && bytes[1] == 'P'.code.toByte() && bytes[2] == 'N'.code.toByte() && bytes[3] == 'G'.code.toByte()) return bytes
@@ -3095,43 +3165,8 @@ class MainActivity : Activity() {
             }
             REQ_IMAGE -> {
                 val key = pendingImageKey ?: return
-                val l = layout ?: return
-                val whole = state ?: return
-                val st = editing() ?: return
-                // A card's own picture gets its own file name, so the cards of a spread do not overwrite each other's.
-                val own = spreadNow()?.let { s -> selectedCard(s).takeUnless { it.isMain || key in s.sharedSettings(l) } }
                 try {
-                    val bytes = contentResolver.openInputStream(uri)!!.use { it.readBytes() }
-                    val def = l.datas[key]?.default ?: ""
-                    var fileName = Ctx(l, st.values).sub(def).ifBlank { "$key.png" }
-                    if (!fileName.contains('.')) fileName += ".png"
-                    if (own != null) fileName = own.filePrefix + fileName
-                    fun store(png: ByteArray) {
-                        st.files[fileName] = png
-                        st.values[key] = fileName
-                        renderState(whole)
-                        currentEditor?.refreshThumb(key)
-                    }
-                    val aspect = artAspect(l, if (own == null) whole else st, key)
-                    if (aspect == null) {
-                        store(fullPng(bytes))
-                    } else {
-                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-                        var sample = 1
-                        // Artwork across a spread is very wide or tall, so it keeps more pixels.
-                        val longSide = if (aspect > 2f || aspect < 0.5f) 2400 else 2000
-                        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= longSide) sample *= 2
-                        val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
-                            ?: throw IllegalArgumentException("That file is not an image.")
-                        Cropper.show(this, bmp, bytes, bounds.outWidth, aspect, onCrop = { cropped ->
-                            val out = java.io.ByteArrayOutputStream()
-                            cropped.compress(Bitmap.CompressFormat.PNG, 100, out)
-                            store(out.toByteArray())
-                        }, onWhole = { original ->
-                            store(if (original) fullPng(bytes) else shrinkToPng(bytes, longSide))
-                        })
-                    }
+                    useArtwork(key, contentResolver.openInputStream(uri)!!.use { it.readBytes() }, again = false)
                 } catch (e: Exception) {
                     setStatus("Could not use that image: ${e.javaClass.simpleName}: ${e.message}")
                 }
