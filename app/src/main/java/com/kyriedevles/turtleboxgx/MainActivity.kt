@@ -1228,7 +1228,8 @@ class MainActivity : Activity() {
         // The template pill gives up some width so the two do not overlap on a narrow phone.
         dockPill.maxWidth = dp(if (mode == null) 230 else 165)
         if (rule == null || mode == null) return
-        val on = rule.inMode(mode.label).cards.size > 1
+        // Unfilled only when the mode is the plain single card.
+        val on = rule.inMode(mode.label).cards.let { it.size > 1 || !it.first().isMain }
         modeButton.text = mode.label
         modeButton.setTextColor(if (on) Theme.onPink else Color.WHITE)
         modeButton.background = Theme.choice(on, dp(8).toFloat(), dp(1).toFloat() * 1.5f, dp(4).toFloat())
@@ -1246,7 +1247,7 @@ class MainActivity : Activity() {
         renderState(st)
     }
 
-    private fun selectedCard(s: Spread): Spread.Card = s.cardAt(cardPos.first, cardPos.second) ?: s.main
+    private fun selectedCard(s: Spread): Spread.Card = s.cardAt(cardPos.first, cardPos.second) ?: s.cards.first()
 
     /** The settings the menus edit: the selected card's own (with the shared ones), or simply the card's. */
     private fun editing(): CardState? {
@@ -2202,7 +2203,7 @@ class MainActivity : Activity() {
         }
         syncText(l, whole)
         // Text layers are placed on the main card, so their menus are used with it selected.
-        if (click.startsWith("layermenu_")) spreadNow()?.let { if (!selectedCard(it).isMain) selectCard(it.main, flash = false) }
+        if (click.startsWith("layermenu_")) spreadNow()?.let { if (!selectedCard(it).isMain && it.main in it.cards) selectCard(it.main, flash = false) }
         val st = editing() ?: return
         currentEditor = Editor(
             this, l, st,
@@ -2957,8 +2958,8 @@ class MainActivity : Activity() {
                 if (spread != null || bmp.width != w) {
                     val assets = Assets(z, st.files, cacheDir, selectedTemplate.ifBlank { null }, templateAssetDir(), templateParents())
                     var big = if (spread == null) Renderer(l, ctx, assets, st.values).render(w / l.width) else {
-                        val first = SpreadDraw.renderer(l, spread, spread.main, st.values, assets).render(w / l.width)
-                        SpreadDraw.join(first, spread.main, l, spread, st.values, assets, w / l.width).bitmap
+                        val first = SpreadDraw.renderer(l, spread, spread.cards.first(), st.values, assets).render(w / l.width)
+                        SpreadDraw.join(first, spread.cards.first(), l, spread, st.values, assets, w / l.width).bitmap
                     }
                     val full = w * (spread?.cols ?: 1)
                     val hh = (if (w == 804) h else Math.round(w * l.height / l.width)) * (spread?.rows ?: 1)

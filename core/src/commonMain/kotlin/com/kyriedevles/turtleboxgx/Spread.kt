@@ -8,7 +8,7 @@ package com.kyriedevles.turtleboxgx
  *
  * `<mode label="…" cards="…">` entries add a button that cycles which extra cards are shown.
  */
-class Spread(val whenExpr: String, val shared: List<String>, mainLabel: String, extra: List<Card>) {
+class Spread(val whenExpr: String, val shared: List<String>, mainLabel: String, extra: List<Card>, showMain: Boolean = true) {
     /** One card: [x] and [y] count cards right and down from the main one. */
     class Card(val x: Int, val y: Int, val label: String) {
         /** `<default name value>` inside `<card>`: what this card shows while it has no value of its own. */
@@ -24,7 +24,7 @@ class Spread(val whenExpr: String, val shared: List<String>, mainLabel: String, 
     }
 
     /** One `<mode>`: its button text and the extra cards it shows, by label (null = all of them, empty = none). */
-    class Mode(val label: String, val cards: List<String>?)
+    class Mode(val label: String, val cards: List<String>?, val showMain: Boolean = true)
 
     /** The modes the button cycles through, in file order; the first is the default. Empty: no button. */
     var modes: List<Mode> = emptyList()
@@ -32,7 +32,9 @@ class Spread(val whenExpr: String, val shared: List<String>, mainLabel: String, 
     val main = Card(0, 0, mainLabel.ifBlank { "Main" })
 
     /** Every card, in reading order (top to bottom, then left to right). */
-    val cards: List<Card> = (listOf(main) + extra.filterNot { it.isMain }.distinctBy { it.x to it.y })
+    val cards: List<Card> = extra.filterNot { it.isMain }.distinctBy { it.x to it.y }
+        // The main card is left out only when another card is there to show.
+        .let { if (showMain || it.isEmpty()) listOf(main) + it else it }
         .sortedWith(compareBy<Card> { it.y }.thenBy { it.x })
 
     val minX = cards.minOf { it.x }
@@ -61,10 +63,10 @@ class Spread(val whenExpr: String, val shared: List<String>, mainLabel: String, 
      */
     fun inMode(stored: String?): Spread {
         val mode = modeFor(stored) ?: return this
-        val names = mode.cards?.map { it.lowercase() } ?: return this
-        val shown = cards.filter { it.isMain || it.label.lowercase() in names }
-        if (shown.size == cards.size) return this
-        return trimmed.getOrPut(mode.label) { Spread(whenExpr, shared, main.label, shown) }
+        val names = mode.cards?.map { it.lowercase() }
+        val shown = cards.filter { it.isMain || names == null || it.label.lowercase() in names }
+        if (shown.size == cards.size && mode.showMain) return this
+        return trimmed.getOrPut(mode.label) { Spread(whenExpr, shared, main.label, shown, mode.showMain) }
     }
 
     fun cardAt(x: Int, y: Int): Card? = cards.firstOrNull { it.x == x && it.y == y }

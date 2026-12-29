@@ -163,10 +163,10 @@ class RenderCheckTest {
                 try {
                     val ctx = Ctx(layout, values)
                     val spread = layout.spreadFor(ctx)
-                    val r = if (spread == null) Renderer(layout, ctx, assets, values) else SpreadDraw.renderer(layout, spread, spread.main, values, assets)
+                    val r = if (spread == null) Renderer(layout, ctx, assets, values) else SpreadDraw.renderer(layout, spread, spread.cards.first(), values, assets)
                     // Always 842 px wide, whatever the layout's width, so renders can be compared across layouts.
                     var bmp = r.render(842f / layout.width)
-                    if (spread != null) bmp = SpreadDraw.join(bmp, spread.main, layout, spread, values, assets, 842f / layout.width).bitmap
+                    if (spread != null) bmp = SpreadDraw.join(bmp, spread.cards.first(), layout, spread, values, assets, 842f / layout.width).bitmap
                     File(out, "${c.name}.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
                     report.append("${c.name}: ok, ${r.drawn} elements").append(if (assets.missing.isNotEmpty()) ", missing ${assets.missing.take(5)}" else "").append('\n')
                 } finally {

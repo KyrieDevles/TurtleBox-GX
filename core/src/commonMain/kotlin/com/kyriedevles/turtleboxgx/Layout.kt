@@ -193,7 +193,7 @@ object LayoutParser {
                         inSpread && n == "mode" -> {
                             val label = p.getAttributeValue(null, "label")?.trim() ?: ""
                             val names = p.getAttributeValue(null, "cards")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }
-                            if (label.isNotEmpty()) spreadModes.add(Spread.Mode(label, names))
+                            if (label.isNotEmpty()) spreadModes.add(Spread.Mode(label, names, p.getAttributeValue(null, "main")?.trim()?.lowercase() != "off"))
                         }
                         inSpread && n == "card" -> {
                             val at = (p.getAttributeValue(null, "at") ?: "").split(',').mapNotNull { it.trim().toIntOrNull() }
