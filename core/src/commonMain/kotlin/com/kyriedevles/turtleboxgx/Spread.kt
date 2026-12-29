@@ -29,6 +29,9 @@ class Spread(val whenExpr: String, val shared: List<String>, mainLabel: String, 
     /** The modes the button cycles through, in file order; the first is the default. Empty: no button. */
     var modes: List<Mode> = emptyList()
 
+    /** `button="dropdown"`: the button lists the modes to pick from, instead of going to the next one. */
+    var dropdown = false
+
     val main = Card(0, 0, mainLabel.ifBlank { "Main" })
 
     /** Every card, in reading order (top to bottom, then left to right). */

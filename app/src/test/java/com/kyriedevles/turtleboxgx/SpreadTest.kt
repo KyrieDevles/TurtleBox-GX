@@ -103,6 +103,9 @@ class SpreadTest {
         assertEquals(listOf("Left", "Center", "Right"), labels("gone"))
         assertEquals(listOf("Right"), labels("Only"))
         val rule = l.spreadRuleFor(Ctx(l, mapOf("max" to "on")))!!
+        org.junit.Assert.assertFalse(rule.dropdown)
+        val menu = LayoutParser.parse(Templates.apply(base, Templates.Info("t", "T", t.replace("<spread when=\"'{{max}}'", "<spread button=\"dropdown\" when=\"'{{max}}'"))).xml)
+        org.junit.Assert.assertTrue(menu.spreadRuleFor(Ctx(menu, mapOf("max" to "on")))!!.dropdown)
         assertEquals("Off", rule.nextMode(null))
         assertEquals("Only", rule.nextMode("Pair"))
         assertEquals("Maximum", rule.nextMode("Only"))

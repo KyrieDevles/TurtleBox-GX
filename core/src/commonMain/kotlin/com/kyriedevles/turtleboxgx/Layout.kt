@@ -162,6 +162,7 @@ object LayoutParser {
         var spreadWhen = ""
         var spreadShared: List<String> = emptyList()
         var spreadLabel = ""
+        var spreadDropdown = false
         var spreadCards = ArrayList<Spread.Card>()
         var spreadModes = ArrayList<Spread.Mode>()
         val spreads = ArrayList<Spread>()
@@ -189,6 +190,7 @@ object LayoutParser {
                             spreadLabel = p.getAttributeValue(null, "label") ?: ""
                             spreadCards = ArrayList()
                             spreadModes = ArrayList()
+                            spreadDropdown = p.getAttributeValue(null, "button")?.trim()?.lowercase() == "dropdown"
                         }
                         inSpread && n == "mode" -> {
                             val label = p.getAttributeValue(null, "label")?.trim() ?: ""
@@ -273,7 +275,10 @@ object LayoutParser {
                         curData = null
                     } else if (c == null && p.name == "spread") {
                         inSpread = false
-                        spreads.add(Spread(spreadWhen, spreadShared, spreadLabel, spreadCards).also { it.modes = spreadModes })
+                        spreads.add(Spread(spreadWhen, spreadShared, spreadLabel, spreadCards).also {
+                            it.modes = spreadModes
+                            it.dropdown = spreadDropdown
+                        })
                     } else if (c == null && p.name == "styleinfo") {
                         inStyleInfo = false
                     }

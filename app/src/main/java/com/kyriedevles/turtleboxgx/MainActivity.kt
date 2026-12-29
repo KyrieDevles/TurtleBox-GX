@@ -1149,7 +1149,7 @@ class MainActivity : Activity() {
             maxWidth = dp(112)
             ellipsize = android.text.TextUtils.TruncateAt.END
             visibility = View.GONE
-            setOnClickListener { cycleSpreadMode() }
+            setOnClickListener { tapModeButton() }
         }
         handle.addView(modeButton, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(28), Gravity.END or Gravity.CENTER_VERTICAL).apply { rightMargin = dp(56) })
         var downY = 0f
@@ -1230,17 +1230,61 @@ class MainActivity : Activity() {
         if (rule == null || mode == null) return
         // Unfilled only when the mode is the plain single card.
         val on = rule.inMode(mode.label).cards.let { it.size > 1 || !it.first().isMain }
-        modeButton.text = mode.label
+        modeButton.text = if (rule.dropdown) "${mode.label}  ▾" else mode.label
         modeButton.setTextColor(if (on) Theme.onPink else Color.WHITE)
         modeButton.background = Theme.choice(on, dp(8).toFloat(), dp(1).toFloat() * 1.5f, dp(4).toFloat())
-        modeButton.contentDescription = "Card layout: ${mode.label}. Tap to change."
+        modeButton.contentDescription = "Card layout: ${mode.label}. " + if (rule.dropdown) "Tap to choose." else "Tap to change."
     }
 
-    private fun cycleSpreadMode() {
+    /** Goes to the next mode, or with `button="dropdown"` lists them all. */
+    private fun tapModeButton() {
         val l = layout ?: return
         val st = state ?: return
         val rule = l.spreadRuleFor(Ctx(l, st.values)) ?: return
-        st.values[Spread.MODE_KEY] = rule.nextMode(st.values[Spread.MODE_KEY]) ?: return
+        val stored = st.values[Spread.MODE_KEY]
+        if (!rule.dropdown) {
+            setSpreadMode(rule.nextMode(stored) ?: return)
+            return
+        }
+        val current = rule.modeFor(stored)
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+        }
+        val scroll = ScrollView(this).apply {
+            background = Theme.dock(dp(12).toFloat(), dp(4).toFloat(), dp(10).toFloat())
+            addView(list)
+        }
+        val pop = android.widget.PopupWindow(scroll, dp(180), ViewGroup.LayoutParams.WRAP_CONTENT, true)
+        pop.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        pop.isOutsideTouchable = true
+        for (mode in rule.modes) {
+            val on = mode === current
+            val row = TextView(this).apply {
+                text = mode.label
+                gravity = Gravity.CENTER
+                setPadding(dp(10), 0, dp(10), 0)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                typeface = Typeface.DEFAULT_BOLD
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setTextColor(if (on) Theme.onPink else Color.WHITE)
+                background = Theme.choice(on, dp(8).toFloat(), dp(1).toFloat() * 1.5f, dp(3).toFloat())
+                isSelected = on
+                setOnClickListener {
+                    pop.dismiss()
+                    setSpreadMode(mode.label)
+                }
+            }
+            list.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
+        }
+        // The button sits low on the screen, so the list opens above it when there is no room below.
+        pop.showAsDropDown(modeButton)
+    }
+
+    private fun setSpreadMode(label: String) {
+        val st = state ?: return
+        st.values[Spread.MODE_KEY] = label
         if (spreadNow()?.cardAt(cardPos.first, cardPos.second) == null) cardPos = 0 to 0
         refreshSwitch(spreadNow())
         refreshDock(true)
