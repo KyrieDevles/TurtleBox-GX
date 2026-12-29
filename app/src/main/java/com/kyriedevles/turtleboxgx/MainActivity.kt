@@ -61,6 +61,8 @@ class MainActivity : Activity() {
     private lateinit var dockHandle: FrameLayout
     private lateinit var dockPill: TextView
     private lateinit var dockChev: FrameLayout
+    /** The `<mode>` button of a spread, left of the chevron. */
+    private lateinit var modeButton: TextView
     private var dragHeight = -1
     private class TileRef(val menu: String, val status: TextView, val dot: View, val box: View, val label: String)
     private var tileRefs: List<TileRef> = emptyList()
@@ -1137,6 +1139,19 @@ class MainActivity : Activity() {
             isClickable = true
         }
         handle.addView(dockChev, FrameLayout.LayoutParams(dp(36), dp(28), Gravity.END or Gravity.CENTER_VERTICAL).apply { rightMargin = dp(12) })
+        modeButton = TextView(this).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(10), 0, dp(10), 0)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.DEFAULT_BOLD
+            isAllCaps = true
+            maxLines = 1
+            maxWidth = dp(112)
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            visibility = View.GONE
+            setOnClickListener { cycleSpreadMode() }
+        }
+        handle.addView(modeButton, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(28), Gravity.END or Gravity.CENTER_VERTICAL).apply { rightMargin = dp(56) })
         var downY = 0f
         var startH = 0
         var moving = false
@@ -1202,6 +1217,35 @@ class MainActivity : Activity() {
         return if (builder != null) null else l.spreadFor(Ctx(l, st.values))
     }
 
+    /** Shows the mode button while a spread with `<mode>` entries holds, whichever mode it is in. */
+    private fun refreshModeButton() {
+        if (!::modeButton.isInitialized) return
+        val l = layout
+        val st = state
+        val rule = if (l == null || st == null || builder != null) null else l.spreadRuleFor(Ctx(l, st.values))
+        val mode = rule?.modeFor(st?.values?.get(Spread.MODE_KEY))
+        modeButton.visibility = if (mode == null) View.GONE else View.VISIBLE
+        // The template pill gives up some width so the two do not overlap on a narrow phone.
+        dockPill.maxWidth = dp(if (mode == null) 230 else 165)
+        if (rule == null || mode == null) return
+        val on = rule.inMode(mode.label).cards.size > 1
+        modeButton.text = mode.label
+        modeButton.setTextColor(if (on) Theme.onPink else Color.WHITE)
+        modeButton.background = Theme.choice(on, dp(8).toFloat(), dp(1).toFloat() * 1.5f, dp(4).toFloat())
+        modeButton.contentDescription = "Card layout: ${mode.label}. Tap to change."
+    }
+
+    private fun cycleSpreadMode() {
+        val l = layout ?: return
+        val st = state ?: return
+        val rule = l.spreadRuleFor(Ctx(l, st.values)) ?: return
+        st.values[Spread.MODE_KEY] = rule.nextMode(st.values[Spread.MODE_KEY]) ?: return
+        if (spreadNow()?.cardAt(cardPos.first, cardPos.second) == null) cardPos = 0 to 0
+        refreshSwitch(spreadNow())
+        refreshDock(true)
+        renderState(st)
+    }
+
     private fun selectedCard(s: Spread): Spread.Card = s.cardAt(cardPos.first, cardPos.second) ?: s.main
 
     /** The settings the menus edit: the selected card's own (with the shared ones), or simply the card's. */
@@ -1232,8 +1276,10 @@ class MainActivity : Activity() {
         if (!::cardSwitch.isInitialized) return
         val sel = s?.let { selectedCard(it) }
         val sig = if (s == null) "" else s.cards.joinToString("|") { "${it.x},${it.y},${it.label}" } + "#${sel?.x},${sel?.y}"
-        cardSwitch.visibility = if (s == null) View.GONE else View.VISIBLE
-        if (s == null || sig == switchSig) return
+        // A mode with no side cards has nothing to switch between.
+        val show = s != null && s.cards.size > 1
+        cardSwitch.visibility = if (show) View.VISIBLE else View.GONE
+        if (s == null || !show || sig == switchSig) return
         switchSig = sig
         cardSwitch.removeAllViews()
         val rows = if (s.cards.size <= 3) listOf(s.cards) else s.cards.groupBy { it.y }.toSortedMap().values.toList()
@@ -1412,6 +1458,7 @@ class MainActivity : Activity() {
 
     private fun refreshDock(force: Boolean = false, mode: Int? = null) {
         if (!::dockInner.isInitialized) return
+        refreshModeButton()
         val tiles = dockTiles()
         val m = mode ?: dockMode
         val info = tiles.map { Triple(it, tileStatus(it), menuChanged(it.menu)) }
@@ -3545,7 +3592,7 @@ class MainActivity : Activity() {
                 var otherOverset: List<String> = emptyList()
                 var otherNotes: List<String> = emptyList()
                 val drawn = bmp
-                if (spread != null && focus != null && !alone && drawn != null) {
+                if (spread != null && spread.cards.size > 1 && focus != null && !alone && drawn != null) {
                     val j = SpreadDraw.join(drawn, focus, l, spread, st.values, drawing, PREVIEW_WIDTH / l.width)
                     bmp = j.bitmap
                     cardHits = j.hits + ((focus.x to focus.y) to r.hits.toList())

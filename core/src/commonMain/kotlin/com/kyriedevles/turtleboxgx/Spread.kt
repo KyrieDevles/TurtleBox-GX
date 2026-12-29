@@ -5,6 +5,8 @@ package com.kyriedevles.turtleboxgx
  * inside it (`<card at="x,y" label="…">`), each one placed by how many cards it sits from the main card at 0,0 (Rush
  * Duel Maximum: -1,0 and 1,0). Every card is a full card with its own settings; only what `shared` names (the artwork)
  * comes from the main card. A shared element is drawn once across all the cards, and image layers lie across them too.
+ *
+ * `<mode label="…" cards="…">` entries add a button that cycles which extra cards are shown.
  */
 class Spread(val whenExpr: String, val shared: List<String>, mainLabel: String, extra: List<Card>) {
     /** One card: [x] and [y] count cards right and down from the main one. */
@@ -20,6 +22,12 @@ class Spread(val whenExpr: String, val shared: List<String>, mainLabel: String, 
         /** The same for a file name. */
         val filePrefix: String get() = if (isMain) "" else "card_${x}_${y}_"
     }
+
+    /** One `<mode>`: its button text and the extra cards it shows, by label (null = all of them, empty = none). */
+    class Mode(val label: String, val cards: List<String>?)
+
+    /** The modes the button cycles through, in file order; the first is the default. Empty: no button. */
+    var modes: List<Mode> = emptyList()
 
     val main = Card(0, 0, mainLabel.ifBlank { "Main" })
 
@@ -37,6 +45,27 @@ class Spread(val whenExpr: String, val shared: List<String>, mainLabel: String, 
     val rows = maxY - minY + 1
 
     fun active(ctx: Ctx): Boolean = cards.size > 1 && (whenExpr.isBlank() || Expr.eval(whenExpr, ctx))
+
+    /** The mode a card stored as [stored] is in: the one of that label, else the first. */
+    fun modeFor(stored: String?): Mode? = modes.firstOrNull { it.label == stored } ?: modes.firstOrNull()
+
+    /** The label after [stored]'s mode, going round. */
+    fun nextMode(stored: String?): String? =
+        modeFor(stored)?.let { modes[(modes.indexOf(it) + 1) % modes.size].label }
+
+    private val trimmed = HashMap<String, Spread>()
+
+    /**
+     * This spread with only the cards of the current mode. A mode with no extra cards still gives a spread (of the main
+     * card alone), so shared artwork keeps covering its box without stretching.
+     */
+    fun inMode(stored: String?): Spread {
+        val mode = modeFor(stored) ?: return this
+        val names = mode.cards?.map { it.lowercase() } ?: return this
+        val shown = cards.filter { it.isMain || it.label.lowercase() in names }
+        if (shown.size == cards.size) return this
+        return trimmed.getOrPut(mode.label) { Spread(whenExpr, shared, main.label, shown) }
+    }
 
     fun cardAt(x: Int, y: Int): Card? = cards.firstOrNull { it.x == x && it.y == y }
 
@@ -73,7 +102,7 @@ class Spread(val whenExpr: String, val shared: List<String>, mainLabel: String, 
 
     /** True for a stored value that belongs to the whole picture, whichever card is being edited. */
     private fun isWhole(key: String, settings: Set<String>): Boolean =
-        key in settings || key == "template" || key == LayoutUnits.KEY || key == ElementOverrides.KEY ||
+        key in settings || key == "template" || key == MODE_KEY || key == LayoutUnits.KEY || key == ElementOverrides.KEY ||
             key == "imglayers" || key.startsWith("style_il") || textLayerKey.containsMatchIn(key)
 
     /** [values] (the whole card's) as [card] sees them: reading and writing go to that card's own settings. */
@@ -85,8 +114,11 @@ class Spread(val whenExpr: String, val shared: List<String>, mainLabel: String, 
         return CardValues(values, card.prefix, fallback) { isWhole(it, settings) }
     }
 
-    private companion object {
-        val textLayerKey = Regex("_tl[0-9a-z]+$")
+    companion object {
+        /** The card value holding the chosen `<mode>`'s label. */
+        const val MODE_KEY = "spreadmode"
+
+        private val textLayerKey = Regex("_tl[0-9a-z]+$")
     }
 }
 

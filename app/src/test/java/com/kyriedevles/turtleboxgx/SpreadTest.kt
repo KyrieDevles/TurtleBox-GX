@@ -90,4 +90,20 @@ class SpreadTest {
         assertEquals("Bush (R)", Ctx(l, v).value("cardname"))
         assertEquals("Dragon", Ctx(l, s.view(l, s.cardAt(-1, 0)!!, values)).value("cardname"))
     }
+
+    @Test
+    fun modesPickWhichSideCardsAreShown() {
+        val t = template.replace("<card at=\"1,0\" label=\"Right\"/>",
+            "<mode label=\"Maximum\"/><mode label=\"Off\" cards=\"\"/><mode label=\"Pair\" cards=\"right\"/><card at=\"1,0\" label=\"Right\"/>")
+        val l = LayoutParser.parse(Templates.apply(base, Templates.Info("t", "T", t)).xml)
+        fun labels(mode: String?) = l.spreadFor(Ctx(l, if (mode == null) mapOf("max" to "on") else mapOf("max" to "on", "spreadmode" to mode)))!!.cards.map { it.label }
+        assertEquals(listOf("Left", "Center", "Right"), labels(null))
+        assertEquals(listOf("Center"), labels("Off"))
+        assertEquals(listOf("Center", "Right"), labels("Pair"))
+        assertEquals(listOf("Left", "Center", "Right"), labels("gone"))
+        val rule = l.spreadRuleFor(Ctx(l, mapOf("max" to "on")))!!
+        assertEquals("Off", rule.nextMode(null))
+        assertEquals("Maximum", rule.nextMode("Pair"))
+        assertNull(l.spreadFor(Ctx(l, mapOf("spreadmode" to "Off"))))
+    }
 }

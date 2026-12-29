@@ -115,8 +115,11 @@ class Layout(
     /** The `<spread>` rules (extra cards), when the layout or its template has them; the first that holds is used. */
     var spreads: List<Spread> = emptyList()
 
-    /** The spread this card is drawn as, or null. */
-    fun spreadFor(ctx: Ctx): Spread? = spreads.firstOrNull { it.active(ctx) }
+    /** The `<spread>` whose condition holds, with all its cards, or null. */
+    fun spreadRuleFor(ctx: Ctx): Spread? = spreads.firstOrNull { it.active(ctx) }
+
+    /** The spread this card is drawn as (the cards of its current mode), or null. */
+    fun spreadFor(ctx: Ctx): Spread? = spreadRuleFor(ctx)?.let { it.inMode(ctx.value(Spread.MODE_KEY)) }
 
     /** Sizes the app picks itself (a new text layer, snap distances…) were set for a 421-wide card; this scales them. */
     val unit: Float get() = width / 421f
@@ -160,6 +163,7 @@ object LayoutParser {
         var spreadShared: List<String> = emptyList()
         var spreadLabel = ""
         var spreadCards = ArrayList<Spread.Card>()
+        var spreadModes = ArrayList<Spread.Mode>()
         val spreads = ArrayList<Spread>()
         var inLayout = false
         var cur: Element? = null
@@ -184,6 +188,12 @@ object LayoutParser {
                             spreadShared = (p.getAttributeValue(null, "shared") ?: "").split(',', ' ').map { it.trim() }.filter { it.isNotEmpty() }
                             spreadLabel = p.getAttributeValue(null, "label") ?: ""
                             spreadCards = ArrayList()
+                            spreadModes = ArrayList()
+                        }
+                        inSpread && n == "mode" -> {
+                            val label = p.getAttributeValue(null, "label")?.trim() ?: ""
+                            val names = p.getAttributeValue(null, "cards")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }
+                            if (label.isNotEmpty()) spreadModes.add(Spread.Mode(label, names))
                         }
                         inSpread && n == "card" -> {
                             val at = (p.getAttributeValue(null, "at") ?: "").split(',').mapNotNull { it.trim().toIntOrNull() }
@@ -263,7 +273,7 @@ object LayoutParser {
                         curData = null
                     } else if (c == null && p.name == "spread") {
                         inSpread = false
-                        spreads.add(Spread(spreadWhen, spreadShared, spreadLabel, spreadCards))
+                        spreads.add(Spread(spreadWhen, spreadShared, spreadLabel, spreadCards).also { it.modes = spreadModes })
                     } else if (c == null && p.name == "styleinfo") {
                         inStyleInfo = false
                     }
