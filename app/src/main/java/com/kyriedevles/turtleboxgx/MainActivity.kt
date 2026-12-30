@@ -1844,7 +1844,7 @@ class MainActivity : Activity() {
                 storeLayer(out.toByteArray(), replaceId)
             }, onWhole = { original ->
                 storeLayer(if (original) fullPng(bytes) else shrinkToPng(bytes), replaceId)
-            })
+            }, keepShape = frame == null)
         } catch (e: Throwable) {
             setStatus("Could not use that image: ${e.javaClass.simpleName}: ${e.message}")
         }
@@ -3130,7 +3130,7 @@ class MainActivity : Activity() {
         val pw = bmp.width.toFloat()
         val last = if (!again || st.files[ART_ORIG + st.values[key]] == null) null else st.values[ART_CROP + key]?.split(',')?.let { v ->
             val n = v.take(4).mapNotNull { it.toFloatOrNull() }
-            if (v.size != 6 || n.size != 4) null else CropParams(n[0] * pw, n[1] * pw, n[2] * pw, n[3], v[4] == "1", v[5] == "1")
+            if (v.size < 6 || n.size != 4) null else CropParams(n[0] * pw, n[1] * pw, n[2] * pw, n[3], v[4] == "1", v[5] == "1", (v.getOrNull(6)?.toFloatOrNull() ?: 0f) * pw)
         }
         Cropper.show(this, bmp, bytes, bounds.outWidth, aspect, onCrop = { cropped ->
             val out = java.io.ByteArrayOutputStream()
@@ -3140,7 +3140,7 @@ class MainActivity : Activity() {
             frame = null
             store(if (original) fullPng(bytes) else shrinkToPng(bytes, longSide), false)
         }, start = last, onParams = { p ->
-            frame = "${p.cx / pw},${p.cy / pw},${p.fw / pw},${p.theta},${if (p.flipH) 1 else 0},${if (p.flipV) 1 else 0}"
+            frame = "${p.cx / pw},${p.cy / pw},${p.fw / pw},${p.theta},${if (p.flipH) 1 else 0},${if (p.flipV) 1 else 0}" + if (p.fh > 0f) ",${p.fh / pw}" else ""
         })
     }
 
