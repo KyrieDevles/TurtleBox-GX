@@ -41,8 +41,10 @@ class Layer(
      * in the canvas's own frame (centre 0, 0, unturned), so it moves and turns with the canvas and is trimmed at its edge.
      */
     var parent: String = "",
+    /** A clipping mask: shows only where the first unclipped layer behind it (on the card, or in its canvas) has pixels. */
+    var clip: Boolean = false,
 ) {
-    fun copy() = Layer(id, name, z, vis, opacity, cx, cy, w, h, rot, mx, fy, kind, skx, sky, fit, px, py, parent)
+    fun copy() = Layer(id, name, z, vis, opacity, cx, cy, w, h, rot, mx, fy, kind, skx, sky, fit, px, py, parent, clip)
     /** The skew as matrix factors (x' = x + kx·y, y' = y + ky·x; y points down). */
     val kx: Float get() = -Math.tan(Math.toRadians(skx.toDouble())).toFloat()
     val ky: Float get() = -Math.tan(Math.toRadians(sky.toDouble())).toFloat()
@@ -90,7 +92,7 @@ object ImageLayers {
             try {
                 out.add(Layer(p[0], p[1], p[2].toFloat(), p[3] == "1", p[4].toFloat(), p[5].toFloat(), p[6].toFloat(), p[7].toFloat(), p[8].toFloat(), p[9].toFloat(), p[10] == "1", p[11] == "1", p.getOrNull(12)?.ifBlank { null } ?: "image", p.getOrNull(13)?.toFloatOrNull() ?: 0f, p.getOrNull(14)?.toFloatOrNull() ?: 0f,
                     p.getOrNull(15)?.ifBlank { null } ?: "fill", p.getOrNull(16)?.toFloatOrNull() ?: 0f, p.getOrNull(17)?.toFloatOrNull() ?: 0f,
-                    p.getOrNull(18) ?: ""))
+                    p.getOrNull(18) ?: "", p.getOrNull(19) == "1"))
             } catch (e: NumberFormatException) {
             }
         }
@@ -105,6 +107,7 @@ object ImageLayers {
         values[KEY] = list.joinToString("\n") { l ->
             listOf(l.id, l.name.replace('\t', ' ').replace('\n', ' '), f(l.z), if (l.vis) "1" else "0", f(l.opacity), f(l.cx), f(l.cy), f(l.w), f(l.h), f(l.rot), if (l.mx) "1" else "0", if (l.fy) "1" else "0", l.kind).let {
                 when {
+                    l.clip -> it + listOf(f(l.skx), f(l.sky), l.fit, f(l.px), f(l.py), l.parent, "1")
                     l.parent.isNotEmpty() -> it + listOf(f(l.skx), f(l.sky), l.fit, f(l.px), f(l.py), l.parent)
                     l.isFrame -> it + listOf(f(l.skx), f(l.sky), l.fit, f(l.px), f(l.py))
                     l.skewed -> it + listOf(f(l.skx), f(l.sky))
@@ -153,6 +156,16 @@ object ImageLayers {
 
     /** The layers inside canvas [c], back to front. */
     fun childrenOf(c: Layer, all: List<Layer>): List<Layer> = all.filter { it.parent == c.id && !it.isCanvas }.sortedBy { it.z }
+
+    /**
+     * What [l] is clipped to: the nearest unclipped layer behind it among [siblings] (its own included, back to front).
+     * Null when [l] is not clipped or nothing is behind it.
+     */
+    fun clipBase(l: Layer, siblings: List<Layer>): Layer? {
+        if (!l.clip) return null
+        val i = siblings.indexOfFirst { it.id == l.id }
+        return if (i <= 0) null else siblings.subList(0, i).lastOrNull { !it.clip }
+    }
 
     /** A copy of [l] (inside canvas [p]) with its centre and turn on the card. Canvases only move and turn. */
     fun toWorld(l: Layer, p: Layer): Layer {

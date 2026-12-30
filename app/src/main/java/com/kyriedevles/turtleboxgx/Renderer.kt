@@ -128,11 +128,12 @@ class Renderer(private val layout: Layout, private val ownCtx: Ctx, private val 
         val allLayers = ImageLayers.read(values)
         val layers = ImageLayers.topLevel(allLayers).filter { it.vis && it.id != hideLayerId && (part == 0 || (part == 1) == (it.z <= splitZ)) }.sortedBy { it.z }
         // Image layers are placed on the main card and lie across a spread: the other cards see them shifted.
+        val stack = ImageLayers.topLevel(allLayers).sortedBy { it.z }
         fun drawLayer(c: Canvas, l: Layer) {
             val saved = c.save()
             val at = if (across) card else null
             if (at != null) c.translate(-at.x * layout.width, -at.y * layout.height)
-            if (l.isCanvas) drawCanvasGroup(c, l, allLayers) else this.drawLayer(c, l)
+            drawClipped(c, l, stack) { k -> if (k.isCanvas) drawCanvasGroup(c, k, allLayers) else if (k.isText) drawTextLayer(c, k) else this.drawLayer(c, k) }
             c.restoreToCount(saved)
         }
         var li = 0
@@ -158,6 +159,39 @@ class Renderer(private val layout: Layout, private val ownCtx: Ctx, private val 
         ctx = ownCtx
         while (li < layers.size) drawLayer(c, layers[li++])
         return bmp
+    }
+
+    /** Set while a clipping base is drawn as a mask: its Layer Effects are left out, as they do not widen the clip. */
+    private var masking = false
+
+    /** Draws [l] with [draw], trimmed to its clipping base's pixels when it has one. A hidden base hides it. */
+    private fun drawClipped(c: Canvas, l: Layer, siblings: List<Layer>, draw: (Layer) -> Unit) {
+        val base = ImageLayers.clipBase(l, siblings) ?: return draw(l)
+        if (!base.vis) return
+        val saved = c.saveLayer(null, null)
+        draw(l)
+        c.saveLayer(null, Paint().apply { xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN) })
+        // Drawing the base again must not add tap areas, counts or messages.
+        val h = hits.size
+        val d = drawn
+        val f = fitGroups.size
+        val o = overset.size
+        val n = notes.size
+        val probe = probeName
+        probeName = null
+        masking = true
+        try {
+            draw(base)
+        } finally {
+            masking = false
+            probeName = probe
+            while (hits.size > h) hits.removeAt(hits.size - 1)
+            while (fitGroups.size > f) fitGroups.removeAt(fitGroups.size - 1)
+            while (overset.size > o) overset.removeAt(overset.size - 1)
+            while (notes.size > n) notes.removeAt(notes.size - 1)
+            drawn = d
+        }
+        c.restoreToCount(saved)
     }
 
     private fun drawLayer(c: Canvas, l: Layer) {
@@ -199,7 +233,8 @@ class Renderer(private val layout: Layout, private val ownCtx: Ctx, private val 
 
     /** A canvas: its layers in its own frame, trimmed to its box, faded together by its opacity. */
     private fun drawCanvasGroup(c: Canvas, cv: Layer, all: List<Layer>) {
-        val kids = ImageLayers.childrenOf(cv, all).filter { it.vis && it.id != hideLayerId }
+        val stack = ImageLayers.childrenOf(cv, all)
+        val kids = stack.filter { it.vis && it.id != hideLayerId }
         if (kids.isEmpty()) return
         val saved = c.save()
         cv.applyTo(c)
@@ -208,7 +243,7 @@ class Renderer(private val layout: Layout, private val ownCtx: Ctx, private val 
         if (a < 255) c.saveLayerAlpha(-cv.w / 2f, -cv.h / 2f, cv.w / 2f, cv.h / 2f, a)
         curParent = cv
         try {
-            for (k in kids) if (k.isText) drawTextLayer(c, k) else drawLayer(c, k)
+            for (k in kids) drawClipped(c, k, stack) { if (it.isText) drawTextLayer(c, it) else drawLayer(c, it) }
         } finally {
             curParent = null
         }
@@ -228,7 +263,8 @@ class Renderer(private val layout: Layout, private val ownCtx: Ctx, private val 
         c.translate(layout.width, layout.height)
         curParent = cv
         try {
-            for (k in ImageLayers.childrenOf(cv, all).filter { it.vis }) if (k.isText) drawTextLayer(c, k) else drawLayer(c, k)
+            val stack = ImageLayers.childrenOf(cv, all)
+            for (k in stack.filter { it.vis }) drawClipped(c, k, stack) { if (it.isText) drawTextLayer(c, it) else drawLayer(c, it) }
         } finally {
             curParent = null
         }
@@ -237,7 +273,7 @@ class Renderer(private val layout: Layout, private val ownCtx: Ctx, private val 
 
     /** An image layer's Layer Effects (`style_il<id>` in the card), or null for none. */
     private fun imageLayerStyle(l: Layer): Map<String, String>? {
-        val raw = values["style_il${l.id}"] ?: return null
+        val raw = values["style_il${l.id}"]?.takeUnless { masking } ?: return null
         return NameStyle.resolve(raw, layout, ctx.value("namepresets_user").takeIf { u -> !u.startsWith("{{") } ?: "")
     }
 
@@ -384,7 +420,7 @@ class Renderer(private val layout: Layout, private val ownCtx: Ctx, private val 
         val vs = layerValue("vscale", l).toFloatOrNull()?.takeIf { it > 0f }?.div(100f) ?: 1f
         val shift = layerValue("baseline", l).toFloatOrNull() ?: 0f
         val anchor = pointAnchor(l)
-        val fx = NameStyle.resolve(layerValue("style", l), layout, ctx.value("namepresets_user").takeIf { u -> !u.startsWith("{{") } ?: "")
+        val fx = if (masking) null else NameStyle.resolve(layerValue("style", l), layout, ctx.value("namepresets_user").takeIf { u -> !u.startsWith("{{") } ?: "")
         val engine = pl.engine
         c.save()
         c.translate(0f, -shift)
@@ -839,7 +875,7 @@ class Renderer(private val layout: Layout, private val ownCtx: Ctx, private val 
         }
 
         // <namestyle when="...">: the first matching child wins (e.g. Foil Gold for an "auto" name on a gold card).
-        val nameFx: Map<String, String>? = (e.resolve("namestyle", ctx, null) ?: e.options["namestyle"]?.let { ctx.sub(it) })?.let { NameStyle.resolve(it, layout, ctx.value("namepresets_user").takeIf { u -> !u.startsWith("{{") } ?: "") }
+        val nameFx: Map<String, String>? = if (masking) null else (e.resolve("namestyle", ctx, null) ?: e.options["namestyle"]?.let { ctx.sub(it) })?.let { NameStyle.resolve(it, layout, ctx.value("namepresets_user").takeIf { u -> !u.startsWith("{{") } ?: "") }
         if (singleLine && nameFx != null) {
             nameFx["font"]?.takeIf { it.isNotBlank() }?.let { fn ->
                 val file = layout.datas["namefonts"]?.items?.firstOrNull { it.first == fn }?.second ?: fn

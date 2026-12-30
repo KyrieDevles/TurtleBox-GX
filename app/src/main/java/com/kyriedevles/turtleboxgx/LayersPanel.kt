@@ -297,7 +297,7 @@ class LayersPanel(
             if (lay == null) {
                 list.addView(elementRow(r.name, r.z), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = activity.dpx(6) })
             } else {
-                list.addView(layerRow(lay, ls), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = activity.dpx(6) })
+                list.addView(layerRow(lay, ls), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = activity.dpx(6); if (lay.clip) leftMargin = activity.dpx(18) })
                 val kids = if (lay.isCanvas && lay.id !in folded) ImageLayers.childrenOf(lay, ls) else emptyList()
                 if (kids.isNotEmpty()) {
                     // The canvas's layers, front first, joined to it by a pink line; numbered by their order inside (1 = back).
@@ -349,6 +349,7 @@ class LayersPanel(
             l.isFrame -> extras.add(if (st.files[l.file] == null) "Empty frame" else "Frame · ${l.fit.replaceFirstChar { it.uppercase() }}")
             l.isCanvas -> ImageLayers.childrenOf(l, all).size.let { n -> extras.add("Canvas · $n layer${if (n == 1) "" else "s"}") }
         }
+        if (l.clip && !embedded) extras.add(0, "↳ Clipped")
         if (!l.vis && !embedded) extras.add("Hidden")
         if (l.opacity < 0.995f) extras.add("${(l.opacity * 100).toInt()}%")
         val toggleOpen = { if (isOpen) open.remove(l.id) else open.add(l.id); refresh() }
@@ -512,6 +513,12 @@ class LayersPanel(
             }
             card.addView(r2, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = activity.dpx(8) })
             val inside = ImageLayers.parentOf(l, all)
+            // Clipping mask: needs a layer behind it, on the card or in the same canvas.
+            val stack = if (inside != null) ImageLayers.childrenOf(inside, all) else ImageLayers.topLevel(all).sortedBy { it.z }
+            if (!embedded && (l.clip || stack.takeWhile { it.id != l.id }.any { !it.clip })) {
+                card.addView(activity.pillBtn(if (l.clip) "Release clipping" else "Clip to layer below", PINK) { mut { it.clip = !it.clip }; refresh() },
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, activity.dpx(38)).apply { topMargin = activity.dpx(8) })
+            }
             if (!embedded && inside != null) {
                 card.addView(activity.pillBtn("Move out of canvas", PINK) {
                     val cur = layers()
