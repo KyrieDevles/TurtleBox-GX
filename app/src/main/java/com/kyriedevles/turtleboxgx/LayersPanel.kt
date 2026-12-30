@@ -166,7 +166,7 @@ class LayersPanel(
             gravity = Gravity.CENTER_VERTICAL
             setPadding(activity.dpx(14), 0, activity.dpx(2), 0)
             background = if (on) selectedBox() else CutDrawable(intArrayOf(Theme.plane2), cutTR = activity.dpx(8).toFloat())
-            setOnClickListener { sel = key; refresh() }
+            setOnClickListener { sel = if (on) null else key; refresh() }
         }
         row.addView(activity.tv(name + if (changed) "  •" else "", 13f, if (on) Color.WHITE else if (changed) PINK else DIM).apply { setSingleLine(true); ellipsize = android.text.TextUtils.TruncateAt.END },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -275,7 +275,7 @@ class LayersPanel(
             gravity = Gravity.CENTER_VERTICAL
             setPadding(activity.dpx(10), 0, activity.dpx(4), 0)
             background = if (on) selectedBox() else CutDrawable(intArrayOf(Theme.plane2), cutTR = activity.dpx(10).toFloat())
-            setOnClickListener { sel = l.id; refresh() }
+            setOnClickListener { sel = if (on) null else l.id; refresh() }
         }
         row.addView(thumb(l), LinearLayout.LayoutParams(activity.dpx(40), activity.dpx(40)))
         val inside = ImageLayers.parentOf(l, all)
@@ -329,11 +329,9 @@ class LayersPanel(
         bar.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         val l = ls.firstOrNull { it.id == sel }
         val part = parts.firstOrNull { "el:${it.first}" == sel }
-        when {
-            l != null -> layerTools(l, ls)
-            part != null -> partTools(part.first, part.second)
-            else -> bar.addView(activity.tv("Tap a layer or card part to edit it.", 13f, DIM).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, activity.dpx(44)))
-        }
+        // The toolbar is only there while a row is selected; tapping the row again puts it away.
+        bar.visibility = if (l == null && part == null) View.GONE else View.VISIBLE
+        if (l != null) layerTools(l, ls) else if (part != null) partTools(part.first, part.second)
         Theme.noClip(bar)
     }
 
@@ -751,6 +749,7 @@ class LayersPanel(
             // Layer Effects...): that tool sets the space itself.
             if (dlg === d) {
                 dlg = null
+                sel = null
                 onTop(-1)
             }
         }
