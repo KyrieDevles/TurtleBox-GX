@@ -71,7 +71,7 @@ class NameStyleEditor(
         handler.postDelayed({ pending = false; onChanged(); refreshPreview() }, 90)
     }
 
-    private fun current(): String = state.values[key] ?: layout.datas[key]?.default ?: "auto"
+    private fun current(): String = state.values.inherited(key) ?: layout.datas[key]?.default ?: "auto"
 
     private fun userPresets(): LinkedHashMap<String, String> {
         val m = LinkedHashMap<String, String>()

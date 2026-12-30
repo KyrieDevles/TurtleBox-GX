@@ -14,6 +14,9 @@ class Spread(val whenExpr: String, val shared: List<String>, mainLabel: String, 
         /** `<default name value>` inside `<card>`: what this card shows while it has no value of its own. */
         val defaults = LinkedHashMap<String, String>()
 
+        /** `copy="main"`: every setting this card has no value of its own for is the main card's. */
+        var copiesMain = false
+
         val isMain: Boolean get() = x == 0 && y == 0
 
         /** Where this card's own settings are kept in the card's values ("" for the main card). */
@@ -121,7 +124,9 @@ class Spread(val whenExpr: String, val shared: List<String>, mainLabel: String, 
         if (card.isMain) return values
         val settings = sharedSettings(layout)
         // A card default is read from the main card: {{cardname}} there is the main card's name.
-        val fallback = { name: String -> card.defaults[name]?.let { Ctx(layout, values).sub(it) } }
+        val fallback = { name: String ->
+            card.defaults[name]?.let { Ctx(layout, values).sub(it) } ?: if (card.copiesMain) values[name] else null
+        }
         return CardValues(values, card.prefix, fallback) { isWhole(it, settings) }
     }
 
@@ -132,6 +137,12 @@ class Spread(val whenExpr: String, val shared: List<String>, mainLabel: String, 
         private val textLayerKey = Regex("_tl[0-9a-z]+$")
     }
 }
+
+/**
+ * The value of [name] for a card: its own, else what a side card of a spread takes from its `<default>` or the main
+ * card. For places that read stored values without going through [Ctx].
+ */
+fun Map<String, String>.inherited(name: String): String? = this[name] ?: (this as? CardValues)?.fallback?.invoke(name)
 
 /** One card's window on the stored values: its own keys carry [prefix], shared ones do not. */
 class CardValues(

@@ -111,4 +111,24 @@ class SpreadTest {
         assertEquals("Maximum", rule.nextMode("Only"))
         assertNull(l.spreadFor(Ctx(l, mapOf("spreadmode" to "Off"))))
     }
+
+    @Test
+    fun aCopyCardFollowsTheMainCardExceptWhereItHasItsOwn() {
+        val t = template.replace("<card at=\"1,0\" label=\"Right\"/>",
+            "<card at=\"1,0\" label=\"Right\" copy=\"main\"><default name=\"max\" value=\"copy\"/></card>")
+        val l = LayoutParser.parse(Templates.apply(base, Templates.Info("t", "T", t)).xml)
+        val values = linkedMapOf("max" to "on", "cardname" to "Tree", "box_x" to "1,2,3,4")
+        val s = l.spreadFor(Ctx(l, values))!!
+        val v = s.view(l, s.cardAt(1, 0)!!, values)
+        assertEquals("Tree", Ctx(l, v).value("cardname"))
+        assertEquals("1,2,3,4", v.inherited("box_x"))
+        // A <default> wins over the main card's value, and nothing is stored on the copy.
+        assertEquals("copy", Ctx(l, v).value("max"))
+        assertNull(v["cardname"])
+        v["cardname"] = "Own"
+        values["cardname"] = "Bush"
+        assertEquals("Own", Ctx(l, v).value("cardname"))
+        // A card without copy="main" stays blank.
+        assertEquals("Dragon", Ctx(l, s.view(l, s.cardAt(-1, 0)!!, values)).value("cardname"))
+    }
 }

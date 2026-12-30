@@ -775,7 +775,7 @@ class Renderer(private val layout: Layout, private val ownCtx: Ctx, private val 
         // A text element with boxdata="name" can be moved and resized by the user; the card keeps the new box.
         e.attrs["boxdata"]?.let { bd ->
             boxes[bd] = RectF(size.left, size.top, size.left + size.width, size.top + size.height)
-            parseBox(values[bd])?.let { size = it }
+            parseBox(values.inherited(bd))?.let { size = it }
         }
         e.resolve("click", ctx)?.let { hits.add(Hit(it, RectF(size.left, size.top, size.left + size.width, size.top + size.height))) }
         var text = ctx.sub(e.resolve("text", ctx, e.text) ?: "")

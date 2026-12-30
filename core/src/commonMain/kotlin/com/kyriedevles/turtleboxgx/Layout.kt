@@ -199,7 +199,9 @@ object LayoutParser {
                         }
                         inSpread && n == "card" -> {
                             val at = (p.getAttributeValue(null, "at") ?: "").split(',').mapNotNull { it.trim().toIntOrNull() }
-                            if (at.size == 2) spreadCards.add(Spread.Card(at[0], at[1], p.getAttributeValue(null, "label") ?: "${at[0]},${at[1]}"))
+                            if (at.size == 2) spreadCards.add(Spread.Card(at[0], at[1], p.getAttributeValue(null, "label") ?: "${at[0]},${at[1]}").also {
+                                it.copiesMain = p.getAttributeValue(null, "copy")?.trim()?.lowercase() == "main"
+                            })
                         }
                         inSpread && n == "default" -> {
                             val name = p.getAttributeValue(null, "name")

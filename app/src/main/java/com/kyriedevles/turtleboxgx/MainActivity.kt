@@ -1420,7 +1420,7 @@ class MainActivity : Activity() {
             val cells = g.items.map { it.second }.filter { it.isNotEmpty() && it != g.master }.mapNotNull { l.datas[it] }
             val on = cells.count { c ->
                 val oo = c.offOn()
-                oo != null && (st.values[c.name] ?: c.default ?: "") == oo.second
+                oo != null && (st.values.inherited(c.name) ?: c.default ?: "") == oo.second
             }
             return "$on of ${cells.size} on"
         }
@@ -3078,7 +3078,7 @@ class MainActivity : Activity() {
     /** Crop again: from the uncropped picture when the card has it, else from the saved one. */
     private fun recropArtwork(key: String) {
         val st = editing() ?: return
-        val path = st.values[key] ?: return
+        val path = st.values.inherited(key) ?: return
         val bytes = st.files[ART_ORIG + path] ?: st.files[path] ?: return
         try {
             useArtwork(key, bytes, again = true)

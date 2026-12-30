@@ -10,7 +10,7 @@ class Ctx(private val layout: Layout, private val values: Map<String, String>) {
 
     // Like the old app, names match exactly (case-sensitive). A placeholder with no match stays as literal text
     // ({{DEF}}), and a comparison against such a placeholder counts as true, which is how the old layouts behave.
-    private fun known(n: String) = layout.datas.containsKey(n) || layout.bools.containsKey(n) || values.containsKey(n)
+    private fun known(n: String) = layout.datas.containsKey(n) || layout.bools.containsKey(n) || values.containsKey(n) || (values as? CardValues)?.fallback?.invoke(n) != null
 
     fun value(rawName: String): String {
         val name = rawName

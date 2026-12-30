@@ -173,7 +173,7 @@ class Editor(
     /** Shows the picture an image setting now holds (hidden when it holds none). Called again after a new pick. */
     fun refreshThumb(name: String) {
         val v = thumbs[name] ?: return
-        val path = state.values[name] ?: layout.datas[name]?.default?.let { Ctx(layout, state.values).sub(it) }
+        val path = state.values.inherited(name) ?: layout.datas[name]?.default?.let { Ctx(layout, state.values).sub(it) }
         val bmp = path?.takeIf { it.isNotBlank() }?.let { try { loadBitmap?.invoke(it) } catch (e: Exception) { null } }
         // A full-resolution picture can be too big for a view to draw: show a smaller copy.
         val shown = bmp?.let { b ->
@@ -1977,7 +1977,7 @@ class Editor(
      */
     private fun sliderRange(name: String): Pair<Int, Int>? {
         val r = baseSliderRange(name) ?: return null
-        val cur = (state.values[name] ?: layout.datas[name]?.default)?.trim()?.toFloatOrNull() ?: return r
+        val cur = (state.values.inherited(name) ?: layout.datas[name]?.default)?.trim()?.toFloatOrNull() ?: return r
         return minOf(r.first, Math.floor(cur.toDouble()).toInt()) to maxOf(r.second, Math.ceil(cur.toDouble()).toInt())
     }
 
