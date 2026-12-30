@@ -141,6 +141,14 @@ class HotIcon(context: Context, private val kind: String) : View(context) {
             "tag" -> {
                 addRoundRect(RectF(3f, 8f, 21f, 16f), 2f, 2f, Path.Direction.CW)
             }
+            "undo" -> {
+                moveTo(9f, 5f); lineTo(4f, 10f); lineTo(9f, 15f)
+                moveTo(4f, 10f); lineTo(14f, 10f); cubicTo(22f, 10f, 22f, 19f, 14f, 19f); lineTo(10f, 19f)
+            }
+            "redo" -> {
+                moveTo(15f, 5f); lineTo(20f, 10f); lineTo(15f, 15f)
+                moveTo(20f, 10f); lineTo(10f, 10f); cubicTo(2f, 10f, 2f, 19f, 10f, 19f); lineTo(14f, 19f)
+            }
             "up" -> {
                 moveTo(6f, 15f); lineTo(12f, 9f); lineTo(18f, 15f)
             }

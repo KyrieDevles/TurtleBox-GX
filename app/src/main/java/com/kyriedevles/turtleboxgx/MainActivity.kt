@@ -1100,7 +1100,17 @@ class MainActivity : Activity() {
             visibility = View.GONE
         }
         page.addView(cardSwitch, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        page.addView(cardView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        // Undo and redo float in the card area's top left corner.
+        val cardArea = FrameLayout(this)
+        cardArea.addView(cardView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val steps = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        undoBtn = headerButton("undo", "Undo") { undoRedo(false) }
+        redoBtn = headerButton("redo", "Redo") { undoRedo(true) }
+        steps.addView(undoBtn, LinearLayout.LayoutParams(dp(40), dp(36)))
+        steps.addView(redoBtn, LinearLayout.LayoutParams(dp(40), dp(36)).apply { topMargin = dp(8) })
+        cardArea.addView(steps, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).apply { setMargins(dp(8), dp(8), 0, 0) })
+        refreshSteps()
+        page.addView(cardArea, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         statusLine = label("", 11f, Theme.muted).apply {
             setPadding(dp(16), dp(6), dp(16), 0)
@@ -1499,7 +1509,8 @@ class MainActivity : Activity() {
     private fun applyDockSize(m: Int, liveH: Int = -1) {
         if (!::dockInner.isInitialized) return
         val outer = dockOuter.layoutParams as LinearLayout.LayoutParams
-        val cardLp = cardView.layoutParams as LinearLayout.LayoutParams
+        val cardArea = cardView.parent as View
+        val cardLp = cardArea.layoutParams as LinearLayout.LayoutParams
         val inner = dockInner.layoutParams as LinearLayout.LayoutParams
         val body = dockBody.layoutParams as LinearLayout.LayoutParams
         val grid = m == 2
@@ -1517,7 +1528,7 @@ class MainActivity : Activity() {
         body.weight = if (grid) 1f else 0f
         dockBody.visibility = if (m == 0) View.GONE else View.VISIBLE
         dockOuter.layoutParams = outer
-        cardView.layoutParams = cardLp
+        cardArea.layoutParams = cardLp
         dockInner.layoutParams = inner
         dockBody.layoutParams = body
     }
@@ -3610,6 +3621,59 @@ class MainActivity : Activity() {
     /** The Card page's picture is drawn this many pixels wide (whatever the layout's width; 2 × the old 421). */
     private val PREVIEW_WIDTH = 842f
 
+    private val history = History()
+    private var historyCard: CardState? = null
+    private var historyTemplate = ""
+    private var undoBtn: View? = null
+    private var redoBtn: View? = null
+
+    private val markStep = Runnable {
+        historyCard?.let { history.mark(it.values, it.files) }
+        refreshSteps()
+    }
+
+    /** Called on every redraw. Changes that follow each other quickly (a slider, typing) make one undo step. */
+    private fun noteStep() {
+        val st = state ?: return
+        handler.removeCallbacks(markStep)
+        if (st !== historyCard || selectedTemplate != historyTemplate) {
+            // Another card, or another template (its layout is not part of a step): start again.
+            historyCard = st
+            historyTemplate = selectedTemplate
+            history.reset(st.values, st.files)
+            refreshSteps()
+        } else handler.postDelayed(markStep, 700)
+    }
+
+    private fun refreshSteps() {
+        undoBtn?.alpha = if (history.canUndo) 1f else 0.35f
+        redoBtn?.alpha = if (history.canRedo) 1f else 0.35f
+    }
+
+    private fun undoRedo(redo: Boolean) {
+        val st = state ?: return
+        if (editWindow != null || cardView.editor != null || cardView.boxEditor != null || layerBoxing) return toast("Finish moving first.")
+        // An open menu would still show the old settings: close it, keeping them.
+        currentEditor?.menuDialog?.takeIf { it.isShowing }?.dismiss()
+        handler.post {
+            handler.removeCallbacks(markStep)
+            if (st !== historyCard) return@post
+            history.mark(st.values, st.files)
+            val s = (if (redo) history.redo() else history.undo()) ?: return@post refreshSteps()
+            st.values.clear()
+            st.values.putAll(s.values)
+            st.files.clear()
+            st.files.putAll(s.files)
+            if (spreadNow()?.cardAt(cardPos.first, cardPos.second) == null) cardPos = 0 to 0
+            refreshSwitch(spreadNow())
+            refreshDock(true)
+            renderState(st)
+            layersPanel?.refresh()
+            overframeRow?.refresh()
+            refreshSteps()
+        }
+    }
+
     private fun renderState(st: CardState) {
         val l = layout ?: return
         updateFrameOutlines(l, st)
@@ -3618,6 +3682,7 @@ class MainActivity : Activity() {
         if (builder?.blank != true) LayoutUnits.ensure(st.values, l)
         migrateMaterials(l, st)
         syncText(l, st)
+        if (builder == null) noteStep()
         val spread = if (builder != null) null else l.spreadFor(Ctx(l, st.values))
         // While something is moved on the card one card is drawn alone: layers sit on the main card, a text box on its own.
         val onLayer = editingLayerId != null || cardView.editor != null || layerBoxing
