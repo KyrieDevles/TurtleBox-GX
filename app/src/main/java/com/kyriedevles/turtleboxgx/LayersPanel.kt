@@ -493,7 +493,7 @@ class LayersPanel(
 
     private fun hasPicture(l: Layer) = !l.isText && !l.isCanvas && !(l.isFrame && st.files[l.file] == null)
 
-    private fun effectsOn(l: Layer) = (st.values["style_il${l.id}"] ?: "auto").substringBefore('|').let { it != "auto" && it.isNotBlank() }
+    private fun effectsOn(l: Layer) = (st.values[if (l.isText) "style_${TextLayers.tm(l.id)}" else "style_il${l.id}"] ?: "auto").substringBefore('|').let { it != "auto" && it.isNotBlank() }
 
     /** Closes the panel to hand the screen to another tool. */
     private fun handOver(tool: () -> Unit) {
@@ -529,7 +529,7 @@ class LayersPanel(
             tool("✥", "Move", { handOver { startEdit(l, layers()) } }, main = true),
             second,
             tool("↳", if (l.clip) "Unclip" else "Clip", if (canClip) { { mutLayer(l.id) { it.clip = !it.clip }; refresh() } } else null, lit = l.clip),
-            tool("✦", if (hasPicture(l) && effectsOn(l)) "Effects •" else "Effects", if (hasPicture(l)) { { handOver { editEffects(l) } } } else null),
+            tool("✦", if ((l.isText || hasPicture(l)) && effectsOn(l)) "Effects •" else "Effects", if (l.isText || hasPicture(l)) { { handOver { editEffects(l) } } } else null),
             tool("◪", "Eraser", if (hasPicture(l)) { { handOver { startErase(l, layers()) } } } else null),
             tool("✎", "Rename", { rename(l) }),
             tool("⧉", "Copy", { duplicate(l) }),

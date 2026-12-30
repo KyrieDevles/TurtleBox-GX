@@ -1685,17 +1685,20 @@ class MainActivity : Activity() {
         panel.show()
     }
 
-    /** Layer Effects for a picture layer, around its shape; [back] runs when it is closed. */
+    /** Layer Effects for a picture layer (around its shape) or a text layer; [back] runs when it is closed. */
     private fun editLayerEffects(layer: Layer, back: () -> Unit) {
         val l = layout ?: return
         val st = state ?: return
-        // The same Layer Effects editor as text, around the picture's shape.
+        // One Layer Effects editor: around a picture's shape, or a text layer's own letters.
+        if (layer.isText) syncText(l, st)
+        val key = if (layer.isText) "style_${TextLayers.tm(layer.id)}" else "style_il${layer.id}"
         NameStyleEditor(
-            this, l, st, "style_il${layer.id}", { renderState(st) },
+            this, l, st, key, { renderState(st) },
             { maps ->
                 val a = Assets(zipFile, st.files, cacheDir, selectedTemplate.ifBlank { null }, templateAssetDir(), templateParents())
                 try {
-                    Renderer(l, Ctx(l, st.values), a, st.values).previewImage(maps, layer, 360, 110)
+                    val r = Renderer(l, Ctx(l, st.values), a, st.values)
+                    if (layer.isText) textStylePreview(r, l, st, layer.id, maps) else r.previewImage(maps, layer, 360, 110)
                 } finally {
                     a.close()
                 }
@@ -2311,17 +2314,21 @@ class MainActivity : Activity() {
                     val r = Renderer(l, Ctx(l, st.values), a, st.values)
                     // A text layer's style shows that layer's own first line, font and colour instead of "Card Name".
                     val id = key.removePrefix("style_tl").takeIf { key.startsWith("style_tl") }
-                    if (id != null) {
-                        val t = TextLayers.tm(id)
-                        val sample = Renderer.shortSample(st.values["text_$t"] ?: "")
-                        val color = try { android.graphics.Color.parseColor(st.values["color_$t"] ?: "#000000") } catch (e: Exception) { android.graphics.Color.BLACK }
-                        r.previewName(maps, 360, 110, sample, TextLayers.fontFile(l, st.values, id), color)
-                    } else r.previewName(maps, 360, 110, Renderer.shortSample(r.styledText(key)))
+                    if (id != null) textStylePreview(r, l, st, id, maps)
+                    else r.previewName(maps, 360, 110, Renderer.shortSample(r.styledText(key)))
                 } finally {
                     a.close()
                 }
             },
         ).also { it.open(click) }
+    }
+
+    /** Style samples showing a text layer's own first line, font and colour. */
+    private fun textStylePreview(r: Renderer, l: Layout, st: CardState, id: String, maps: List<Map<String, String>?>): List<Bitmap> {
+        val t = TextLayers.tm(id)
+        val sample = Renderer.shortSample(st.values["text_$t"] ?: "")
+        val color = try { android.graphics.Color.parseColor(st.values["color_$t"] ?: "#000000") } catch (e: Exception) { android.graphics.Color.BLACK }
+        return r.previewName(maps, 360, 110, sample, TextLayers.fontFile(l, st.values, id), color)
     }
 
     /** A tap on the card, as fractions of its width and height: open the topmost tappable element. */
