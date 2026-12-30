@@ -131,7 +131,7 @@ class Renderer(private val layout: Layout, private val ownCtx: Ctx, private val 
         val stack = ImageLayers.topLevel(allLayers).sortedBy { it.z }
         fun drawLayer(c: Canvas, l: Layer) {
             // Clipped to a card part: not drawn while that part does not show.
-            val parts = if (l.clipPart.isEmpty()) null else sorted.filter { e ->
+            val parts = if (l.clipPart.isEmpty()) null else layout.elements.filter { e ->
                 ctx = ctxFor(e)
                 ElementOverrides.nameOf(e) == l.clipPart && shown(e)
             }
