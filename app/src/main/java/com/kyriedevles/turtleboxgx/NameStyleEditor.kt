@@ -45,6 +45,8 @@ class NameStyleEditor(
     private val previewer: ((List<Map<String, String>?>) -> List<Bitmap>)?,
     /** Picks a file from the phone into the card ("font" or "pattern"); calls back with its path, or null. */
     private val importFile: ((String, (String?) -> Unit) -> Unit)? = null,
+    /** Where the panel's top is on screen (-1 once it closes), so the card can be fitted above it. */
+    private val onTop: ((Int) -> Unit)? = null,
     private val after: () -> Unit,
 ) {
     private val pink = Theme.pink
@@ -1219,6 +1221,7 @@ class NameStyleEditor(
                 if (beforeUser == null) state.values.remove(userKey) else state.values[userKey] = beforeUser
                 onChanged()
             }
+            onTop?.invoke(-1)
             after()
         }
         doneTv.setOnClickListener { finished = true; onChanged(); dlg.dismiss() }
@@ -1231,6 +1234,14 @@ class NameStyleEditor(
         w?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN)
         w?.setGravity(Gravity.BOTTOM)
         w?.setBackgroundDrawable(Theme.dialog(dp(22).toFloat(), dp(4).toFloat(), dp(52).toFloat()))
+        // Fit the card above the panel, when it opens and while it is dragged.
+        var bottom = 0
+        w?.decorView?.post {
+            val loc = IntArray(2)
+            w.decorView.getLocationOnScreen(loc)
+            bottom = loc[1] + w.decorView.height
+            if (dlg.isShowing) onTop?.invoke(loc[1])
+        }
         var startY = 0f
         var startH = 0
         val drag = View.OnTouchListener { _, ev ->
@@ -1243,6 +1254,7 @@ class NameStyleEditor(
                     val h = (startH + (startY - ev.rawY)).toInt().coerceIn(dp(190), (screenH * 0.94f).toInt())
                     lastH = h
                     w?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, h)
+                    if (bottom > 0) onTop?.invoke(bottom - h)
                 }
             }
             true

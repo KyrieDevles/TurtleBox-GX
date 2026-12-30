@@ -594,7 +594,7 @@ class Editor(
                     dlgRef?.dismiss()
                     onChanged()
                     val pv = namePreview
-                    NameStyleEditor(activity, layout, state, f.name, onChanged, pv?.let { p -> { maps: List<Map<String, String>?> -> p(maps, f.name) } }, importFile) { open(click) }.show()
+                    NameStyleEditor(activity, layout, state, f.name, onChanged, pv?.let { p -> { maps: List<Map<String, String>?> -> p(maps, f.name) } }, importFile, onTop) { open(click) }.show()
                 }
                 into.addView(b, row())
                 return

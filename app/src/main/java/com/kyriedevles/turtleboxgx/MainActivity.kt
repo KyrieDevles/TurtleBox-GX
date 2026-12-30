@@ -1696,6 +1696,17 @@ class MainActivity : Activity() {
         panel.show()
     }
 
+    /** Draws the card above a bottom panel whose top is at [topY] on screen; -1 gives it the whole area again. */
+    private fun fitCardAbove(topY: Int) {
+        if (topY < 0) {
+            cardView.insetBottom = 0
+        } else {
+            val loc = IntArray(2)
+            cardView.getLocationOnScreen(loc)
+            cardView.insetBottom = (loc[1] + cardView.height - topY).coerceIn(0, maxOf(0, cardView.height - dp(60)))
+        }
+    }
+
     /** Layer Effects for a picture layer (around its shape) or a text layer; [back] runs when it is closed. */
     private fun editLayerEffects(layer: Layer, back: () -> Unit) {
         val l = layout ?: return
@@ -1715,6 +1726,7 @@ class MainActivity : Activity() {
                 }
             },
             { kind, done -> importForEffects(kind, done) },
+            { topY -> fitCardAbove(topY) },
         ) { back() }.show()
     }
 
