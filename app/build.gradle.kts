@@ -68,6 +68,8 @@ android {
 
 dependencies {
     implementation(project(":core"))
+    // Cut out subject: a small library; Google Play services downloads the model.
+    implementation("com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1")
     implementation("androidx.documentfile:documentfile:1.0.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")

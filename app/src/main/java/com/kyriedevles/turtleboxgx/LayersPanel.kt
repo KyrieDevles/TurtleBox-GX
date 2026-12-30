@@ -108,6 +108,8 @@ class LayersPanel(
     private val editEffects: (Layer) -> Unit = {},
     /** Where the docked panel's top edge is on screen (-1 when closed), so the card fits above it. */
     private val onTop: (Int) -> Unit = {},
+    /** Removes a picture layer's background. */
+    private val cutOut: (Layer) -> Unit = {},
 ) {
     private var dlg: Dialog? = null
     private val list = SlotLayout(activity)
@@ -728,6 +730,7 @@ class LayersPanel(
             tool("↳", if (clipped) "Unclip" else "Clip", if (clipped || canBelow || canPart) { { clipTap(l, canBelow, canPart) } } else null, lit = clipped),
             tool("✦", if ((l.isText || hasPicture(l)) && effectsOn(l)) "Effects •" else "Effects", if (l.isText || hasPicture(l)) { { handOver { editEffects(l) } } } else null),
             tool("◪", "Eraser", if (hasPicture(l)) { { handOver { startErase(l, layers()) } } } else null),
+            tool("✂", "Cut out", if (hasPicture(l)) { { cutOut(l) } } else null),
             tool("◐", if (l.blend.isEmpty()) "Blend" else "Blend •", if (android.os.Build.VERSION.SDK_INT >= 29) { { blendPick(l) } } else null),
             tool("✎", "Rename", { rename(l) }),
             tool("⧉", "Copy", { duplicate(l) }),
@@ -773,6 +776,7 @@ class LayersPanel(
             activity.pillBtn(if (hasPicture(l)) "Replace" else "Choose picture", PINK) { pickImage(l.id) })
         if (hasPicture(l)) pair(activity.pillBtn("Layer Effects" + if (effectsOn(l)) "  ●" else "", PINK) { handOver { editEffects(l) } },
             activity.pillBtn("Eraser", PINK) { handOver { startErase(l, layers()) } })
+        if (hasPicture(l)) pair(activity.pillBtn("Cut out subject", PINK) { cutOut(l) }, null)
         pair(activity.pillBtn("Rename", PINK) { rename(l) }, activity.pillBtn("Delete", Color.parseColor("#ff4d6d")) { delete(l) })
         return card
     }
