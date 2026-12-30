@@ -184,6 +184,9 @@ class Renderer(private val layout: Layout, private val ownCtx: Ctx, private val 
     /** Set while a clipping base is drawn as a mask: its Layer Effects are left out, as they do not widen the clip. */
     private var masking = false
 
+    /** Fill opacity of the styled text layer being drawn (1 for everything else). */
+    private var textFill = 1f
+
     /** Draws [l] with [draw], trimmed to its clipping base's pixels when it has one. A hidden base hides it. */
     private fun drawClipped(c: Canvas, l: Layer, siblings: List<Layer>, draw: (Layer) -> Unit) {
         val base = ImageLayers.clipBase(l, siblings) ?: return draw(l)
@@ -234,7 +237,9 @@ class Renderer(private val layout: Layout, private val ownCtx: Ctx, private val 
         if (l.isFrame && assets.bytes(l.file) == null) return // an empty frame shows only while editing (CardView)
         val bmp = assets.bitmap(l.file) ?: return
         val fx = imageLayerStyle(l)
-        val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply { alpha = if (fx == null) (l.opacity.coerceIn(0f, 1f) * 255).toInt() else 255 }
+        // Fill fades the layer's own pixels; a clipping mask keeps the full shape.
+        val fill = if (masking) 1f else l.fill.coerceIn(0f, 1f)
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply { alpha = if (fx == null) (l.opacity.coerceIn(0f, 1f) * fill * 255).toInt() else 255 }
         val saved = c.save()
         l.applyTo(c)
         val dst = RectF(-l.w / 2f, -l.h / 2f, l.w / 2f, l.h / 2f)
@@ -245,7 +250,7 @@ class Renderer(private val layout: Layout, private val ownCtx: Ctx, private val 
             if (fx != null) {
                 val a = (l.opacity.coerceIn(0f, 1f) * 255).toInt()
                 if (a < 255) c.saveLayerAlpha(null, a)
-                NameFx.drawBlock(c, clipped, fx, curScale, layout.width, layout, assets, recolor = false) { cv -> cv.save(); cv.clipRect(dst); Mip.draw(cv, l.file, bmp, null, pic, paint); cv.restore() }
+                NameFx.drawBlock(c, clipped, fx, curScale, layout.width, layout, assets, recolor = false, fillAlpha = fill) { cv -> cv.save(); cv.clipRect(dst); Mip.draw(cv, l.file, bmp, null, pic, paint); cv.restore() }
             } else {
                 c.clipRect(dst)
                 Mip.draw(c, l.file, bmp, null, pic, paint)
@@ -258,7 +263,7 @@ class Renderer(private val layout: Layout, private val ownCtx: Ctx, private val 
             // Layer Effects around the picture's shape (its transparent parts are outside it); opacity fades all of it.
             val a = (l.opacity.coerceIn(0f, 1f) * 255).toInt()
             if (a < 255) c.saveLayerAlpha(null, a)
-            NameFx.drawBlock(c, dst, fx, curScale, layout.width, layout, assets, recolor = false) { cv -> Mip.draw(cv, l.file, bmp, null, dst, paint) }
+            NameFx.drawBlock(c, dst, fx, curScale, layout.width, layout, assets, recolor = false, fillAlpha = fill) { cv -> Mip.draw(cv, l.file, bmp, null, dst, paint) }
         } else {
             Mip.draw(c, l.file, bmp, null, dst, paint)
         }
@@ -466,7 +471,7 @@ class Renderer(private val layout: Layout, private val ownCtx: Ctx, private val 
             val glyphs = engine.glyphRects(left, top).filterNotNull()
             val block = RectF(left, top, left + tw, top + th / vs)
             val pat = if (glyphs.isEmpty()) null else RectF(glyphs.minOf { it.left }, top, glyphs.maxOf { it.right }, top + th / vs)
-            NameFx.drawBlock(c, block, fx, curScale, layout.width, layout, assets, patRect = pat) { cv -> engine.draw(cv, left, top, anchor) }
+            NameFx.drawBlock(c, block, fx, curScale, layout.width, layout, assets, patRect = pat, fillAlpha = textFill) { cv -> engine.draw(cv, left, top, anchor) }
         } else {
             engine.draw(c, left, top, anchor)
         }
@@ -505,11 +510,16 @@ class Renderer(private val layout: Layout, private val ownCtx: Ctx, private val 
         c.save()
         l.applyTo(c)
         c.translate(off.first, off.second)
-        val alpha = (l.opacity.coerceIn(0f, 1f) * 255).toInt()
+        // With Layer Effects, Fill goes to the effects drawing (they stay at full strength); without, it is plain fading.
+        val fill = if (masking) 1f else l.fill.coerceIn(0f, 1f)
+        val styled = fill < 1f && NameStyle.resolve(layerValue("style", l), layout, ctx.value("namepresets_user").takeIf { u -> !u.startsWith("{{") } ?: "") != null
+        val alpha = (l.opacity.coerceIn(0f, 1f) * (if (styled) 1f else fill) * 255).toInt()
         if (alpha < 255) c.saveLayerAlpha(null, alpha)
+        textFill = if (styled) fill else 1f
         drawingLayer = l
         val size = try { drawTextLayerContent(c, l) } catch (e: Exception) { assets.missing.add("text layer failed: ${e.javaClass.simpleName}"); l.w to l.h }
         drawingLayer = null
+        textFill = 1f
         c.restore()
         textSizes[l.id] = size
         // Tap area: the rotated box's bounds.
@@ -933,7 +943,7 @@ class Renderer(private val layout: Layout, private val ownCtx: Ctx, private val 
             }
             val y = size.top + (size.height - lineH) * v - fm.top
             if (nameFx != null) {
-                NameFx.draw(c, text, x, y, paint, RectF(size.left, size.top, size.left + size.width, size.top + size.height), drawW, nameFx, curScale, layout.width, layout, assets)
+                NameFx.draw(c, text, x, y, paint, RectF(size.left, size.top, size.left + size.width, size.top + size.height), drawW, nameFx, curScale, layout.width, layout, assets, fillAlpha = textFill)
             } else {
                 c.drawText(text, x, y, paint)
             }
@@ -1015,7 +1025,7 @@ class Renderer(private val layout: Layout, private val ownCtx: Ctx, private val 
         if (nameFx != null) {
             // Name Style effects (outline, shadow, gradient...) around the whole block of lines.
             val block = RectF(size.left, minOf(size.top, top), size.left + size.width, maxOf(size.top + size.height, top + used))
-            NameFx.drawBlock(c, block, nameFx, curScale, layout.width, layout, assets) { cv -> engine.draw(cv, size.left, top, h) }
+            NameFx.drawBlock(c, block, nameFx, curScale, layout.width, layout, assets, fillAlpha = textFill) { cv -> engine.draw(cv, size.left, top, h) }
         } else {
             engine.imageSink = { b, r -> inlineShapes.getOrPut(e) { ArrayList() }.add(b to RectF(r)) }
             engine.draw(c, size.left, top, h)
@@ -1093,7 +1103,7 @@ class Renderer(private val layout: Layout, private val ownCtx: Ctx, private val 
             val plain = engine.engineText.replace('\u2028', ' ')
             val ink = android.graphics.Rect().also { sp.getTextBounds(plain, 0, plain.length, it) }
             val pat = if (glyphs.isEmpty()) null else RectF(glyphs.minOf { it.left }, baseline + ink.top - 1f, glyphs.maxOf { it.right }, baseline + ink.bottom + 1f)
-            NameFx.drawBlock(c, RectF(size.left, size.top, size.left + size.width, size.top + size.height), nameFx, curScale, layout.width, layout, assets, patRect = pat) { cv ->
+            NameFx.drawBlock(c, RectF(size.left, size.top, size.left + size.width, size.top + size.height), nameFx, curScale, layout.width, layout, assets, patRect = pat, fillAlpha = textFill) { cv ->
                 engine.draw(cv, left, top, h)
             }
         } else {

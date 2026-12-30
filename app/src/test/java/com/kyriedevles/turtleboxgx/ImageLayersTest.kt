@@ -17,6 +17,17 @@ class ImageLayersTest {
         assertEquals("", back[1].clipPart)
     }
 
+    @Test fun fillSurvivesSaving() {
+        val a = layer("a", 1f)
+        a.fill = 0.25f
+        val values = HashMap<String, String>()
+        ImageLayers.write(values, listOf(a, layer("b", 2f)))
+        val back = ImageLayers.read(values)
+        assertEquals(0.25f, back[0].fill, 0f)
+        assertEquals(1f, back[1].fill, 0f)
+        assertEquals(0.25f, back[0].copy().fill, 0f)
+    }
+
     @Test fun restackSwapsTheSameIndexNumbers() {
         val a = layer("a", 101f)
         val b = layer("b", 40f)

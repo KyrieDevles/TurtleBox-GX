@@ -274,6 +274,8 @@ object NameFx {
         layoutW: Float,
         layout: Layout,
         assets: Assets,
+        /** Fill opacity: fades the letters themselves and leaves their effects at full strength. */
+        fillAlpha: Float = 1f,
     ) {
         fun fl(key: String, d: Float) = m[key]?.toFloatOrNull() ?: d
         fun on(key: String) = m[key] == "1"
@@ -287,6 +289,7 @@ object NameFx {
         if (lw <= 0 || lh <= 0 || lw.toLong() * lh > 9_000_000L) {
             val p = Paint(base)
             p.color = fillColor
+            p.alpha = (p.alpha * fillAlpha).toInt()
             c.drawText(text, x, y, p)
             return
         }
@@ -313,7 +316,7 @@ object NameFx {
             fp.strokeJoin = Paint.Join.ROUND
         }
         lc.drawText(text, x, y, fp)
-        compose(c, layer, lw, lh, pad, k, rect, m, layout, assets, RectF(x, top - 1f, x + drawW, bottom + 1f), u)
+        compose(c, layer, lw, lh, pad, k, rect, m, layout, assets, RectF(x, top - 1f, x + drawW, bottom + 1f), u, fillAlpha)
     }
 
     /**
@@ -333,6 +336,8 @@ object NameFx {
         recolor: Boolean = true,
         /** Where gradients and patterns are stretched (default [rect]); one line of text passes its letters' bounds. */
         patRect: RectF? = null,
+        /** Fill opacity: fades what [drawContent] draws and leaves the effects at full strength. */
+        fillAlpha: Float = 1f,
         drawContent: (Canvas) -> Unit,
     ) {
         fun fl(key: String, d: Float) = m[key]?.toFloatOrNull() ?: d
@@ -342,7 +347,13 @@ object NameFx {
         val pad = Math.ceil((effectReach(m, u) + 12f).toDouble()).toInt()
         val lw = Math.ceil((rect.width() * k).toDouble()).toInt() + 2 * pad
         val lh = Math.ceil((rect.height() * k).toDouble()).toInt() + 2 * pad
-        if (lw <= 0 || lh <= 0 || lw.toLong() * lh > 9_000_000L) return drawContent(c)
+        if (lw <= 0 || lh <= 0 || lw.toLong() * lh > 9_000_000L) {
+            val s = c.save()
+            if (fillAlpha < 1f) c.saveLayerAlpha(null, (255 * fillAlpha).toInt())
+            drawContent(c)
+            c.restoreToCount(s)
+            return
+        }
         val layer = Bitmap.createBitmap(lw, lh, Bitmap.Config.ARGB_8888)
         val lc = Canvas(layer)
         lc.translate(pad.toFloat(), pad.toFloat())
@@ -357,7 +368,7 @@ object NameFx {
             fp.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
             lc.drawRect(RectF(rect.left - pad / k, rect.top - pad / k, rect.right + pad / k, rect.bottom + pad / k), fp)
         }
-        compose(c, layer, lw, lh, pad, k, rect, m, layout, assets, patRect ?: rect, u)
+        compose(c, layer, lw, lh, pad, k, rect, m, layout, assets, patRect ?: rect, u, fillAlpha)
     }
 
     /** Copy suffixes of an effect that can be added several times ("" is the first, then "2".."5"), top first. */
@@ -402,9 +413,9 @@ object NameFx {
      * Satin (Photoshop's): the letters' shape moved both ways along an angle, where the two copies differ, blurred,
      * painted inside the letters. Gives the silky inner shading of metallic text.
      */
-    private fun satin(layer: Bitmap, lw: Int, lh: Int, u: Float, m: Map<String, String>) {
+    private fun satin(layer: Bitmap, lw: Int, lh: Int, u: Float, m: Map<String, String>, solid: Bitmap?) {
         fun fl(key: String, d: Float) = m[key]?.toFloatOrNull() ?: d
-        val mask = layer.extractAlpha()
+        val mask = (solid ?: layer).extractAlpha()
         val d = fl("satdist", 11f) * u
         val a = Math.toRadians(fl("satangle", 19f).toDouble())
         val dx = (d * cos(a)).toFloat()
@@ -432,22 +443,21 @@ object NameFx {
         val sp = Paint(Paint.FILTER_BITMAP_FLAG)
         sp.color = cc
         sp.alpha = (Color.alpha(cc) * fl("satopacity", 50f).coerceIn(0f, 100f) / 100f).toInt()
-        sp.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP)
-        Canvas(layer).drawBitmap(am, off[0].toFloat(), off[1].toFloat(), sp)
+        inside(layer, solid, sp) { cv, pt -> cv.drawBitmap(am, off[0].toFloat(), off[1].toFloat(), pt) }
     }
 
     /**
      * Inner shadow / inner glow (Photoshop's): the outside of the letters, blurred (and moved for a shadow), painted
      * only inside the letters, on top of their fill.
      */
-    private fun inner(layer: Bitmap, lw: Int, lh: Int, blur: Float, dx: Float, dy: Float, color: Int, opacity: Float) {
+    private fun inner(layer: Bitmap, lw: Int, lh: Int, blur: Float, dx: Float, dy: Float, color: Int, opacity: Float, solid: Bitmap?) {
         // Everything that is not letter, as a mask.
         val outside = Bitmap.createBitmap(lw, lh, Bitmap.Config.ARGB_8888)
         val oc = Canvas(outside)
         oc.drawColor(Color.BLACK)
         val cut = Paint()
         cut.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
-        oc.drawBitmap(layer, 0f, 0f, cut)
+        oc.drawBitmap(solid ?: layer, 0f, 0f, cut)
         val bp = Paint()
         if (blur > 0.5f) bp.maskFilter = BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL)
         val off = IntArray(2)
@@ -455,8 +465,23 @@ object NameFx {
         val p = Paint(Paint.FILTER_BITMAP_FLAG)
         p.color = color
         p.alpha = (Color.alpha(color) * opacity.coerceIn(0f, 100f) / 100f).toInt()
-        p.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP)
-        Canvas(layer).drawBitmap(a, off[0] + dx, off[1] + dy, p)
+        inside(layer, solid, p) { cv, pt -> cv.drawBitmap(a, off[0] + dx, off[1] + dy, pt) }
+    }
+
+    /**
+     * Paints [draw] only inside the letters on [layer]. With [solid] (a faded fill) the letters' full shape comes from
+     * it, so the paint stays at full strength where the letters themselves are faint or gone.
+     */
+    private fun inside(layer: Bitmap, solid: Bitmap?, p: Paint, draw: (Canvas, Paint) -> Unit) {
+        if (solid == null) {
+            p.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP)
+            draw(Canvas(layer), p)
+            return
+        }
+        val tmp = Bitmap.createBitmap(layer.width, layer.height, Bitmap.Config.ARGB_8888)
+        draw(Canvas(tmp), p)
+        Canvas(tmp).drawBitmap(solid, 0f, 0f, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) })
+        Canvas(layer).drawBitmap(tmp, 0f, 0f, null)
     }
 
     /** Pattern, emboss, outline and shadow around the letters drawn on [layer0], then the result onto [c]. */
@@ -464,6 +489,7 @@ object NameFx {
         c: Canvas, layer0: Bitmap, lw: Int, lh: Int, pad: Int, k: Float, rect: RectF, m: Map<String, String>,
         layout: Layout, assets: Assets, patRect: RectF,
         u: Float,
+        fillAlpha: Float,
     ) {
         fun fl(key: String, d: Float) = m[key]?.toFloatOrNull() ?: d
         fun on(key: String) = m[key] == "1"
@@ -473,6 +499,12 @@ object NameFx {
             cv.translate(-rect.left, -rect.top)
         }
         var layer = layer0
+        // Below 100% fill the letters are faded first; [solid] keeps their full shape for the effects to work from.
+        val solid = if (fillAlpha < 1f) layer0 else null
+        if (solid != null) {
+            layer = Bitmap.createBitmap(lw, lh, Bitmap.Config.ARGB_8888)
+            Canvas(layer).drawBitmap(solid, 0f, 0f, Paint().apply { alpha = (255 * fillAlpha.coerceAtLeast(0f)).toInt() })
+        }
 
         // Pattern: an image from the asset zip laid over the text with a blend mode, kept inside the letters.
         val pn = m["pattern"].orEmpty()
@@ -487,11 +519,11 @@ object NameFx {
                     "add" -> PorterDuff.Mode.ADD
                     else -> PorterDuff.Mode.SRC_ATOP
                 }
-                val tmp = layer.copy(Bitmap.Config.ARGB_8888, true)
+                val tmp = if (solid == null) layer.copy(Bitmap.Config.ARGB_8888, true) else Bitmap.createBitmap(lw, lh, Bitmap.Config.ARGB_8888)
                 val tc = Canvas(tmp)
                 place(tc)
                 val pp = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
-                pp.xfermode = PorterDuffXfermode(mode)
+                if (solid == null) pp.xfermode = PorterDuffXfermode(mode)
                 // Placement (Photoshop's Pattern Overlay): Stretch over the letters (the original look) or Tile at the
                 // picture's own size; Scale %, Angle and an offset in style px (dragged on the preview) for both.
                 val su = u / k // card px per style px
@@ -516,18 +548,16 @@ object NameFx {
                 }
                 val mp = Paint()
                 mp.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
-                Canvas(tmp).drawBitmap(layer, 0f, 0f, mp)
-                layer = tmp
+                Canvas(tmp).drawBitmap(solid ?: layer, 0f, 0f, mp)
+                if (solid == null) layer = tmp else Canvas(layer).drawBitmap(tmp, 0f, 0f, null)
             }
         }
 
         // Overlays inside the letters (Photoshop's order, bottom up): gradient, colour, satin.
         val all = RectF(rect.left - pad / k, rect.top - pad / k, rect.right + pad / k, rect.bottom + pad / k)
-        fun overlay(p: Paint) {
-            p.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP)
-            val cv = Canvas(layer)
+        fun overlay(p: Paint) = inside(layer, solid, p) { cv, pt ->
             place(cv)
-            cv.drawRect(all, p)
+            cv.drawRect(all, pt)
         }
         if (on("grad")) {
             val sh = if (m["gstyle"] == "radial") radialShader(m["gstops"] ?: "", patRect)
@@ -538,27 +568,29 @@ object NameFx {
             val cc = col(m["cocolor"], Color.RED)
             overlay(Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cc; alpha = (Color.alpha(cc) * fl("coopacity", 100f).coerceIn(0f, 100f) / 100f).toInt() })
         }
-        if (on("satin")) satin(layer, lw, lh, u, m)
+        if (on("satin")) satin(layer, lw, lh, u, m, solid)
 
         if (on("emboss")) emboss(layer, fl("epitch", 90f), fl("eyaw", 90f))
 
         // Inner shadows and inner glow, inside the letters on top of their fill.
         if (on("ishadow")) for (sf in copies(m, "iscount").reversed()) {
             inner(layer, lw, lh, fl("isblur$sf", 4f).coerceAtLeast(0f) * u, fl("isx$sf", 0f) * u, fl("isy$sf", 0f) * u,
-                col(m["iscolor$sf"], Color.BLACK), fl("isopacity$sf", 75f))
+                col(m["iscolor$sf"], Color.BLACK), fl("isopacity$sf", 75f), solid)
         }
-        if (on("iglow")) inner(layer, lw, lh, fl("igblur", 6f).coerceAtLeast(0f) * u, 0f, 0f, col(m["igcolor"], Color.WHITE), fl("igopacity", 75f))
+        if (on("iglow")) inner(layer, lw, lh, fl("igblur", 6f).coerceAtLeast(0f) * u, 0f, 0f, col(m["igcolor"], Color.WHITE), fl("igopacity", 75f), solid)
 
         // Outlines (Photoshop's strokes, outside): each is the letters' shape grown by its width; the first is on top.
         // Strokes: outside (behind the letters), inside (over them, within their edge) or centre (half of each).
         var shape = layer
+        var cast = solid ?: layer // what throws the shadows and glow
         if (on("outline")) {
-            val mask = layer.extractAlpha()
+            val body = solid ?: layer
+            val mask = body.extractAlpha()
             val outsideMask: Bitmap by lazy {
                 val o = Bitmap.createBitmap(lw, lh, Bitmap.Config.ARGB_8888)
                 val oc = Canvas(o)
                 oc.drawColor(Color.BLACK)
-                oc.drawBitmap(layer, 0f, 0f, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) })
+                oc.drawBitmap(body, 0f, 0f, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) })
                 o.extractAlpha()
             }
             val behind = Bitmap.createBitmap(lw, lh, Bitmap.Config.ARGB_8888)
@@ -586,16 +618,22 @@ object NameFx {
                     val t = Bitmap.createBitmap(lw, lh, Bitmap.Config.ARGB_8888)
                     val tc = Canvas(t)
                     stamp(tc, outsideMask, inW, dx, dy, color)
-                    tc.drawBitmap(layer, 0f, 0f, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) })
+                    tc.drawBitmap(body, 0f, 0f, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) })
                     ac.drawBitmap(t, 0f, 0f, Paint().apply { this.alpha = alpha })
                 }
             }
-            val s = Bitmap.createBitmap(lw, lh, Bitmap.Config.ARGB_8888)
-            val sc = Canvas(s)
-            sc.drawBitmap(behind, 0f, 0f, null)
-            sc.drawBitmap(layer, 0f, 0f, null)
-            sc.drawBitmap(above, 0f, 0f, null)
-            shape = s
+            // A faded fill must not show the outside stroke's colour through the letters.
+            if (solid != null) bc.drawBitmap(solid, 0f, 0f, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) })
+            fun stack(middle: Bitmap): Bitmap {
+                val s = Bitmap.createBitmap(lw, lh, Bitmap.Config.ARGB_8888)
+                val sc = Canvas(s)
+                sc.drawBitmap(behind, 0f, 0f, null)
+                sc.drawBitmap(middle, 0f, 0f, null)
+                sc.drawBitmap(above, 0f, 0f, null)
+                return s
+            }
+            shape = stack(layer)
+            cast = if (solid == null) shape else stack(solid)
         }
 
         val fin = Bitmap.createBitmap(lw, lh, Bitmap.Config.ARGB_8888)
@@ -604,10 +642,10 @@ object NameFx {
         if (on("shadow")) for (sf in copies(m, "shcount").reversed()) {
             val blur = fl("shblur$sf", 0f).coerceAtLeast(0f) * u
             val spread = fl("shspread$sf", 0f).coerceAtLeast(0f) * u
-            var src = shape
+            var src = cast
             if (spread > 0.01f) {
                 src = Bitmap.createBitmap(lw, lh, Bitmap.Config.ARGB_8888)
-                stamp(Canvas(src), shape.extractAlpha(), spread, 0f, 0f, Color.BLACK)
+                stamp(Canvas(src), cast.extractAlpha(), spread, 0f, 0f, Color.BLACK)
             }
             val bp = Paint()
             if (blur > 0.5f) bp.maskFilter = BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL)
@@ -623,11 +661,11 @@ object NameFx {
         if (on("glow")) {
             val gBlur = fl("glblur", 8f).coerceAtLeast(0f) * u
             val gSpread = fl("glspread", 0f).coerceAtLeast(0f) * u
-            var src = shape
+            var src = cast
             if (gSpread > 0.01f) {
                 val sp = Bitmap.createBitmap(lw, lh, Bitmap.Config.ARGB_8888)
                 val scv = Canvas(sp)
-                val mask = shape.extractAlpha()
+                val mask = cast.extractAlpha()
                 val mp = Paint(Paint.FILTER_BITMAP_FLAG)
                 scv.drawBitmap(mask, 0f, 0f, mp)
                 for (ring in 1..3) {
@@ -649,6 +687,8 @@ object NameFx {
             fl("glopacity", 100f).coerceIn(0f, 100f).let { gp.alpha = (Color.alpha(gp.color) * it / 100f).toInt() }
             fc.drawBitmap(a, off[0].toFloat(), off[1].toFloat(), gp)
         }
+        // Shadows and glow stay out from under the letters, so a faded fill shows what is behind the layer.
+        if (solid != null) fc.drawBitmap(solid, 0f, 0f, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) })
         fc.drawBitmap(shape, 0f, 0f, null)
 
         c.save()

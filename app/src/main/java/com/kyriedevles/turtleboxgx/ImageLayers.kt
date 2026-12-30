@@ -47,8 +47,10 @@ class Layer(
     var blend: String = "",
     /** A built-in card part (its Card parts name) this layer is clipped to, or "". Layers on the card only. */
     var clipPart: String = "",
+    /** Fill opacity (Photoshop's): fades the layer's own pixels, not its Layer Effects. Not used by canvases. */
+    var fill: Float = 1f,
 ) {
-    fun copy() = Layer(id, name, z, vis, opacity, cx, cy, w, h, rot, mx, fy, kind, skx, sky, fit, px, py, parent, clip, blend, clipPart)
+    fun copy() = Layer(id, name, z, vis, opacity, cx, cy, w, h, rot, mx, fy, kind, skx, sky, fit, px, py, parent, clip, blend, clipPart, fill)
     /** The skew as matrix factors (x' = x + kx·y, y' = y + ky·x; y points down). */
     val kx: Float get() = -Math.tan(Math.toRadians(skx.toDouble())).toFloat()
     val ky: Float get() = -Math.tan(Math.toRadians(sky.toDouble())).toFloat()
@@ -96,7 +98,7 @@ object ImageLayers {
             try {
                 out.add(Layer(p[0], p[1], p[2].toFloat(), p[3] == "1", p[4].toFloat(), p[5].toFloat(), p[6].toFloat(), p[7].toFloat(), p[8].toFloat(), p[9].toFloat(), p[10] == "1", p[11] == "1", p.getOrNull(12)?.ifBlank { null } ?: "image", p.getOrNull(13)?.toFloatOrNull() ?: 0f, p.getOrNull(14)?.toFloatOrNull() ?: 0f,
                     p.getOrNull(15)?.ifBlank { null } ?: "fill", p.getOrNull(16)?.toFloatOrNull() ?: 0f, p.getOrNull(17)?.toFloatOrNull() ?: 0f,
-                    p.getOrNull(18) ?: "", p.getOrNull(19) == "1", p.getOrNull(20) ?: "", p.getOrNull(21) ?: ""))
+                    p.getOrNull(18) ?: "", p.getOrNull(19) == "1", p.getOrNull(20) ?: "", p.getOrNull(21) ?: "", p.getOrNull(22)?.toFloatOrNull() ?: 1f))
             } catch (e: NumberFormatException) {
             }
         }
@@ -111,6 +113,7 @@ object ImageLayers {
         values[KEY] = list.joinToString("\n") { l ->
             listOf(l.id, l.name.replace('\t', ' ').replace('\n', ' '), f(l.z), if (l.vis) "1" else "0", f(l.opacity), f(l.cx), f(l.cy), f(l.w), f(l.h), f(l.rot), if (l.mx) "1" else "0", if (l.fy) "1" else "0", l.kind).let {
                 when {
+                    l.fill < 1f -> it + listOf(f(l.skx), f(l.sky), l.fit, f(l.px), f(l.py), l.parent, if (l.clip) "1" else "0", l.blend, l.clipPart.replace('\t', ' ').replace('\n', ' '), f(l.fill))
                     l.blend.isNotEmpty() || l.clipPart.isNotEmpty() -> it + listOf(f(l.skx), f(l.sky), l.fit, f(l.px), f(l.py), l.parent, if (l.clip) "1" else "0", l.blend, l.clipPart.replace('\t', ' ').replace('\n', ' '))
                     l.clip -> it + listOf(f(l.skx), f(l.sky), l.fit, f(l.px), f(l.py), l.parent, "1")
                     l.parent.isNotEmpty() -> it + listOf(f(l.skx), f(l.sky), l.fit, f(l.px), f(l.py), l.parent)

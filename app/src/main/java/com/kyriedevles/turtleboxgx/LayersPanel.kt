@@ -525,7 +525,7 @@ class LayersPanel(
     private fun opacityRow(label: String, start: Float, live: (Int) -> Unit, done: (Int) -> Unit): View {
         val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val value = activity.tv("${(start * 100).toInt()}%", 12f, PINK, true).apply { gravity = Gravity.END }
-        row.addView(activity.tv(label, 12f, SOFT))
+        row.addView(activity.tv(label, 12f, SOFT).apply { minWidth = activity.dpx(52) })
         row.addView(SeekBar(activity).apply {
             max = 100
             progress = (start * 100).toInt()
@@ -713,6 +713,13 @@ class LayersPanel(
             ImageLayers.write(st.values, cur)
             renderSoon()
         }, { p -> mutLayer(l.id) { it.opacity = p / 100f }; refresh() }))
+        // Fill fades the layer itself and keeps its effects; a canvas is only a group, so it has none.
+        if (!l.isCanvas) bar.addView(opacityRow("Fill", l.fill, { p ->
+            val cur = layers()
+            cur.firstOrNull { it.id == l.id }?.fill = p / 100f
+            ImageLayers.write(st.values, cur)
+            renderSoon()
+        }, { p -> mutLayer(l.id) { it.fill = p / 100f }; refresh() }))
         val second = when {
             l.isText -> tool("T", "Text", { editText(l) })
             l.isCanvas -> tool("+", "Add", { addIntoCanvas(l) })
