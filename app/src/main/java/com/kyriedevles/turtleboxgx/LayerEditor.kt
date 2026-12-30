@@ -74,6 +74,9 @@ class LayerEditor(val layer: Layer, bmp0: Bitmap, val cardW: Float, val cardH: F
 
     var eraser = false
     var restore = false
+    /** Magic wand: a tap erases the connected area of the tapped colour, within [tolerance] (0–255). */
+    var wand = false
+    var tolerance = 32
     var brush = 35f // diameter in card pixels of a 421-wide card (scaled by [u])
 
     /** Distances below were set for a 421-wide card. */
@@ -104,6 +107,7 @@ class LayerEditor(val layer: Layer, bmp0: Bitmap, val cardW: Float, val cardH: F
 
     /** [work] is the editable copy that is shown from now on; [original] is what Restore paints back. */
     fun startErasing(work: Bitmap, original: Bitmap) {
+        work.setHasAlpha(true) // a JPEG's copy would otherwise drop what is erased
         bmp = work
         orig = original
         origShader = BitmapShader(original, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
@@ -190,7 +194,22 @@ class LayerEditor(val layer: Layer, bmp0: Bitmap, val cardW: Float, val cardH: F
         onChange?.invoke()
     }
 
-    private enum class Mode { NONE, MOVE, ROT, CORNER, EDGE, SKEW, PINCH, ERASE, PAN }
+    /** Magic wand at a card point. */
+    private fun wandAt(wx: Float, wy: Float) {
+        if (workCanvas == null) return
+        val (px, py) = toBmp(wx, wy)
+        val x = kotlin.math.floor(px).toInt()
+        val y = kotlin.math.floor(py).toInt()
+        val all = IntArray(bmp.width * bmp.height)
+        bmp.getPixels(all, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+        if (Wand.erase(all, bmp.width, bmp.height, x, y, tolerance) == 0) return
+        pushUndo()
+        bmp.setPixels(all, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+        dirty = true
+        changed()
+    }
+
+    private enum class Mode { NONE, MOVE, ROT, CORNER, EDGE, SKEW, PINCH, ERASE, PAN, WAND }
 
     private var mode = Mode.NONE
     private var l0 = layer.copy()
@@ -335,6 +354,7 @@ class LayerEditor(val layer: Layer, bmp0: Bitmap, val cardW: Float, val cardH: F
             val b = corners[(i + 1) % 4]
             c.drawLine(sx(a.first), sy(a.second), sx(b.first), sy(b.second), line)
         }
+        if (eraser && wand) return
         if (eraser) {
             // The brush ring, where the next stroke will land.
             val rr = brush * k / 2f
@@ -418,6 +438,13 @@ class LayerEditor(val layer: Layer, bmp0: Bitmap, val cardW: Float, val cardH: F
         val l = layer
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                if (eraser && wand && workCanvas != null) {
+                    // It acts when the finger lifts, so a second finger or a drag calls it off.
+                    mode = Mode.WAND
+                    tx0 = ev.x
+                    ty0 = ev.y
+                    return true
+                }
                 if (eraser && workCanvas != null) {
                     val ex = cx(ev.x)
                     val ey = cy(ev.y - if (aboveFinger) 56f * density else 0f)
@@ -507,6 +534,10 @@ class LayerEditor(val layer: Layer, bmp0: Bitmap, val cardW: Float, val cardH: F
             }
             MotionEvent.ACTION_MOVE -> {
                 if (mode == Mode.NONE) return true
+                if (mode == Mode.WAND) {
+                    if (hypot(ev.x - tx0, ev.y - ty0) > 16f * density) mode = Mode.NONE
+                    return true
+                }
                 if (mode == Mode.ERASE) {
                     if (ev.pointerCount == 1) {
                         val ex = cx(ev.x)
@@ -652,7 +683,9 @@ class LayerEditor(val layer: Layer, bmp0: Bitmap, val cardW: Float, val cardH: F
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 if (canvasMode && (mode == Mode.CORNER || mode == Mode.EDGE)) { shiftX += l.cx - l0.cx; shiftY += l.cy - l0.cy }
-                if (mode == Mode.ERASE) onStroke?.invoke() else if (mode != Mode.NONE) onCommit?.invoke()
+                if (mode == Mode.WAND) {
+                    if (ev.actionMasked == MotionEvent.ACTION_UP) { wandAt(cx(ev.x), cy(ev.y)); onStroke?.invoke() }
+                } else if (mode == Mode.ERASE) onStroke?.invoke() else if (mode != Mode.NONE) onCommit?.invoke()
                 mode = Mode.NONE
                 guideX = null
                 guideY = null

@@ -108,8 +108,6 @@ class LayersPanel(
     private val editEffects: (Layer) -> Unit = {},
     /** Where the docked panel's top edge is on screen (-1 when closed), so the card fits above it. */
     private val onTop: (Int) -> Unit = {},
-    /** Removes a picture layer's background. */
-    private val cutOut: (Layer) -> Unit = {},
 ) {
     private var dlg: Dialog? = null
     private val list = SlotLayout(activity)
@@ -730,7 +728,6 @@ class LayersPanel(
             tool("↳", if (clipped) "Unclip" else "Clip", if (clipped || canBelow || canPart) { { clipTap(l, canBelow, canPart) } } else null, lit = clipped),
             tool("✦", if ((l.isText || hasPicture(l)) && effectsOn(l)) "Effects •" else "Effects", if (l.isText || hasPicture(l)) { { handOver { editEffects(l) } } } else null),
             tool("◪", "Eraser", if (hasPicture(l)) { { handOver { startErase(l, layers()) } } } else null),
-            tool("✂", "Cut out", if (hasPicture(l)) { { cutOut(l) } } else null),
             tool("◐", if (l.blend.isEmpty()) "Blend" else "Blend •", if (android.os.Build.VERSION.SDK_INT >= 29) { { blendPick(l) } } else null),
             tool("✎", "Rename", { rename(l) }),
             tool("⧉", "Copy", { duplicate(l) }),
@@ -776,7 +773,6 @@ class LayersPanel(
             activity.pillBtn(if (hasPicture(l)) "Replace" else "Choose picture", PINK) { pickImage(l.id) })
         if (hasPicture(l)) pair(activity.pillBtn("Layer Effects" + if (effectsOn(l)) "  ●" else "", PINK) { handOver { editEffects(l) } },
             activity.pillBtn("Eraser", PINK) { handOver { startErase(l, layers()) } })
-        if (hasPicture(l)) pair(activity.pillBtn("Cut out subject", PINK) { cutOut(l) }, null)
         pair(activity.pillBtn("Rename", PINK) { rename(l) }, activity.pillBtn("Delete", Color.parseColor("#ff4d6d")) { delete(l) })
         return card
     }
@@ -1145,17 +1141,37 @@ class LayerEditWindow(
         val erRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
         val bErase = small("Erase") { }
         val bRestore = small("Restore") { }
+        val bWand = small("Wand") { }
+        lateinit var wandUi: () -> Unit
         val bUndo = small("Undo") { editor.undoErase() }
         val bRedo = small("Redo") { editor.redoErase() }
-        fun modeUi() { paintTog(bErase, !editor.restore); paintTog(bRestore, editor.restore) }
-        bErase.setOnClickListener { editor.restore = false; modeUi() }
-        bRestore.setOnClickListener { editor.restore = true; modeUi() }
-        modeUi()
-        for (b in listOf(bErase, bRestore, bUndo, bRedo)) erRow.addView(b, LinearLayout.LayoutParams(0, activity.dpx(36), 1f).apply { setMargins(activity.dpx(2), 0, activity.dpx(2), 0) })
+        fun modeUi() {
+            paintTog(bErase, !editor.restore && !editor.wand)
+            paintTog(bRestore, editor.restore && !editor.wand)
+            paintTog(bWand, editor.wand)
+            wandUi()
+            editor.changed()
+        }
+        bErase.setOnClickListener { editor.restore = false; editor.wand = false; modeUi() }
+        bRestore.setOnClickListener { editor.restore = true; editor.wand = false; modeUi() }
+        bWand.setOnClickListener { editor.restore = false; editor.wand = true; modeUi() }
+        for (b in listOf(bErase, bRestore, bWand, bUndo, bRedo)) erRow.addView(b, LinearLayout.LayoutParams(0, activity.dpx(36), 1f).apply { setMargins(activity.dpx(2), 0, activity.dpx(2), 0) })
         er.addView(erRow)
-        er.addView(slider("Size", 100, ((editor.brush - 4f) / 1.56f).toInt().coerceIn(0, 100), { "${(4f + it * 1.56f).toInt()}" }) { editor.brush = 4f + it * 1.56f; editor.changed() })
-        er.addView(slider("Hardness", 100, editor.hardness.toInt(), { "$it" }) { editor.hardness = it.toFloat() })
-        er.addView(sw("Brush above finger", editor.aboveFinger) { editor.aboveFinger = it })
+        // The brush's settings, or the wand's.
+        val brushSet = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        brushSet.addView(slider("Size", 100, ((editor.brush - 4f) / 1.56f).toInt().coerceIn(0, 100), { "${(4f + it * 1.56f).toInt()}" }) { editor.brush = 4f + it * 1.56f; editor.changed() })
+        brushSet.addView(slider("Hardness", 100, editor.hardness.toInt(), { "$it" }) { editor.hardness = it.toFloat() })
+        brushSet.addView(sw("Brush above finger", editor.aboveFinger) { editor.aboveFinger = it })
+        val wandSet = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        wandSet.addView(slider("Tolerance", 150, editor.tolerance, { "$it" }) { editor.tolerance = it })
+        wandSet.addView(activity.tv("Tap a colour to erase the area of it that is joined together.", 11f, DIM))
+        er.addView(brushSet)
+        er.addView(wandSet)
+        wandUi = {
+            brushSet.visibility = if (editor.wand) View.GONE else View.VISIBLE
+            wandSet.visibility = if (editor.wand) View.VISIBLE else View.GONE
+        }
+        modeUi()
         val eb = small("Eraser") { }
         lateinit var rootRef: View
         fun setEraser(on: Boolean) {

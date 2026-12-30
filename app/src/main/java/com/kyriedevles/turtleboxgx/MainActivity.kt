@@ -1687,7 +1687,6 @@ class MainActivity : Activity() {
                 cardView.invalidate()
             },
             editEffects = { layer -> editLayerEffects(layer) { openLayers() } },
-            cutOut = { layer -> cutOutLayer(layer) },
             editText = { layer ->
                 layersPanel?.close()
                 openEditor("layermenu_" + TextLayers.tm(layer.id))
@@ -1695,28 +1694,6 @@ class MainActivity : Activity() {
         )
         layersPanel = panel
         panel.show()
-    }
-
-    private var cuttingOut = false
-
-    /** Removes a picture layer's background; the picture as it was stays for the eraser's Restore brush. */
-    private fun cutOutLayer(layer: Layer) {
-        val st = state ?: return
-        val before = st.files[layer.file] ?: return toast("That layer has no picture.")
-        if (cuttingOut) return toast("Still cutting out…")
-        cuttingOut = true
-        toast("Cutting out…")
-        CutOut.run(this, before) { png, message ->
-            cuttingOut = false
-            if (png == null) return@run toast(message)
-            // The card or the picture may have changed meanwhile.
-            if (state !== st || st.files[layer.file] !== before) return@run
-            if (st.files[layer.origFile] == null) st.files[layer.origFile] = before
-            st.files[layer.file] = png
-            renderState(st)
-            layersPanel?.refresh()
-            overframeRow?.refresh()
-        }
     }
 
     /** Layer Effects for a picture layer (around its shape) or a text layer; [back] runs when it is closed. */
@@ -1767,7 +1744,6 @@ class MainActivity : Activity() {
             startEdit = { layer, all -> hideArtworkMenu(); beginLayerEdit(layer, all, onFinish = { reopenArtworkMenu() }) },
             startErase = { layer, all -> hideArtworkMenu(); beginLayerEdit(layer, all, erase = true, onFinish = { reopenArtworkMenu() }) },
             editEffects = { layer -> hideArtworkMenu(); editLayerEffects(layer) { reopenArtworkMenu() } },
-            cutOut = { layer -> cutOutLayer(layer) },
         )
         overframeRow?.embedOverframe(box)
     }
