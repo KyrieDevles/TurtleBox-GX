@@ -48,6 +48,15 @@ private fun Activity.pillBtn(t: String, color: Int, fill: Boolean = false, click
     setOnClickListener { click() }
 }
 
+/** Blend modes a layer can take, stored name to menu name. */
+private val BLENDS = listOf(
+    "" to "Normal", "darken" to "Darken", "multiply" to "Multiply", "colorburn" to "Color Burn",
+    "lighten" to "Lighten", "screen" to "Screen", "colordodge" to "Color Dodge", "lineardodge" to "Linear Dodge (Add)",
+    "overlay" to "Overlay", "softlight" to "Soft Light", "hardlight" to "Hard Light",
+    "difference" to "Difference", "exclusion" to "Exclusion",
+    "hue" to "Hue", "saturation" to "Saturation", "color" to "Color", "luminosity" to "Luminosity",
+)
+
 /** Kept between panels (Move, Eraser and Layer Effects close it and open a new one): the selection and Card parts. */
 private var sel: String? = null
 private var partsOpen = true
@@ -283,6 +292,7 @@ class LayersPanel(
         val sub = ArrayList<String>()
         val base = ImageLayers.clipBase(l, sib)
         when {
+            l.clipPart.isNotEmpty() -> sub.add("↳ Clipped to ${l.clipPart}")
             base != null -> sub.add("↳ Clipped to ${base.name}")
             l.isText -> sub.add(if (TextLayers.isPoint(st.values, l.id)) "Point text" else "Box text")
             l.isFrame -> sub.add(if (st.files[l.file] == null) "Empty frame" else "Frame · ${l.fit.replaceFirstChar { it.uppercase() }}")
@@ -397,7 +407,7 @@ class LayersPanel(
             setSpan(android.text.style.AbsoluteSizeSpan(18, true), 0, icon.length, 0)
         }
         gravity = Gravity.CENTER
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
         typeface = Typeface.DEFAULT_BOLD
         includeFontPadding = false
         setTextColor(if (main) Theme.onPink else color)
@@ -407,9 +417,9 @@ class LayersPanel(
     }
 
     private fun toolGrid(tools: List<View>) {
-        for (chunk in tools.chunked(5)) {
+        for (chunk in tools.chunked(6)) {
             val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
-            for ((i, t) in chunk.withIndex()) row.addView(t, LinearLayout.LayoutParams(0, activity.dpx(50), 1f).apply { if (i > 0) leftMargin = activity.dpx(6) })
+            for ((i, t) in chunk.withIndex()) row.addView(t, LinearLayout.LayoutParams(0, activity.dpx(50), 1f).apply { if (i > 0) leftMargin = activity.dpx(4) })
             bar.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = activity.dpx(6) })
         }
     }
@@ -435,7 +445,7 @@ class LayersPanel(
                 onChanged()
                 refresh()
             } }),
-        ) + List(3) { View(activity) })
+        ) + List(4) { View(activity) })
     }
 
     private fun mutLayer(id: String, f: (Layer) -> Unit) {
@@ -491,6 +501,47 @@ class LayersPanel(
             .setNegativeButton("Cancel", null).show()
     }
 
+    private fun clipTap(l: Layer, canBelow: Boolean, canPart: Boolean) {
+        if (l.clip || l.clipPart.isNotEmpty()) {
+            mutLayer(l.id) { it.clip = false; it.clipPart = "" }
+            refresh()
+            return
+        }
+        fun below() { mutLayer(l.id) { it.clip = true }; refresh() }
+        if (!canPart) return below()
+        val parts = elementRows().sortedByDescending { it.second }
+        val names = parts.map { it.first }.distinct()
+        fun toPart(name: String) {
+            val top = parts.filter { it.first == name }.maxOfOrNull { it.second } ?: return
+            // The layer has to be in front of the part to be seen on it.
+            mutLayer(l.id) { it.clipPart = name; if (it.z <= top) it.z = top + 0.5f }
+            refresh()
+        }
+        val items = (if (canBelow) listOf("The layer below") else emptyList()) + names
+        ThemedBuilder(activity).setTitle("Clip to…")
+            .setItems(items.toTypedArray()) { _, i -> if (canBelow && i == 0) below() else toPart(items[i]) }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun blendPick(l: Layer) {
+        val labels = BLENDS.map { it.second }.toTypedArray()
+        val at = BLENDS.indexOfFirst { it.first == l.blend }.coerceAtLeast(0)
+        ThemedBuilder(activity).setTitle("Blend mode")
+            .setSingleChoiceItems(labels, at) { dialog, i ->
+                mutLayer(l.id) { it.blend = BLENDS[i].first }
+                dialog.dismiss()
+                refresh()
+            }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun unframe(l: Layer) {
+        val b = st.files[l.file] ?: return
+        val (bw, bh) = ImageLayers.size(b)
+        mutLayer(l.id) { ImageLayers.unframe(it, bw, bh) }
+        refresh()
+    }
+
     private fun hasPicture(l: Layer) = !l.isText && !l.isCanvas && !(l.isFrame && st.files[l.file] == null)
 
     private fun effectsOn(l: Layer) = (st.values[if (l.isText) "style_${TextLayers.tm(l.id)}" else "style_il${l.id}"] ?: "auto").substringBefore('|').let { it != "auto" && it.isNotBlank() }
@@ -523,17 +574,21 @@ class LayersPanel(
             l.isCanvas -> tool("+", "Add", { addIntoCanvas(l) })
             else -> tool("⇄", if (hasPicture(l)) "Replace" else "Picture", { pickImage(l.id) })
         }
-        val canClip = l.clip || sib.takeWhile { it.id != l.id }.any { !it.clip }
+        val clipped = l.clip || l.clipPart.isNotEmpty()
+        val canBelow = sib.takeWhile { it.id != l.id }.any { !it.clip }
+        val canPart = inside == null && elementRows().isNotEmpty()
         val canEnter = inside == null && !l.isCanvas && l.id != "overframe" && all.any { it.isCanvas }
         toolGrid(listOf(
             tool("✥", "Move", { handOver { startEdit(l, layers()) } }, main = true),
             second,
-            tool("↳", if (l.clip) "Unclip" else "Clip", if (canClip) { { mutLayer(l.id) { it.clip = !it.clip }; refresh() } } else null, lit = l.clip),
+            tool("↳", if (clipped) "Unclip" else "Clip", if (clipped || canBelow || canPart) { { clipTap(l, canBelow, canPart) } } else null, lit = clipped),
             tool("✦", if ((l.isText || hasPicture(l)) && effectsOn(l)) "Effects •" else "Effects", if (l.isText || hasPicture(l)) { { handOver { editEffects(l) } } } else null),
             tool("◪", "Eraser", if (hasPicture(l)) { { handOver { startErase(l, layers()) } } } else null),
+            tool("◐", if (l.blend.isEmpty()) "Blend" else "Blend •", if (android.os.Build.VERSION.SDK_INT >= 29) { { blendPick(l) } } else null),
             tool("✎", "Rename", { rename(l) }),
             tool("⧉", "Copy", { duplicate(l) }),
-            tool("▣", "Frame", if (l.kind == "image" && inside == null) { { makeFrame(l) } } else null),
+            if (l.isFrame) tool("▢", "Unframe", if (hasPicture(l)) { { unframe(l) } } else null)
+            else tool("▣", "Frame", if (l.kind == "image" && inside == null) { { makeFrame(l) } } else null),
             tool("▤", if (inside != null) "Take out" else "Canvas", if (inside != null) { { moveOut(l) } } else if (canEnter) { { moveInto(l) } } else null),
             tool("✕", "Delete", { delete(l) }, color = Color.parseColor("#ff4d6d")),
         ))

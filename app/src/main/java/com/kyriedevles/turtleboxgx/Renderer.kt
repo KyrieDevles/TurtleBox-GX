@@ -130,11 +130,31 @@ class Renderer(private val layout: Layout, private val ownCtx: Ctx, private val 
         // Image layers are placed on the main card and lie across a spread: the other cards see them shifted.
         val stack = ImageLayers.topLevel(allLayers).sortedBy { it.z }
         fun drawLayer(c: Canvas, l: Layer) {
-            val saved = c.save()
-            val at = if (across) card else null
-            if (at != null) c.translate(-at.x * layout.width, -at.y * layout.height)
-            drawClipped(c, l, stack) { k -> if (k.isCanvas) drawCanvasGroup(c, k, allLayers) else if (k.isText) drawTextLayer(c, k) else this.drawLayer(c, k) }
-            c.restoreToCount(saved)
+            // Clipped to a card part: not drawn while that part does not show.
+            val parts = if (l.clipPart.isEmpty()) null else sorted.filter { e ->
+                ctx = ctxFor(e)
+                ElementOverrides.nameOf(e) == l.clipPart && shown(e)
+            }
+            ctx = ownCtx
+            if (parts != null && parts.isEmpty()) return
+            blended(c, l) {
+                val clipped = if (parts != null) c.saveLayer(null, null) else -1
+                val saved = c.save()
+                val at = if (across) card else null
+                if (at != null) c.translate(-at.x * layout.width, -at.y * layout.height)
+                drawClipped(c, l, stack) { k -> if (k.isCanvas) drawCanvasGroup(c, k, allLayers) else if (k.isText) drawTextLayer(c, k) else this.drawLayer(c, k) }
+                c.restoreToCount(saved)
+                if (parts != null) {
+                    keepOnly(c) {
+                        for (e in parts) {
+                            ctx = ctxFor(e)
+                            if (e.kind == "image") drawShape(c, e) else drawText(c, e)
+                        }
+                        ctx = ownCtx
+                    }
+                    c.restoreToCount(clipped)
+                }
+            }
         }
         var li = 0
         for (e in sorted) {
@@ -170,7 +190,22 @@ class Renderer(private val layout: Layout, private val ownCtx: Ctx, private val 
         if (!base.vis) return
         val saved = c.saveLayer(null, null)
         draw(l)
-        c.saveLayer(null, Paint().apply { xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN) })
+        keepOnly(c) { draw(base) }
+        c.restoreToCount(saved)
+    }
+
+    /** Draws with [l]'s blend mode over what is already on the card. */
+    private fun blended(c: Canvas, l: Layer, draw: () -> Unit) {
+        val mode = if (l.blend.isEmpty()) null else modeOf(l.blend)
+        if (mode == null || android.os.Build.VERSION.SDK_INT < 29) return draw()
+        val saved = c.saveLayer(null, Paint().apply { blendMode = mode })
+        draw()
+        c.restoreToCount(saved)
+    }
+
+    /** Trims the open layer to the pixels [mask] draws. */
+    private fun keepOnly(c: Canvas, mask: () -> Unit) {
+        val saved = c.saveLayer(null, Paint().apply { xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN) })
         // Drawing the base again must not add tap areas, counts or messages.
         val h = hits.size
         val d = drawn
@@ -181,7 +216,7 @@ class Renderer(private val layout: Layout, private val ownCtx: Ctx, private val 
         probeName = null
         masking = true
         try {
-            draw(base)
+            mask()
         } finally {
             masking = false
             probeName = probe
@@ -243,7 +278,7 @@ class Renderer(private val layout: Layout, private val ownCtx: Ctx, private val 
         if (a < 255) c.saveLayerAlpha(-cv.w / 2f, -cv.h / 2f, cv.w / 2f, cv.h / 2f, a)
         curParent = cv
         try {
-            for (k in kids) drawClipped(c, k, stack) { if (it.isText) drawTextLayer(c, it) else drawLayer(c, it) }
+            for (k in kids) blended(c, k) { drawClipped(c, k, stack) { if (it.isText) drawTextLayer(c, it) else drawLayer(c, it) } }
         } finally {
             curParent = null
         }
@@ -264,7 +299,7 @@ class Renderer(private val layout: Layout, private val ownCtx: Ctx, private val 
         curParent = cv
         try {
             val stack = ImageLayers.childrenOf(cv, all)
-            for (k in stack.filter { it.vis }) drawClipped(c, k, stack) { if (it.isText) drawTextLayer(c, it) else drawLayer(c, it) }
+            for (k in stack.filter { it.vis }) blended(c, k) { drawClipped(c, k, stack) { if (it.isText) drawTextLayer(c, it) else drawLayer(c, it) } }
         } finally {
             curParent = null
         }
