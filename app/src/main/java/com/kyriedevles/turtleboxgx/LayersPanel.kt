@@ -57,6 +57,33 @@ private val BLENDS = listOf(
     "hue" to "Hue", "saturation" to "Saturation", "color" to "Color", "luminosity" to "Luminosity",
 )
 
+/** A column that can show the slot a dragged row will land in, under its rows. */
+private class SlotLayout(context: android.content.Context) : LinearLayout(context) {
+    var slot: android.graphics.RectF? = null
+        set(v) { field = v; invalidate() }
+    private val d = resources.displayMetrics.density
+    private val fill = android.graphics.Paint().apply { color = Color.argb(70, 255, 79, 157) }
+    private val line = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        style = android.graphics.Paint.Style.STROKE
+        strokeWidth = 2 * d
+        color = Theme.pink
+        pathEffect = android.graphics.DashPathEffect(floatArrayOf(7 * d, 5 * d), 0f)
+    }
+
+    init {
+        orientation = VERTICAL
+        clipChildren = false
+    }
+
+    override fun dispatchDraw(canvas: android.graphics.Canvas) {
+        slot?.let {
+            canvas.drawRoundRect(it, 8 * d, 8 * d, fill)
+            canvas.drawRoundRect(it, 8 * d, 8 * d, line)
+        }
+        super.dispatchDraw(canvas)
+    }
+}
+
 /** Kept between panels (Move, Eraser and Layer Effects close it and open a new one): the selection and Card parts. */
 private var sel: String? = null
 private var partsOpen = true
@@ -83,7 +110,8 @@ class LayersPanel(
     private val onTop: (Int) -> Unit = {},
 ) {
     private var dlg: Dialog? = null
-    private val list = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; clipChildren = false }
+    private val list = SlotLayout(activity)
+    private var scroller: ScrollView? = null
     /** The bottom toolbar: everything that can be done to the selected row. */
     private val bar = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; clipChildren = false }
     /** The Artwork menu's row, unfolded. */
@@ -247,21 +275,33 @@ class LayersPanel(
         // Layers, front (highest index) first; a canvas's layers are listed under it, indented.
         val top = ImageLayers.topLevel(ls).sortedByDescending { it.z }
         if (top.isEmpty()) list.addView(activity.tv("No layers yet. Tap + Add.", 13f, DIM).apply { setPadding(activity.dpx(8), activity.dpx(10), 0, activity.dpx(10)) })
+        // Each canvas goes with its layers in one block, so they are dragged together.
+        val blocks = ArrayList<View>()
+        val handles = ArrayList<View>()
         for (lay in top) {
-            list.addView(listRow(lay, ls), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, activity.dpx(56)).apply { topMargin = activity.dpx(4); if (lay.clip) leftMargin = activity.dpx(22) })
-            val kids = if (lay.isCanvas && lay.id !in folded) ImageLayers.childrenOf(lay, ls) else emptyList()
+            val block = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; clipChildren = false }
+            val row = listRow(lay, ls)
+            block.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, activity.dpx(56)).apply { if (lay.clip) leftMargin = activity.dpx(22) })
+            val kids = if (lay.isCanvas && lay.id !in folded) ImageLayers.childrenOf(lay, ls).reversed() else emptyList()
             if (kids.isNotEmpty()) {
                 // The canvas's layers, front first, joined to it by a pink line.
-                val wrap = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+                val wrap = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false }
                 wrap.addView(View(activity).apply { setBackgroundColor(PINK) }, LinearLayout.LayoutParams(activity.dpx(2), ViewGroup.LayoutParams.MATCH_PARENT))
-                val col = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; clipChildren = false }
-                for (k in kids.reversed()) {
-                    col.addView(listRow(k, ls), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, activity.dpx(56)).apply { topMargin = activity.dpx(4); if (k.clip) leftMargin = activity.dpx(22) })
+                val col = SlotLayout(activity)
+                val rows = kids.map { k -> listRow(k, ls) }
+                for ((n, k) in kids.withIndex()) {
+                    col.addView(rows[n], LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, activity.dpx(56)).apply { topMargin = activity.dpx(4); if (k.clip) leftMargin = activity.dpx(22) })
                 }
+                for ((n, r) in rows.withIndex()) draggable(r, r, col, rows, n) { from, to -> dropInCanvas(kids.map { it.id }, from, to) }
                 wrap.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = activity.dpx(8) })
-                list.addView(wrap, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = activity.dpx(20) })
+                block.addView(wrap, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = activity.dpx(20) })
             }
+            list.addView(block, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = activity.dpx(4) })
+            blocks.add(block)
+            handles.add(row)
         }
+        val topIds = top.map { it.id }
+        for ((n, b) in blocks.withIndex()) draggable(handles[n], b, list, blocks, n) { from, to -> dropOnCard(topIds, from, to) }
         if (parts.isNotEmpty()) {
             list.addView(activity.tv((if (partsOpen) "▾" else "▸") + "  Card parts (${parts.size})", 13f, SOFT, true).apply {
                 gravity = Gravity.CENTER_VERTICAL
@@ -327,6 +367,110 @@ class LayersPanel(
             refresh()
         }, LinearLayout.LayoutParams(activity.dpx(44), ViewGroup.LayoutParams.MATCH_PARENT))
         return row
+    }
+
+    private fun <T> moved(l: List<T>, from: Int, to: Int): List<T> = l.toMutableList().also { it.add(to, it.removeAt(from)) }
+
+    private fun dropOnCard(frontFirst: List<String>, from: Int, to: Int) {
+        val cur = layers()
+        ImageLayers.restack(moved(frontFirst, from, to).mapNotNull { id -> cur.firstOrNull { it.id == id } })
+        save(cur)
+    }
+
+    private fun dropInCanvas(frontFirst: List<String>, from: Int, to: Int) {
+        val cur = layers()
+        moved(frontFirst, from, to).reversed().forEachIndexed { i, id -> cur.firstOrNull { it.id == id }?.z = (i + 1).toFloat() }
+        save(cur)
+    }
+
+    /**
+     * Hold [handle] to pick up [item] (the [from]th of [items] in [group]) and drag it: it lifts off the list, the
+     * others make way, and a dashed slot shows where it will land. [drop] gets the old and new position.
+     */
+    private fun draggable(handle: View, item: View, group: SlotLayout, items: List<View>, from: Int, drop: (Int, Int) -> Unit) {
+        if (items.size < 2) return
+        var dragging = false
+        var lastY = 0f
+        var startY = 0f
+        var startScroll = 0
+        var to = from
+        var scrollBy = 0
+        fun update() {
+            val gap = (item.layoutParams as LinearLayout.LayoutParams).topMargin
+            val step = item.height + gap
+            val moved = lastY - startY + ((scroller?.scrollY ?: 0) - startScroll)
+            val dy = moved.coerceIn((items.first().top - item.top).toFloat(), (items.last().bottom - item.bottom).toFloat())
+            item.translationY = dy
+            val mid = item.top + item.height / 2f + dy
+            val now = items.indices.count { it != from && items[it].top + items[it].height / 2f < mid }
+            if (now != to) {
+                to = now
+                for ((i, v) in items.withIndex()) {
+                    if (i == from) continue
+                    val shift = if (i in (from + 1)..to) -step else if (i in to until from) step else 0
+                    v.animate().translationY(shift.toFloat()).setDuration(120).start()
+                }
+            }
+            val y = if (to > from) items[to].bottom - item.height else items[to].top
+            group.slot = android.graphics.RectF(item.left.toFloat(), y.toFloat(), item.right.toFloat(), (y + item.height).toFloat())
+        }
+        val autoScroll = object : Runnable {
+            override fun run() {
+                if (!dragging || scrollBy == 0) return
+                scroller?.scrollBy(0, scrollBy)
+                update()
+                list.postDelayed(this, 16)
+            }
+        }
+        fun edge() {
+            val sv = scroller ?: return
+            val at = IntArray(2)
+            sv.getLocationOnScreen(at)
+            val reach = activity.dpx(44)
+            val want = if (lastY < at[1] + reach) -activity.dpx(6) else if (lastY > at[1] + sv.height - reach) activity.dpx(6) else 0
+            val was = scrollBy
+            scrollBy = want
+            if (was == 0 && want != 0) list.post(autoScroll)
+        }
+        handle.setOnTouchListener { _, ev ->
+            when (ev.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> { lastY = ev.rawY; startY = ev.rawY; false }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    lastY = ev.rawY
+                    if (dragging) { update(); edge() }
+                    dragging
+                }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                    val was = dragging
+                    dragging = false
+                    scrollBy = 0
+                    if (was) {
+                        group.slot = null
+                        if (to != from && ev.actionMasked == android.view.MotionEvent.ACTION_UP) drop(from, to)
+                        refresh()
+                    }
+                    was
+                }
+                else -> dragging
+            }
+        }
+        handle.setOnLongClickListener {
+            dragging = true
+            to = from
+            startY = lastY
+            startScroll = scroller?.scrollY ?: 0
+            handle.parent?.requestDisallowInterceptTouchEvent(true)
+            handle.isPressed = false
+            handle.background = selectedBox()
+            // Popped out: bigger, above its neighbours, with a shadow.
+            item.scaleX = 1.04f
+            item.scaleY = 1.04f
+            item.translationZ = activity.dpx(12).toFloat()
+            Theme.lift(handle, selectedBox(), activity.dpx(12).toFloat())
+            // The toolbar steps aside to give the list room.
+            bar.visibility = View.GONE
+            true
+        }
     }
 
     /** The layers [l] is stacked with, back to front: its canvas's, or the card's. */
@@ -789,7 +933,7 @@ class LayersPanel(
         // The list sits in a holder that clips it to the scroll area, so rows scroll under the header and toolbar.
         // The ScrollView's own padding leaves room for the rows' shadows inside that area.
         val listHolder = android.widget.FrameLayout(activity)
-        listHolder.addView(ScrollView(activity).apply { clipChildren = false; clipToPadding = false; setPadding(activity.dpx(2), activity.dpx(4), activity.dpx(2), activity.dpx(8)); addView(list); Theme.unclip(this) }, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        listHolder.addView(ScrollView(activity).apply { scroller = this; clipChildren = false; clipToPadding = false; setPadding(activity.dpx(2), activity.dpx(4), activity.dpx(2), activity.dpx(8)); addView(list); Theme.unclip(this) }, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         root.addView(listHolder, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         bar.setPadding(activity.dpx(10), activity.dpx(8), activity.dpx(10), activity.dpx(8))
         bar.background = CutDrawable(intArrayOf(Theme.plane2), cutTR = activity.dpx(14).toFloat(), strip = activity.dpx(2).toFloat(), opaque = true)
