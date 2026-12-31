@@ -170,7 +170,7 @@ class NameStyleEditor(
             typeface = Typeface.DEFAULT_BOLD
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             gravity = Gravity.CENTER
-            setSingleLine(true)
+            maxLines = 1
             background = GradientDrawable().apply { setColor(Theme.nav); setStroke(dp(1), Color.parseColor("#3a2a34")) }
         }
 
@@ -351,11 +351,11 @@ class NameStyleEditor(
             return m
         }
 
+        /** One setting's block on a page: flat, with an optional small title. */
         fun card(title: String?): LinearLayout {
             val c = LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(dp(12), dp(10), dp(12), dp(12))
-                if (host === body) background = Theme.card(dp(14).toFloat(), dp(4).toFloat(), dp(3).toFloat()) else setPadding(0, dp(6), 0, dp(4))
+                setPadding(0, dp(4), 0, dp(2))
             }
             if (title != null) c.addView(TextView(activity).apply {
                 text = title.uppercase()
@@ -365,7 +365,7 @@ class NameStyleEditor(
                 letterSpacing = 0.05f
                 setPadding(0, 0, 0, dp(6))
             })
-            host.addView(c, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(if (host === body) 10 else 4) })
+            host.addView(c, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(4) })
             return c
         }
 
