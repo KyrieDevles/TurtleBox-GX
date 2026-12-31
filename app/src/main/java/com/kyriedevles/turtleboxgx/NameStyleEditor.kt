@@ -171,7 +171,7 @@ class NameStyleEditor(
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             gravity = Gravity.CENTER
             maxLines = 1
-            background = GradientDrawable().apply { setColor(Theme.nav); setStroke(dp(1), Color.parseColor("#3a2a34")) }
+            background = Theme.bar(dp(7).toFloat(), dp(1).toFloat() * 1.5f, dp(2).toFloat())
         }
 
         fun slider(name: String, k: String, lo: Float, hi: Float, def: Float, int: Boolean = false) {
@@ -585,10 +585,10 @@ class NameStyleEditor(
                     gravity = Gravity.CENTER
                     typeface = Typeface.DEFAULT_BOLD
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                    setTextColor(if (on) Color.WHITE else pink)
-                    setBackgroundColor(if (on) Theme.crimson else Theme.plane3)
+                    setTextColor(if (on) Theme.onPink else pink)
+                    background = Theme.choice(on, dp(8).toFloat(), dp(1).toFloat() * 1.5f, dp(2).toFloat())
                     setOnClickListener { click() }
-                }, LinearLayout.LayoutParams(dp(30), dp(36)).apply { rightMargin = dp(3) })
+                }, LinearLayout.LayoutParams(dp(30), dp(36)).apply { rightMargin = dp(4) })
             }
             for (i in 0 until n) btn("${i + 1}", i == sel, "Copy ${i + 1}") { copySel[countKey] = i; rebuildFwd() }
             if (n < NameFx.MAX_COPIES) btn("+", false, "Add a copy") { add(); copySel[countKey] = sel; rebuildFwd() }
@@ -619,8 +619,8 @@ class NameStyleEditor(
             val field = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(10), 0, dp(10), 0)
-                background = GradientDrawable().apply { setColor(Theme.nav); setStroke(dp(1), Color.parseColor("#3a2a34")) }
+                setPadding(dp(12), 0, dp(12), 0)
+                background = Theme.bar(dp(9).toFloat(), dp(1).toFloat() * 1.5f, dp(2).toFloat())
                 contentDescription = title
                 setOnClickListener {
                     ThemedBuilder(activity).setTitle(title)
@@ -640,16 +640,6 @@ class NameStyleEditor(
         fun choice(title: String, k: String, opts: List<Pair<String, String>>, def: String) =
             listRow(title, k, opts.map { it.second to it.first }, def)
 
-        fun tickBox(on: Boolean) = TextView(activity).apply {
-            text = if (on) "✓" else ""
-            gravity = Gravity.CENTER
-            includeFontPadding = false
-            typeface = Typeface.DEFAULT_BOLD
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setTextColor(Theme.onPink)
-            background = GradientDrawable().apply { setColor(if (on) pink else Color.TRANSPARENT); setStroke(dp(1), pink) }
-        }
-
         /** An on / off setting stored as "1" / "0". */
         fun check(title: String, k: String, def: String) {
             val on = (st.v[k] ?: def) == "1"
@@ -659,7 +649,7 @@ class NameStyleEditor(
                 gravity = Gravity.CENTER_VERTICAL
                 setOnClickListener { setV(k, if (on) "0" else "1"); rebuildFwd() }
             }
-            row.addView(tickBox(on), LinearLayout.LayoutParams(dp(18), dp(18)).apply { rightMargin = dp(10) })
+            row.addView(SkewToggle(activity).apply { this.on = on; isClickable = false }, LinearLayout.LayoutParams(dp(30), dp(16)).apply { leftMargin = dp(2); rightMargin = dp(10) })
             row.addView(TextView(activity).apply { text = title; setTextColor(Theme.text); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f) })
             cur.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38)))
         }
@@ -1376,19 +1366,17 @@ class NameStyleEditor(
                 val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
                 row.addView(diamond, LinearLayout.LayoutParams(dp(40), ViewGroup.LayoutParams.MATCH_PARENT))
                 row.addView(words, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
-                val edge = View(activity)
                 val tile = LinearLayout(activity).apply {
                     orientation = LinearLayout.VERTICAL
-                    addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
-                    addView(edge, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)))
+                    addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50)))
                 }
                 fun upd() {
                     val on = fx.id == "Color" || used(fx.id)
                     diamond.text = if (on) "◆" else "◇"
                     diamond.contentDescription = fx.title + if (on) " on" else " off"
                     sum.text = summary(fx.id)
-                    tile.setBackgroundColor(if (on) Theme.plane3 else Theme.plane2)
-                    edge.setBackgroundColor(if (on) Theme.hot else Color.TRANSPARENT)
+                    tile.background = if (on) Theme.field(dp(10).toFloat(), dp(1).toFloat() * 1.5f, dp(3).toFloat())
+                    else Theme.inset(dp(10).toFloat(), 0f)
                 }
                 rowUpd["tile " + fx.id] = { upd() }
                 upd()
@@ -1405,12 +1393,12 @@ class NameStyleEditor(
                     gravity = Gravity.CENTER_VERTICAL
                     if (fx.id == section) setBackgroundColor(Theme.deep)
                 }
-                val box_ = tickBox(false)
+                val sw = SkewToggle(activity)
                 val hit = android.widget.FrameLayout(activity).apply {
-                    addView(box_, android.widget.FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER))
+                    addView(sw, android.widget.FrameLayout.LayoutParams(dp(30), dp(16), Gravity.CENTER))
                     setOnClickListener { flip(fx) }
                 }
-                if (fx.id != "Color") row.addView(hit, LinearLayout.LayoutParams(dp(36), dp(40)).apply { if (fx.sub) leftMargin = dp(14) })
+                if (fx.id != "Color") row.addView(hit, LinearLayout.LayoutParams(dp(46), dp(40)).apply { if (fx.sub) leftMargin = dp(14) })
                 val name = TextView(activity).apply {
                     text = fx.title
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
@@ -1434,8 +1422,8 @@ class NameStyleEditor(
                 }, LinearLayout.LayoutParams(dp(36), dp(40)))
                 fun upd() {
                     val on = used(fx.id)
-                    box_.text = if (on) "✓" else ""
-                    box_.background = GradientDrawable().apply { setColor(if (on) pink else Color.TRANSPARENT); setStroke(dp(1), pink) }
+                    sw.on = on
+                    sw.invalidate()
                     hit.contentDescription = fx.title + if (on) " on" else " off"
                     name.typeface = if (on) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
                 }
@@ -1447,28 +1435,30 @@ class NameStyleEditor(
 
         fun pageBar(fx: Fx) {
             editBar.removeAllViews()
-            fun btn(t: String, color: Int, bg: Int, click: () -> Unit) = TextView(activity).apply {
+            Theme.unclip(editBar)
+            fun btn(t: String, color: Int, bg: android.graphics.drawable.Drawable?, click: () -> Unit) = TextView(activity).apply {
                 text = t
                 gravity = Gravity.CENTER
                 typeface = Typeface.DEFAULT_BOLD
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 setTextColor(color)
-                setBackgroundColor(bg)
+                background = bg
                 setPadding(dp(12), 0, dp(12), 0)
                 setOnClickListener { click() }
             }
-            editBar.addView(btn("‹ Tiles", pink, Color.TRANSPARENT) { open("") }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)))
-            editBar.addView(btn(if (listOpen) "« Hide list" else "☰ Effects", Theme.text, if (listOpen) Theme.deep else Theme.plane3) {
+            editBar.addView(btn("‹ Tiles", pink, null) { open("") }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)))
+            editBar.addView(btn(if (listOpen) "« Hide list" else "☰ Effects", if (listOpen) Theme.onPink else Theme.text, Theme.choice(listOpen, dp(8).toFloat(), dp(1).toFloat() * 1.5f, dp(2).toFloat())) {
                 listOpen = !listOpen
                 rebuild()
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)).apply { leftMargin = dp(4) })
             editBar.addView(View(activity), LinearLayout.LayoutParams(0, 1, 1f))
             if (fx.id != "Color") {
-                val sw = btn("", Color.WHITE, Theme.plane3) { flip(fx) }
+                val sw = btn("", Color.WHITE, null) { flip(fx) }
                 fun upd() {
                     val on = used(fx.id)
                     sw.text = if (on) "ON" else "OFF"
-                    sw.setBackgroundColor(if (on) Theme.crimson else Theme.plane3)
+                    sw.setTextColor(if (on) Theme.onPink else Theme.muted)
+                    sw.background = Theme.choice(on, dp(8).toFloat(), dp(1).toFloat() * 1.5f, dp(2).toFloat())
                 }
                 rowUpd["page"] = { upd() }
                 upd()
@@ -1610,7 +1600,7 @@ class NameStyleEditor(
             addView(editBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)).apply { leftMargin = -dp(14); rightMargin = -dp(14) })
             val pages = android.widget.FrameLayout(activity).apply {
                 addView(mainScroll, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-                addView(drawer, android.widget.FrameLayout.LayoutParams(dp(190), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START))
+                addView(drawer, android.widget.FrameLayout.LayoutParams(dp(200), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START))
             }
             Theme.unclip(mainScroll)
             addView(pages, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { leftMargin = -dp(14); rightMargin = -dp(14) })
