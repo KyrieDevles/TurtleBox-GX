@@ -33,7 +33,7 @@ class Spread(val whenExpr: String, val shared: List<String>, mainLabel: String, 
      * `<flip>`: a double-sided card. The main card is the front and the one extra card the back; only one shows at a
      * time, and a button and a swipe turn it over. The values are as written and may be `{{names}}`.
      */
-    class Flip(val style: String = "", val drag: String = "", val spin: String = "", val time: String = "") {
+    class Flip(val style: String = "", val drag: String = "", val spin: String = "", val time: String = "", val revolution: String = "") {
         /** "turn", "lift" (the default) or "dip". */
         fun styleFor(ctx: Ctx): String = ctx.sub(style).trim().lowercase().takeIf { it == "turn" || it == "dip" } ?: "lift"
 
@@ -48,6 +48,9 @@ class Spread(val whenExpr: String, val shared: List<String>, mainLabel: String, 
 
         /** `spin="swap"`: a flicked card always stops on the side opposite the one it was flicked from. */
         fun swapFor(ctx: Ctx): Boolean = ctx.sub(spin).trim().lowercase() == "swap"
+
+        /** `revolution="5"`: how many full turns a flicked spin makes; 0 (left out) goes by the flick. */
+        fun revolutionsFor(ctx: Ctx): Int = ctx.sub(revolution).trim().toIntOrNull()?.coerceIn(0, 20) ?: 0
 
         /** How long one flip takes, in ms. */
         fun timeFor(ctx: Ctx): Int = ctx.sub(time).trim().toIntOrNull()?.coerceIn(100, 3000) ?: 600

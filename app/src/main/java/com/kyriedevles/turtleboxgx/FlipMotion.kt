@@ -16,7 +16,7 @@ import kotlin.math.roundToInt
  * 0 is that side, 180 the other one. [done] is told whether it came to rest on the other side.
  */
 class FlipMotion(private val redraw: () -> Unit, private val done: (turned: Boolean) -> Unit) {
-    class Setup(val other: Bitmap, val style: String, val drag: Boolean, val free: Boolean, val random: Boolean, val swap: Boolean, val time: Int)
+    class Setup(val other: Bitmap, val style: String, val drag: Boolean, val free: Boolean, val random: Boolean, val swap: Boolean, val revolutions: Int, val time: Int)
 
     var angle = 0f
         private set
@@ -50,11 +50,12 @@ class FlipMotion(private val redraw: () -> Unit, private val done: (turned: Bool
     /**
      * The finger let go, turning at [speed] degrees per ms. A flick carries the card on to the side it is heading
      * for, or with [free] keeps it spinning ([random] adds chance to where it stops); a slow release settles on the
-     * nearer side. With [swap] a flick ends on the side opposite the one facing at [from], where the touch began.
+     * nearer side. With [swap] a flick ends on the side opposite the one facing at [from], where the touch began. With [revolutions]
+     * a spin makes that many full turns, however hard the flick.
      */
-    fun release(speed: Float, free: Boolean, random: Boolean, swap: Boolean, from: Float, time: Int) {
+    fun release(speed: Float, free: Boolean, random: Boolean, swap: Boolean, revolutions: Int, from: Float, time: Int) {
         val flick = abs(speed) > FLICK
-        if (flick && free) return spin(speed, random, if (swap) (from / 180f).roundToInt() else null)
+        if (flick && free) return spin(speed, random, swap, revolutions, (from / 180f).roundToInt())
         val half = angle / 180f
         val to = if (!flick) half.roundToInt() else if (speed > 0f) ceil(half).toInt() else floor(half).toInt()
         settle(to * 180f, time)
@@ -67,13 +68,22 @@ class FlipMotion(private val redraw: () -> Unit, private val done: (turned: Bool
         run(to, ms, Interpolator { k -> 1f - (1f - k) * (1f - k) * (1f - k) })
     }
 
-    private fun spin(speed: Float, random: Boolean, leaving: Int?) {
+    private fun spin(speed: Float, random: Boolean, swap: Boolean, revolutions: Int, side: Int) {
         val v = (abs(speed) * 1.4f).coerceIn(0.6f, 3f)
         val extra = if (random) Math.random().toFloat() * 4f else 0f
         // Without chance, the harder the flick the more half turns.
         val halves = maxOf(if (random) 2 else 1, (v * (if (random) 3f else 4f) + extra).roundToInt())
-        val to = landing((angle / 180f).roundToInt(), halves, if (speed > 0f) 1 else -1, leaving) * 180f
-        val ms = (4f * abs(to - angle) / v).toLong().coerceAtMost(6000L)
+        val direction = if (speed > 0f) 1 else -1
+        val leaving = if (swap) side else null
+        val end = if (revolutions > 0) {
+            // Counted from the side flicked from; a random spin may add the half turn that changes sides.
+            val half = if (random && Math.random() < 0.5) 1 else 0
+            landing(side, revolutions * 2 + half, direction, leaving)
+        } else {
+            landing((angle / 180f).roundToInt(), halves, direction, leaving)
+        }
+        val to = end * 180f
+        val ms = (4f * abs(to - angle) / v).toLong().coerceAtMost(if (revolutions > 3) 10000L else 6000L)
         // Starts at the finger's speed and slows to a stop.
         run(to, ms, Interpolator { k -> 1f - (1f - k) * (1f - k) * (1f - k) * (1f - k) })
         spinning = anim != null

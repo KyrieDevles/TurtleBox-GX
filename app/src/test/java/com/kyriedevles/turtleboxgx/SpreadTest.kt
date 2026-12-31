@@ -160,6 +160,11 @@ class SpreadTest {
             assertEquals(1, Math.floorMod(to - leaving, 2))
         }
         assertEquals(4, FlipMotion.landing(0, 4, 1, null))
+        // Five revolutions are ten half turns, and one more to end on the other side.
+        assertEquals(10, FlipMotion.landing(0, 10, 1, null))
+        assertEquals(11, FlipMotion.landing(0, 10, 1, 0))
+        assertEquals(5, Spread.Flip(revolution = "5").revolutionsFor(Ctx(l, values)))
+        assertEquals(0, swap.revolutionsFor(Ctx(l, values)))
         val back = s.view(l, s.cards[1], values)
         assertEquals("Dragon", Ctx(l, back).value("cardname"))
         back["cardname"] = "Root"

@@ -195,6 +195,7 @@ object LayoutParser {
                             spreadFlip = if (n != "flip") null else Spread.Flip(
                                 p.getAttributeValue(null, "style") ?: "", p.getAttributeValue(null, "drag") ?: "",
                                 p.getAttributeValue(null, "spin") ?: "", p.getAttributeValue(null, "time") ?: "",
+                                p.getAttributeValue(null, "revolution") ?: "",
                             )
                             spreadWhen = p.getAttributeValue(null, "when") ?: ""
                             spreadShared = (p.getAttributeValue(null, "shared") ?: "").split(',', ' ').map { it.trim() }.filter { it.isNotEmpty() }

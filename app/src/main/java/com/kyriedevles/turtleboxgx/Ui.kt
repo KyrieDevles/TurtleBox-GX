@@ -315,7 +315,7 @@ class CardView(context: Context) : View(context) {
     private fun showOtherSide() {
         val f = flip ?: return
         val front = bitmap ?: return
-        flip = FlipMotion.Setup(front, f.style, f.drag, f.free, f.random, f.swap, f.time)
+        flip = FlipMotion.Setup(front, f.style, f.drag, f.free, f.random, f.swap, f.revolutions, f.time)
         bitmap = f.other
         onFlipped?.invoke()
     }
@@ -412,7 +412,7 @@ class CardView(context: Context) : View(context) {
                 val mine = swiping || caught
                 if (swiping && ev.actionMasked == MotionEvent.ACTION_UP) {
                     tracker.computeCurrentVelocity(1)
-                    motion.release(tracker.xVelocity / span * 180f, f.free, f.random, f.swap, swipeFrom, f.time)
+                    motion.release(tracker.xVelocity / span * 180f, f.free, f.random, f.swap, f.revolutions, swipeFrom, f.time)
                 } else if (mine) {
                     motion.settle(f.time)
                 }
