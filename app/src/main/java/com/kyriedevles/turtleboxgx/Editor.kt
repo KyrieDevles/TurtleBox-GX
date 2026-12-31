@@ -1480,20 +1480,24 @@ class Editor(
             onTop?.invoke(screenH - h0)
             dlg.window?.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             dlg.window?.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
-            dlg.window?.setGravity(android.view.Gravity.BOTTOM)
-            dlg.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, h0)
+            Side.dock(dlg, fit = onTop) {
+                val h = if (dockH > 0) dockH else (activity.resources.displayMetrics.heightPixels * 0.5f).toInt()
+                dlg.window?.setGravity(android.view.Gravity.BOTTOM)
+                dlg.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, h)
+            }
             var startY = 0f
             var startH = 0
             val dragWin = dlg.window
             val drag = View.OnTouchListener { _, ev ->
+                if (Side.land(activity)) return@OnTouchListener true
                 when (ev.actionMasked) {
                     android.view.MotionEvent.ACTION_DOWN -> { startY = ev.rawY; startH = dragWin?.decorView?.height ?: h0 }
                     android.view.MotionEvent.ACTION_MOVE -> {
-                        val h = (startH + (startY - ev.rawY)).toInt().coerceIn(dp(190), (screenH * 0.94f).toInt())
+                        val h = (startH + (startY - ev.rawY)).toInt().coerceIn(dp(190), (activity.resources.displayMetrics.heightPixels * 0.94f).toInt())
                         dockH = h
                         dragWin?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, h)
                     }
-                    android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> onTop?.invoke(screenH - dockH)
+                    android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> onTop?.invoke(activity.resources.displayMetrics.heightPixels - dockH)
                 }
                 true
             }
@@ -1670,7 +1674,7 @@ class Editor(
         // Docked at the bottom without dimming, so the card stays visible while arrows change.
         dlg.window?.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         dlg.window?.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
-        dlg.window?.setGravity(Gravity.BOTTOM)
+        Side.dock(dlg, fill = false) { dlg.window?.setGravity(Gravity.BOTTOM) }
         style(dlg)
     }
 
@@ -1914,11 +1918,14 @@ class Editor(
         }
         dlg.show()
         val w = dlg.window
-        if (fields.size > 3) w?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, (activity.resources.displayMetrics.heightPixels * 0.45f).toInt())
         w?.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
         w?.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
         w?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN)
-        w?.setGravity(Gravity.BOTTOM)
+        Side.dock(dlg, fill = fields.size > 3, fit = onTop) {
+            if (fields.size > 3) w?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, (activity.resources.displayMetrics.heightPixels * 0.45f).toInt())
+            else w?.setLayout(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            w?.setGravity(Gravity.BOTTOM)
+        }
         style(dlg)
         // Fit the card above the panel where it opens (dragging the panel afterwards leaves the card as it is).
         w?.decorView?.post {

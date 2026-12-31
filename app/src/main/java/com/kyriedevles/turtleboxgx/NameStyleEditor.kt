@@ -1636,11 +1636,14 @@ class NameStyleEditor(
         cancelTv.setOnClickListener { dlg.dismiss() }
         dlg.show()
         val w = dlg.window
-        w?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, panelH)
         w?.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
         w?.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
         w?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN)
-        w?.setGravity(Gravity.BOTTOM)
+        Side.dock(dlg, fit = onTop) {
+            val h = if (lastH > 0) lastH else (activity.resources.displayMetrics.heightPixels * 0.6f).toInt()
+            w?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, h)
+            w?.setGravity(Gravity.BOTTOM)
+        }
         w?.setBackgroundDrawable(Theme.dialog(dp(22).toFloat(), dp(4).toFloat(), dp(52).toFloat()))
         // Fit the card above the panel, when it opens and while it is dragged.
         var bottom = 0
@@ -1653,13 +1656,15 @@ class NameStyleEditor(
         var startY = 0f
         var startH = 0
         val drag = View.OnTouchListener { _, ev ->
+            if (Side.land(activity)) return@OnTouchListener true
             when (ev.actionMasked) {
                 android.view.MotionEvent.ACTION_DOWN -> {
+                    w?.decorView?.let { v -> val loc = IntArray(2); v.getLocationOnScreen(loc); bottom = loc[1] + v.height }
                     startY = ev.rawY
                     startH = w?.decorView?.height ?: panelH
                 }
                 android.view.MotionEvent.ACTION_MOVE -> {
-                    val h = (startH + (startY - ev.rawY)).toInt().coerceIn(dp(190), (screenH * 0.94f).toInt())
+                    val h = (startH + (startY - ev.rawY)).toInt().coerceIn(dp(190), (activity.resources.displayMetrics.heightPixels * 0.94f).toInt())
                     lastH = h
                     w?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, h)
                     if (bottom > 0) onTop?.invoke(bottom - h)

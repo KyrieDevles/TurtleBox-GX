@@ -969,21 +969,26 @@ class LayersPanel(
             clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             // Touches above the panel reach the card (tap parts, pinch to zoom); only Done or Back closes it.
             addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
-            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, h0)
-            setGravity(Gravity.BOTTOM)
+        }
+        Side.dock(d, fit = onTop) {
+            val tall = activity.resources.displayMetrics.heightPixels
+            val h = if (Editor.dockH > 0) Editor.dockH else (tall * 0.6f).toInt()
+            d.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, maxOf(h, minOf(activity.dpx(380), (tall * 0.94f).toInt())))
+            d.window?.setGravity(Gravity.BOTTOM)
         }
         var startY = 0f
         var startH = 0
         val drag = View.OnTouchListener { _, ev ->
+            if (Side.land(activity)) return@OnTouchListener true
             val win = d.window
             when (ev.actionMasked) {
                 android.view.MotionEvent.ACTION_DOWN -> { startY = ev.rawY; startH = win?.decorView?.height ?: h0 }
                 android.view.MotionEvent.ACTION_MOVE -> {
-                    val h = (startH + (startY - ev.rawY)).toInt().coerceIn(minH, (screenH * 0.94f).toInt())
+                    val h = (startH + (startY - ev.rawY)).toInt().coerceIn(minH, (activity.resources.displayMetrics.heightPixels * 0.94f).toInt())
                     Editor.dockH = h
                     win?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, h)
                 }
-                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> onTop(screenH - (win?.decorView?.height ?: h0))
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> onTop(activity.resources.displayMetrics.heightPixels - (win?.decorView?.height ?: h0))
             }
             true
         }
@@ -1237,11 +1242,12 @@ class LayerEditWindow(
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
-            val dm = activity.resources.displayMetrics
-            setLayout((dm.widthPixels * 0.96f).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
-            setGravity(Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
         }
         d.show()
+        Side.dock(d, fill = false, fit = onTop) {
+            d.window?.setLayout((activity.resources.displayMetrics.widthPixels * 0.96f).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+            d.window?.setGravity(Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+        }
         root.post {
             val loc = IntArray(2)
             root.getLocationOnScreen(loc)

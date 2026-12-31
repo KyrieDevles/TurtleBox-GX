@@ -669,22 +669,26 @@ class BuilderPanel(
             clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             // Touches above the panel reach the card (the box, or a tap to pick another part).
             addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
-            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, h0)
-            setGravity(Gravity.BOTTOM)
             setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        }
+        Side.dock(d, fit = onTop) {
+            val h = if (Editor.dockH > 0) Editor.dockH else (activity.resources.displayMetrics.heightPixels * 0.5f).toInt()
+            d.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, h)
+            d.window?.setGravity(Gravity.BOTTOM)
         }
         var startY = 0f
         var startH = 0
         val drag = View.OnTouchListener { _, ev ->
+            if (Side.land(activity)) return@OnTouchListener true
             val win = d.window
             when (ev.actionMasked) {
                 android.view.MotionEvent.ACTION_DOWN -> { startY = ev.rawY; startH = win?.decorView?.height ?: h0 }
                 android.view.MotionEvent.ACTION_MOVE -> {
-                    val h = (startH + (startY - ev.rawY)).toInt().coerceIn(activity.bdp(190), (screenH * 0.94f).toInt())
+                    val h = (startH + (startY - ev.rawY)).toInt().coerceIn(activity.bdp(190), (activity.resources.displayMetrics.heightPixels * 0.94f).toInt())
                     Editor.dockH = h
                     win?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, h)
                 }
-                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> onTop(screenH - (win?.decorView?.height ?: h0))
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> onTop(activity.resources.displayMetrics.heightPixels - (win?.decorView?.height ?: h0))
             }
             true
         }

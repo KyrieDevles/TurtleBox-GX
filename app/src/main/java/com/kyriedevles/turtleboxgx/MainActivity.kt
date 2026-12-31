@@ -52,6 +52,11 @@ class MainActivity : Activity() {
 
     private lateinit var cardView: CardView
     private lateinit var statusLine: TextView
+    private lateinit var screenRoot: LinearLayout
+    private lateinit var topBar: View
+    private lateinit var bottomBar: LinearLayout
+    private lateinit var middle: LinearLayout
+    private lateinit var sideColumn: LinearLayout
     private lateinit var dockOuter: LinearLayout
     private lateinit var dockInner: LinearLayout
     private var dockPage: LinearLayout? = null
@@ -304,13 +309,7 @@ class MainActivity : Activity() {
             onAddText = { builderAddText(panel) },
             onSave = { builderSave() },
             onTop = { topY ->
-                if (topY < 0) {
-                    cardView.insetBottom = 0
-                } else {
-                    val loc = IntArray(2)
-                    cardView.getLocationOnScreen(loc)
-                    cardView.insetBottom = (loc[1] + cardView.height - topY).coerceIn(0, maxOf(0, cardView.height - dp(60)))
-                }
+                fitCardAbove(topY)
                 cardView.invalidate()
             },
             onClosed = { builderClosed() },
@@ -773,7 +772,7 @@ class MainActivity : Activity() {
                 setBackgroundColor(Theme.ground)
             }
         }
-        root.addView(buildTopBar().apply { outlineProvider = null; z = dp(12).toFloat() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(64)))
+        topBar = buildTopBar().apply { outlineProvider = null; z = dp(12).toFloat() }
 
         val content = FrameLayout(this)
         val cardPage = buildCardPage()
@@ -791,9 +790,11 @@ class MainActivity : Activity() {
         content.addView(layoutsPage)
         content.addView(setsPage)
         pages = listOf(cardPage, layoutsPage, setsPage)
-        root.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-
-        root.addView(buildBottomBar(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(60)))
+        screenRoot = root
+        middle = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; addView(content) }
+        sideColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false }
+        bottomBar = buildBottomBar() as LinearLayout
+        arrange()
         Theme.noClip(root)
         setContentView(root)
 
@@ -844,6 +845,78 @@ class MainActivity : Activity() {
         if (tab != 0) { showTab(0); return }
         @Suppress("DEPRECATION")
         super.onBackPressed()
+    }
+
+    /** Turning the phone keeps the screen as it is and only moves its parts (see the manifest's configChanges). */
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (!::screenRoot.isInitialized) return
+        setMagnify(false)
+        arrange()
+        cardView.insetBottom = 0
+        refreshDock(true)
+        Side.turned()
+    }
+
+    private fun View.detach() { (parent as? ViewGroup)?.removeView(this) }
+
+    /**
+     * Upright: header, page, tabs from top to bottom. Landscape: the tabs run down the left, and on the Card page the
+     * card takes the full height with the header and the edit tiles in a column on the right.
+     */
+    private fun arrange() {
+        val land = Side.land(this)
+        val match = ViewGroup.LayoutParams.MATCH_PARENT
+        val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
+        val page = dockPage ?: return
+        val cardArea = cardView.parent as View
+        listOf(topBar, middle, bottomBar, cardSwitch, cardArea, dockOuter, sideColumn).forEach { it.detach() }
+
+        screenRoot.orientation = if (land) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        bottomBar.orientation = if (land) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        for (i in 0 until bottomBar.childCount) {
+            bottomBar.getChildAt(i).layoutParams = if (land) LinearLayout.LayoutParams(match, 0, 1f) else LinearLayout.LayoutParams(0, match, 1f)
+        }
+        val content = middle.getChildAt(middle.childCount - 1)
+        content.layoutParams = LinearLayout.LayoutParams(match, 0, 1f)
+        if (land) {
+            screenRoot.addView(bottomBar, LinearLayout.LayoutParams(dp(64), match))
+            screenRoot.addView(middle, LinearLayout.LayoutParams(0, match, 1f))
+        } else {
+            screenRoot.addView(middle, LinearLayout.LayoutParams(match, 0, 1f))
+            screenRoot.addView(bottomBar, LinearLayout.LayoutParams(match, dp(60)))
+        }
+
+        // A little over half of what is left of the tabs goes to the column; the card only needs its own shape.
+        Side.width = if (land) ((resources.displayMetrics.widthPixels - dp(64)) * 0.55f).toInt() else 0
+        page.orientation = if (land) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        if (land) {
+            page.addView(cardArea, LinearLayout.LayoutParams(0, match, 1f))
+            page.addView(sideColumn, LinearLayout.LayoutParams(Side.width, match))
+            sideColumn.addView(cardSwitch, LinearLayout.LayoutParams(match, wrap))
+            sideColumn.addView(dockOuter, LinearLayout.LayoutParams(match, 0, 1f))
+        } else {
+            page.addView(cardSwitch, LinearLayout.LayoutParams(match, wrap))
+            page.addView(cardArea, LinearLayout.LayoutParams(match, 0, 1f))
+            page.addView(dockOuter, LinearLayout.LayoutParams(match, wrap))
+        }
+        dockChev.visibility = if (land) View.GONE else View.VISIBLE
+        (modeButton.layoutParams as FrameLayout.LayoutParams).rightMargin = dp(if (land) 12 else 56)
+        placeTopBar()
+        applyDockSize(dockMode)
+    }
+
+    /** The header sits over the whole screen, except on the Card page in landscape, where it heads the side column. */
+    private fun placeTopBar() {
+        val land = Side.land(this)
+        val home = when {
+            !land -> screenRoot
+            tab == 0 -> sideColumn
+            else -> middle
+        }
+        if (topBar.parent === home) return
+        topBar.detach()
+        home.addView(topBar, 0, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(if (land) 56 else 64)))
     }
 
     override fun onPause() {
@@ -1070,6 +1143,7 @@ class MainActivity : Activity() {
     private fun showTab(i: Int) {
         if (i != 0) setMagnify(false)
         tab = i
+        placeTopBar()
         pages.forEachIndexed { n, p -> p.visibility = if (n == i) View.VISIBLE else View.GONE }
         tabIcons.forEachIndexed { n, ic -> ic.gradient = n == i }
         tabMarks.forEachIndexed { n, m -> m.visibility = if (n == i) View.VISIBLE else View.INVISIBLE }
@@ -1513,8 +1587,13 @@ class MainActivity : Activity() {
         val cardLp = cardArea.layoutParams as LinearLayout.LayoutParams
         val inner = dockInner.layoutParams as LinearLayout.LayoutParams
         val body = dockBody.layoutParams as LinearLayout.LayoutParams
-        val grid = m == 2
-        if (grid) {
+        // Landscape: the tiles are always the grid, filling the side column.
+        val land = Side.land(this)
+        val grid = land || m == 2
+        if (land) {
+            outer.height = 0
+            outer.weight = 1f
+        } else if (grid) {
             val pageH = (dockPage?.height ?: 0).let { if (it > 0) it else (resources.displayMetrics.heightPixels * 0.8f).toInt() }
             outer.height = if (liveH > 0) liveH else (pageH * prefs.getFloat("dock_frac", 0.5f)).toInt()
             outer.weight = 0f
@@ -1526,7 +1605,7 @@ class MainActivity : Activity() {
         inner.height = if (grid) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT
         body.height = if (grid) 0 else ViewGroup.LayoutParams.WRAP_CONTENT
         body.weight = if (grid) 1f else 0f
-        dockBody.visibility = if (m == 0) View.GONE else View.VISIBLE
+        dockBody.visibility = if (m == 0 && !land) View.GONE else View.VISIBLE
         dockOuter.layoutParams = outer
         cardArea.layoutParams = cardLp
         dockInner.layoutParams = inner
@@ -1537,7 +1616,7 @@ class MainActivity : Activity() {
         if (!::dockInner.isInitialized) return
         refreshModeButton()
         val tiles = dockTiles()
-        val m = mode ?: dockMode
+        val m = if (Side.land(this)) 2 else mode ?: dockMode
         val info = tiles.map { Triple(it, tileStatus(it), menuChanged(it.menu)) }
         val tlabel = templates[selectedTemplate]?.label ?: layout?.styleInfo?.get("label")?.ifBlank { null } ?: "Default"
         val struct = m.toString() + "|" + tlabel + "|" + selectedTemplate + "|" + info.joinToString(";") { "${it.first.menu}/${it.first.label}/${it.first.icon}/${it.first.fromTemplate}" }
@@ -1572,7 +1651,8 @@ class MainActivity : Activity() {
         if (m == 0) {
             tileRefs = emptyList()
         } else if (m == 2) {
-            val cols = maxOf(3, (resources.displayMetrics.widthPixels / resources.displayMetrics.density / 130f).toInt())
+            val wide = if (Side.land(this)) Side.width else resources.displayMetrics.widthPixels
+            val cols = maxOf(3, (wide / resources.displayMetrics.density / 130f).toInt())
             val grid = android.widget.GridLayout(this).apply {
                 columnCount = cols
                 setPadding(dp(10), dp(6), dp(10), dp(10))
@@ -1677,13 +1757,7 @@ class MainActivity : Activity() {
             onTop = { topY ->
                 // Opened or closed: frame outlines show only while it is open (posted, so isOpen is up to date).
                 cardView.post { layout?.let { lo -> state?.let { s -> updateFrameOutlines(lo, s) } } }
-                if (topY < 0) {
-                    cardView.insetBottom = 0
-                } else {
-                    val loc = IntArray(2)
-                    cardView.getLocationOnScreen(loc)
-                    cardView.insetBottom = (loc[1] + cardView.height - topY).coerceIn(0, maxOf(0, cardView.height - dp(60)))
-                }
+                fitCardAbove(topY)
                 cardView.invalidate()
             },
             editEffects = { layer -> editLayerEffects(layer) { openLayers() } },
@@ -1698,7 +1772,8 @@ class MainActivity : Activity() {
 
     /** Draws the card above a bottom panel whose top is at [topY] on screen; -1 gives it the whole area again. */
     private fun fitCardAbove(topY: Int) {
-        if (topY < 0) {
+        // In landscape the menus are beside the card, so it keeps its whole area.
+        if (topY < 0 || Side.land(this)) {
             cardView.insetBottom = 0
         } else {
             val loc = IntArray(2)
@@ -2018,11 +2093,7 @@ class MainActivity : Activity() {
                 }
                 ImageLayers.write(st.values, cur)
             },
-            onTop = { topY ->
-                val loc = IntArray(2)
-                cardView.getLocationOnScreen(loc)
-                cardView.insetBottom = maxOf(0, loc[1] + cardView.height - topY)
-            },
+            onTop = { topY -> fitCardAbove(topY) },
             eraserSource = {
                 if (layer.isText) {
                     toast("The eraser works on image layers.")
@@ -2118,8 +2189,8 @@ class MainActivity : Activity() {
         dlg.window?.apply {
             clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
-            setGravity(Gravity.BOTTOM)
         }
+        Side.dock(dlg, fill = false, fit = { fitCardAbove(it) }) { dlg.window?.setGravity(Gravity.BOTTOM) }
         // Reset puts the box back to the layout's own place and keeps the dialog open.
         dlg.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener {
             st.values.remove(name)
@@ -2130,9 +2201,7 @@ class MainActivity : Activity() {
         dlg.window?.decorView?.post {
             val loc = IntArray(2)
             dlg.window?.decorView?.getLocationOnScreen(loc)
-            val cl = IntArray(2)
-            cardView.getLocationOnScreen(cl)
-            cardView.insetBottom = (cl[1] + cardView.height - loc[1]).coerceIn(0, maxOf(0, cardView.height - dp(60)))
+            fitCardAbove(loc[1])
         }
     }
 
@@ -2205,8 +2274,8 @@ class MainActivity : Activity() {
         dlg.window?.apply {
             clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
-            setGravity(Gravity.BOTTOM)
         }
+        Side.dock(dlg, fill = false, fit = { fitCardAbove(it) }) { dlg.window?.setGravity(Gravity.BOTTOM) }
         // Reset puts the box back to where it was when this opened.
         dlg.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener {
             rect.set(original)
@@ -2217,9 +2286,7 @@ class MainActivity : Activity() {
         dlg.window?.decorView?.post {
             val loc = IntArray(2)
             dlg.window?.decorView?.getLocationOnScreen(loc)
-            val cl = IntArray(2)
-            cardView.getLocationOnScreen(cl)
-            cardView.insetBottom = (cl[1] + cardView.height - loc[1]).coerceIn(0, maxOf(0, cardView.height - dp(60)))
+            fitCardAbove(loc[1])
         }
     }
 
@@ -2322,13 +2389,7 @@ class MainActivity : Activity() {
                 try { a.bitmap(path) } finally { a.close() }
             },
             onTop = { topY ->
-                if (topY < 0) {
-                    cardView.insetBottom = 0
-                } else {
-                    val loc = IntArray(2)
-                    cardView.getLocationOnScreen(loc)
-                    cardView.insetBottom = (loc[1] + cardView.height - topY).coerceIn(0, maxOf(0, cardView.height - dp(60)))
-                }
+                fitCardAbove(topY)
                 cardView.invalidate()
             },
             namePreview = { maps, key ->

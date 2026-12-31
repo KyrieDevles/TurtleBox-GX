@@ -266,6 +266,33 @@ class RenderCheckTest {
      * reporting any error and the times. Its pictures are also tried at a large size (each one swapped for a noisy
      * picture of 623 × 590 and of 2000 × 2000), in case a small copy was sent.
      */
+    /** The main screen upright, turned to landscape, and turned back, to look at the arrangement. */
+    @Test
+    @Config(qualifiers = "w400dp-h800dp-port-xhdpi")
+    fun turnTheScreen() {
+        val c = org.robolectric.Robolectric.buildActivity(MainActivity::class.java).setup()
+        fun snap(file: String) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            val v = c.get().window.decorView
+            val m = c.get().resources.displayMetrics
+            v.measure(
+                android.view.View.MeasureSpec.makeMeasureSpec(m.widthPixels, android.view.View.MeasureSpec.EXACTLY),
+                android.view.View.MeasureSpec.makeMeasureSpec(m.heightPixels, android.view.View.MeasureSpec.EXACTLY),
+            )
+            v.layout(0, 0, m.widthPixels, m.heightPixels)
+            val b = Bitmap.createBitmap(m.widthPixels, m.heightPixels, Bitmap.Config.ARGB_8888)
+            v.draw(android.graphics.Canvas(b))
+            File(out, file).outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        snap("screen-1-portrait.png")
+        org.robolectric.RuntimeEnvironment.setQualifiers("w800dp-h400dp-land-xhdpi")
+        c.configurationChange()
+        snap("screen-2-landscape.png")
+        org.robolectric.RuntimeEnvironment.setQualifiers("w400dp-h800dp-port-xhdpi")
+        c.configurationChange()
+        snap("screen-3-back.png")
+    }
+
     @Test
     fun openAndSaveSet() {
         val setFile = System.getenv("RENDER_SET")?.let(::File)?.takeIf { it.isFile } ?: return
