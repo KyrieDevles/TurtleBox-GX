@@ -188,6 +188,34 @@ class RenderCheckTest {
         println(report)
     }
 
+    /** Opens the Layer Effects panel and every effect section, plain and with every extra choice on, to catch crashes. */
+    @Test
+    fun openEveryEffectSection() {
+        check(xml.isFile) { "RENDER_LAYOUT is not a file: $xml" }
+        val layout = LayoutParser.parse(xml.readText())
+        val activity = org.robolectric.Robolectric.buildActivity(android.app.Activity::class.java).setup().get()
+        val sections = listOf("Color", "Bevel & Emboss", "Emboss", "Outline", "Inner Shadow", "Inner Glow", "Satin", "Colour Overlay", "Gradient", "Pattern", "Glow", "Shadow")
+        val styles = listOf(
+            "custom|fill=#ffffff",
+            "custom|outline=1;olcount=2;olgstops=0|#000000,1|#ffffff;olpattern=Type 1;shadow=1;shang=120;shdist=4;ishadow=1;isang=90;iglow=1;igstops=0|#000000,1|#ffffff;" +
+                "glow=1;glstops=0|#000000,1|#ffffff;grad=1;gcount=2;coverlay=1;cocount=2;pattern=Type 1;bevel=1;bvstyle=stroke;bvcontour=ring;bvtexture=Type 2",
+        )
+        fun all(v: android.view.View): List<android.view.View> =
+            listOf(v) + ((v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).flatMap { all(g.getChildAt(it)) } } ?: emptyList())
+        for (style in styles) {
+            val state = CardState()
+            state.values["namestyle"] = style
+            NameStyleEditor(activity, layout, state, "namestyle", {}, null) {}.show()
+            val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog()
+            for (name in sections) {
+                val title = all(dialog.window!!.decorView).filterIsInstance<android.widget.TextView>().firstOrNull { it.text.toString() == name }
+                checkNotNull(title) { "No section $name" }
+                (title.parent as android.view.View).performClick()
+            }
+            dialog.dismiss()
+        }
+    }
+
     /**
      * RENDER_SET: a saved card set (.msoe-set) to open, draw and save the way the app does (Open set, then Save set),
      * reporting any error and the times. Its pictures are also tried at a large size (each one swapped for a noisy
