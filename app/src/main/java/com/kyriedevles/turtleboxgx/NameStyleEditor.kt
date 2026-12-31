@@ -133,7 +133,10 @@ class NameStyleEditor(
 
     fun show() {
         var st = NameStyle.parse(current())
-        var section = "Color"
+        // The effect whose settings page is open; "" is the tile screen.
+        var section = ""
+        var listOpen = false
+        var addCopyFor = ""
         // Which copy of a repeatable effect (shadows, outlines, inner shadows) is being edited, by its count key.
         val copySel = HashMap<String, Int>()
         var rebuildFwd: () -> Unit = {}
@@ -161,19 +164,27 @@ class NameStyleEditor(
 
         fun fmtN(v: Float, int: Boolean) = if (int) Math.round(v).toString() else String.format(java.util.Locale.US, "%.2f", v).trimEnd('0').trimEnd('.')
 
+        fun valueBox(t: String) = TextView(activity).apply {
+            text = t
+            setTextColor(pink)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            gravity = Gravity.CENTER
+            setSingleLine(true)
+            background = GradientDrawable().apply { setColor(Theme.nav); setStroke(dp(1), Color.parseColor("#3a2a34")) }
+        }
+
         fun slider(name: String, k: String, lo: Float, hi: Float, def: Float, int: Boolean = false) {
             val start = st.v[k]?.toFloatOrNull() ?: def
-            val head = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            head.addView(label(name), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            val val_ = TextView(activity).apply { text = fmtN(start, int); setTextColor(pink); typeface = Typeface.DEFAULT_BOLD }
-            head.addView(val_)
-            cur.addView(head)
+            cur.addView(label(name))
+            val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            val val_ = valueBox(fmtN(start, int))
             val steps = 200
             val bar = SeekBar(activity).apply {
                 max = steps
                 progress = ((start - lo) / (hi - lo) * steps).toInt().coerceIn(0, steps)
-                progressTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#ff1493"))
-                thumbTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+                progressTintList = android.content.res.ColorStateList.valueOf(Theme.hot)
+                thumbTintList = android.content.res.ColorStateList.valueOf(Theme.hot)
             }
             bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
@@ -187,7 +198,9 @@ class NameStyleEditor(
                 override fun onStartTrackingTouch(s: SeekBar?) {}
                 override fun onStopTrackingTouch(s: SeekBar?) {}
             })
-            cur.addView(bar)
+            row.addView(bar, LinearLayout.LayoutParams(0, dp(34), 1f))
+            row.addView(val_, LinearLayout.LayoutParams(dp(54), dp(28)))
+            cur.addView(row)
         }
 
         fun colorPicker(title: String?, k: String, def: String, full: Boolean) {
@@ -260,25 +273,36 @@ class NameStyleEditor(
             return bar
         }
 
-        fun dial(title: String, k: String, def: Int, parent: LinearLayout = cur, size: Int = 150) {
-            parent.addView(label(title))
-            val d = DialView(activity) { a -> setV(k, a.toString()) }
+        /** An angle: a small dial, a slider and the value. 0° points up, clockwise, as the dial draws it. */
+        fun angle(title: String, k: String, def: Int) {
+            cur = card(null)
+            cur.addView(label(title))
+            val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            val d = DialView(activity) { a -> setV(k, (((a % 360) + 360) % 360).toString()) }
             d.angle = st.v[k]?.toFloatOrNull()?.toInt() ?: def
-            val txt = TextView(activity).apply { setTextColor(pink); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f); setSingleLine(true) }
-            fun upd() { txt.text = "${d.angle}°" }
-            val bar = joined(
-                segBtn("−", pink) { d.angle = d.angle - 1; setV(k, d.angle.toString()); upd() } to 1f,
-                txt to 2f,
-                segBtn("+", pink) { d.angle = d.angle + 1; setV(k, d.angle.toString()); upd() } to 1f,
-            )
-            val side = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(16), 0, 0, 0) }
-            side.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)))
-            val rowD = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            rowD.addView(d, LinearLayout.LayoutParams(dp(size), dp(size)))
-            rowD.addView(side, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            parent.addView(rowD)
-            upd()
-            d.setOnTouchListener { _, ev -> val r = d.onTouchEvent(ev); upd(); r }
+            val txt = valueBox("${d.angle}°")
+            val bar = SeekBar(activity).apply {
+                max = 359
+                progress = d.angle
+                progressTintList = android.content.res.ColorStateList.valueOf(Theme.hot)
+                thumbTintList = android.content.res.ColorStateList.valueOf(Theme.hot)
+            }
+            bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
+                    if (!fromUser) return
+                    d.angle = p
+                    txt.text = "${p}°"
+                    setV(k, p.toString())
+                }
+
+                override fun onStartTrackingTouch(s: SeekBar?) {}
+                override fun onStopTrackingTouch(s: SeekBar?) {}
+            })
+            d.setOnTouchListener { _, ev -> val r = d.onTouchEvent(ev); txt.text = "${d.angle}°"; bar.progress = d.angle; r }
+            row.addView(d, LinearLayout.LayoutParams(dp(56), dp(56)))
+            row.addView(bar, LinearLayout.LayoutParams(0, dp(34), 1f))
+            row.addView(txt, LinearLayout.LayoutParams(dp(54), dp(28)))
+            cur.addView(row)
         }
 
         /** A button that imports a file from the phone into the card and then uses it. */
@@ -515,25 +539,7 @@ class NameStyleEditor(
             c1.addView(btnRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38)).apply { topMargin = dp(10) })
 
             // Card 2: direction
-            if (angleKey != null) {
-                val c2 = card("Direction")
-                val dRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-                val d = DialView(activity) { a -> setV(angleKey, a.toString()) }
-                d.angle = st.v[angleKey]?.toFloatOrNull()?.toInt() ?: 0
-                dRow.addView(d, LinearLayout.LayoutParams(dp(76), dp(76)))
-                val dCol = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, 0, 0) }
-                val deg = TextView(activity).apply { setTextColor(pink); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f); setSingleLine(true) }
-                fun upd() { deg.text = "${d.angle}°" }
-                fun setAng(a: Int) { d.angle = a; setV(angleKey, d.angle.toString()); upd() }
-                val chips = joined(*listOf(0, 90, 180, 270).map { a -> segBtn("$a°", pink) { setAng(a) } to 1f }.toTypedArray())
-                dCol.addView(chips, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)))
-                val stepRow = joined(segBtn("−", pink) { setAng(d.angle - 1) } to 1f, deg to 2f, segBtn("+", pink) { setAng(d.angle + 1) } to 1f)
-                dCol.addView(stepRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)).apply { topMargin = dp(10) })
-                dRow.addView(dCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                d.setOnTouchListener { _, ev -> val r = d.onTouchEvent(ev); upd(); r }
-                upd()
-                c2.addView(dRow)
-            }
+            if (angleKey != null) angle("Direction", angleKey, 0)
 
             // Card 3: colour of the selected stop
             val c3 = card("Stop colour")
@@ -548,10 +554,20 @@ class NameStyleEditor(
          * Returns the key suffix of the copy being edited.
          */
         fun copyBar(countKey: String, keys: List<String>): String {
-            val n = (st.v[countKey]?.toIntOrNull() ?: 1).coerceIn(1, NameFx.MAX_COPIES)
-            val sel = (copySel[countKey] ?: 0).coerceIn(0, n - 1)
-            copySel[countKey] = sel
+            var n = (st.v[countKey]?.toIntOrNull() ?: 1).coerceIn(1, NameFx.MAX_COPIES)
+            var sel = (copySel[countKey] ?: 0).coerceIn(0, n - 1)
             fun sfx(i: Int) = if (i == 0) "" else (i + 1).toString()
+            fun add() {
+                if (n >= NameFx.MAX_COPIES) return
+                for (k in keys) st.v[k + sfx(sel)]?.let { st.v[k + sfx(n)] = it }
+                st.v[countKey] = (n + 1).toString()
+                sel = n
+                n += 1
+                commit()
+            }
+            // The effect list's "+" asks for a copy before the page is drawn.
+            if (addCopyFor == section) { addCopyFor = ""; add() }
+            copySel[countKey] = sel
             fun move(a: Int, b: Int) {
                 for (k in keys) {
                     val va = st.v[k + sfx(a)]
@@ -560,65 +576,100 @@ class NameStyleEditor(
                     if (va == null) st.v.remove(k + sfx(b)) else st.v[k + sfx(b)] = va
                 }
             }
-            val c = card("Copies · the first is drawn on top")
-            val parts = ArrayList<Pair<View, Float>>()
-            for (i in 0 until n) parts.add(segBtn(if (i == sel) "● ${i + 1}" else "${i + 1}", if (i == sel) hot else pink) {
-                copySel[countKey] = i
-                rebuildFwd()
-            } to 1f)
-            if (n < NameFx.MAX_COPIES) parts.add(segBtn("+ Add", pink) {
-                for (k in keys) st.v[k + sfx(sel)]?.let { st.v[k + sfx(n)] = it }
-                st.v[countKey] = (n + 1).toString()
-                copySel[countKey] = n
-                commit()
-                rebuildFwd()
-            } to 1.4f)
-            c.addView(joined(*parts.toTypedArray()), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)))
-            if (n > 1) {
-                val tools = joined(
-                    segBtn("Move up", pink) {
-                        if (sel > 0) { move(sel, sel - 1); copySel[countKey] = sel - 1; commit(); rebuildFwd() }
-                    } to 1f,
-                    segBtn("Move down", pink) {
-                        if (sel < n - 1) { move(sel, sel + 1); copySel[countKey] = sel + 1; commit(); rebuildFwd() }
-                    } to 1f,
-                    segBtn("Remove", pink) {
-                        for (i in sel until n - 1) move(i, i + 1)
-                        for (k in keys) st.v.remove(k + sfx(n - 1))
-                        st.v[countKey] = (n - 1).toString()
-                        copySel[countKey] = minOf(sel, n - 2)
-                        commit()
-                        rebuildFwd()
-                    } to 1f,
-                )
-                c.addView(tools, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)).apply { topMargin = dp(8) })
+            val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            row.addView(label("COPY").apply { setPadding(0, 0, dp(8), 0) })
+            fun btn(t: String, on: Boolean, desc: String, click: () -> Unit) {
+                row.addView(TextView(activity).apply {
+                    text = t
+                    contentDescription = desc
+                    gravity = Gravity.CENTER
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                    setTextColor(if (on) Color.WHITE else pink)
+                    setBackgroundColor(if (on) Theme.crimson else Theme.plane3)
+                    setOnClickListener { click() }
+                }, LinearLayout.LayoutParams(dp(30), dp(36)).apply { rightMargin = dp(3) })
             }
+            for (i in 0 until n) btn("${i + 1}", i == sel, "Copy ${i + 1}") { copySel[countKey] = i; rebuildFwd() }
+            if (n < NameFx.MAX_COPIES) btn("+", false, "Add a copy") { add(); copySel[countKey] = sel; rebuildFwd() }
+            row.addView(View(activity), LinearLayout.LayoutParams(0, 1, 1f))
+            if (n > 1) {
+                btn("↑", false, "Move copy up") { if (sel > 0) { move(sel, sel - 1); copySel[countKey] = sel - 1; commit(); rebuildFwd() } }
+                btn("↓", false, "Move copy down") { if (sel < n - 1) { move(sel, sel + 1); copySel[countKey] = sel + 1; commit(); rebuildFwd() } }
+                btn("✕", false, "Remove copy") {
+                    for (i in sel until n - 1) move(i, i + 1)
+                    for (k in keys) st.v.remove(k + sfx(n - 1))
+                    st.v[countKey] = (n - 1).toString()
+                    copySel[countKey] = minOf(sel, n - 2)
+                    commit()
+                    rebuildFwd()
+                }
+            }
+            host.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(4) })
+            if (n > 1) host.addView(label("The first copy is drawn on top."))
             return sfx(sel)
         }
 
-        /** A row of choices (one value of [k]) in a card. */
-        fun choice(title: String?, k: String, opts: List<Pair<String, String>>, def: String) {
-            cur = card(title)
-            val now = st.v[k] ?: def
-            val parts = opts.map { (label, v) ->
-                segBtn(if (v == now) "● $label" else label, if (v == now) hot else pink) { setV(k, v); rebuildFwd() } to 1f
-            }
-            cur.addView(joined(*parts.toTypedArray()), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)))
-        }
-
-        /** A row that opens a list: the value of [k] out of [opts] (value to label). */
+        /** A drop-down: the value of [k] out of [opts] (value to label). */
         fun listRow(title: String, k: String, opts: List<Pair<String, String>>, def: String) {
             val now = st.v[k] ?: def
             val name = opts.firstOrNull { it.first == now }?.second ?: now
             cur = card(null)
-            cur.addView(joined(segBtn("$title: $name  ▾", pink) {
-                ThemedBuilder(activity).setTitle(title)
-                    .setSingleChoiceItems(opts.map { it.second }.toTypedArray(), opts.indexOfFirst { it.first == now }) { d, i ->
-                        setV(k, opts[i].first)
-                        d.dismiss()
-                        rebuildFwd()
-                    }.setNegativeButton("Cancel", null).show()
-            } to 1f), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)))
+            cur.addView(label(title))
+            val field = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(10), 0, dp(10), 0)
+                background = GradientDrawable().apply { setColor(Theme.nav); setStroke(dp(1), Color.parseColor("#3a2a34")) }
+                contentDescription = title
+                setOnClickListener {
+                    ThemedBuilder(activity).setTitle(title)
+                        .setSingleChoiceItems(opts.map { it.second }.toTypedArray(), opts.indexOfFirst { it.first == now }) { d, i ->
+                            setV(k, opts[i].first)
+                            d.dismiss()
+                            rebuildFwd()
+                        }.setNegativeButton("Cancel", null).show()
+                }
+            }
+            field.addView(TextView(activity).apply { text = name; setTextColor(Theme.text); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f); setSingleLine(true) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            field.addView(TextView(activity).apply { text = "▾"; setTextColor(pink) })
+            cur.addView(field, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38)))
+        }
+
+        /** A drop-down whose options are given as label to value. */
+        fun choice(title: String, k: String, opts: List<Pair<String, String>>, def: String) =
+            listRow(title, k, opts.map { it.second to it.first }, def)
+
+        fun tickBox(on: Boolean) = TextView(activity).apply {
+            text = if (on) "✓" else ""
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            typeface = Typeface.DEFAULT_BOLD
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(Theme.onPink)
+            background = GradientDrawable().apply { setColor(if (on) pink else Color.TRANSPARENT); setStroke(dp(1), pink) }
+        }
+
+        /** An on / off setting stored as "1" / "0". */
+        fun check(title: String, k: String, def: String) {
+            val on = (st.v[k] ?: def) == "1"
+            cur = card(null)
+            val row = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setOnClickListener { setV(k, if (on) "0" else "1"); rebuildFwd() }
+            }
+            row.addView(tickBox(on), LinearLayout.LayoutParams(dp(18), dp(18)).apply { rightMargin = dp(10) })
+            row.addView(TextView(activity).apply { text = title; setTextColor(Theme.text); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f) })
+            cur.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38)))
+        }
+
+        /** A group heading on a settings page (Structure, Quality…). */
+        fun group(t: String) {
+            val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            row.addView(TextView(activity).apply { text = t.uppercase(); setTextColor(Theme.label); typeface = Typeface.DEFAULT_BOLD; setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f); letterSpacing = 0.25f })
+            row.addView(View(activity).apply { setBackgroundColor(Color.parseColor("#3a2a34")) }, LinearLayout.LayoutParams(0, dp(1), 1f).apply { leftMargin = dp(8) })
+            host.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10); bottomMargin = dp(2) })
         }
 
         fun blendRow(k: String, def: String = "normal", title: String = "Blend mode") =
@@ -645,7 +696,7 @@ class NameStyleEditor(
                 } to 1f,
             ), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)))
             if (polar) {
-                cur = card(null); dial("Angle", "${prefix}ang$sf", 120, cur, 130)
+                angle("Angle", "${prefix}ang$sf", 120)
                 number("Distance", "${prefix}dist$sf", 0f, 60f, 5f, false)
             } else {
                 cur = card("Position"); pad(range, "${prefix}x$sf", "${prefix}y$sf")
@@ -681,124 +732,142 @@ class NameStyleEditor(
 
         fun sectionBody() {
             when (section) {
-                "Color" -> { cur = card(null); colorPicker(null, "fill", "#000000", true) }
+                "Color" -> { group("Fill"); cur = card(null); colorPicker(null, "fill", "#000000", true) }
                 "Shadow" -> {
-                    header("Has Shadow?", "shadow")
                     val sf = copyBar("shcount", listOf("shx", "shy", "shblur", "shcolor", "shspread", "shopacity", "shblend", "shang", "shdist", "shcontour", "shnoise"))
+                    group("Structure")
                     blendRow("shblend$sf")
-                    position("sh", sf, 15)
-                    number("Size (blur)", "shblur$sf", 0f, 40f, 0f, false)
-                    number("Spread", "shspread$sf", 0f, 20f, 0f, false)
+                    cur = card(null); colorPicker("Colour", "shcolor$sf", "#000000", false)
                     number("Opacity %", "shopacity$sf", 0f, 100f, 100f)
+                    position("sh", sf, 15)
+                    number("Spread", "shspread$sf", 0f, 20f, 0f, false)
+                    number("Size (blur)", "shblur$sf", 0f, 40f, 0f, false)
+                    group("Quality")
                     contourRow("shcontour$sf")
                     number("Noise %", "shnoise$sf", 0f, 100f, 0f)
-                    cur = card("Shadow colour"); colorPicker(null, "shcolor$sf", "#000000", false)
                 }
                 "Inner Shadow" -> {
                     val sf = copyBar("iscount", listOf("isx", "isy", "isblur", "iscolor", "isopacity", "isblend", "isang", "isdist", "ischoke", "iscontour", "isnoise"))
+                    group("Structure")
                     blendRow("isblend$sf")
-                    position("is", sf, 10)
-                    number("Size (blur)", "isblur$sf", 0f, 40f, 4f, false)
-                    number("Choke %", "ischoke$sf", 0f, 100f, 0f)
+                    cur = card(null); colorPicker("Colour", "iscolor$sf", "#000000", false)
                     number("Opacity %", "isopacity$sf", 0f, 100f, 75f)
+                    position("is", sf, 10)
+                    number("Choke %", "ischoke$sf", 0f, 100f, 0f)
+                    number("Size (blur)", "isblur$sf", 0f, 40f, 4f, false)
+                    group("Quality")
                     contourRow("iscontour$sf")
                     number("Noise %", "isnoise$sf", 0f, 100f, 0f)
-                    cur = card("Shadow colour"); colorPicker(null, "iscolor$sf", "#000000", false)
                 }
                 "Inner Glow" -> {
+                    group("Structure")
                     blendRow("igblend")
-                    choice("Source", "igsource", listOf("Edge" to "edge", "Centre" to "center"), "edge")
-                    choice("Technique", "igtech", listOf("Softer" to "softer", "Precise" to "precise"), "softer")
-                    number("Size", "igblur", 0f, 60f, 6f, false)
-                    number("Choke %", "igchoke", 0f, 100f, 0f)
                     number("Opacity %", "igopacity", 0f, 100f, 75f)
+                    number("Noise %", "ignoise", 0f, 100f, 0f)
+                    val grad = gradientChoice("igstops")
+                    if (grad) gradientUi("igstops", null) else { cur = card(null); colorPicker("Colour", "igcolor", "#ffffff", false) }
+                    group("Elements")
+                    choice("Technique", "igtech", listOf("Softer" to "softer", "Precise" to "precise"), "softer")
+                    choice("Source", "igsource", listOf("Edge" to "edge", "Centre" to "center"), "edge")
+                    number("Choke %", "igchoke", 0f, 100f, 0f)
+                    number("Size", "igblur", 0f, 60f, 6f, false)
+                    group("Quality")
                     contourRow("igcontour")
                     number("Range %", "igrange", 1f, 100f, 100f)
-                    number("Noise %", "ignoise", 0f, 100f, 0f)
-                    if (gradientChoice("igstops")) {
-                        gradientUi("igstops", null)
-                        number("Jitter %", "igjitter", 0f, 100f, 0f)
-                    } else {
-                        cur = card("Glow colour"); colorPicker(null, "igcolor", "#ffffff", false)
-                    }
+                    if (grad) number("Jitter %", "igjitter", 0f, 100f, 0f)
                 }
                 "Outline" -> {
-                    header("Has Outline?", "outline")
                     val sf = copyBar("olcount", listOf("olw", "olx", "oly", "olcolor", "olpos", "olopacity", "olblend", "olgstops", "olgstyle", "olgangle", "olgscale", "olgrev", "olpattern", "olpscale"))
-                    blendRow("olblend$sf")
-                    choice("Stroke position", "olpos$sf", listOf("Outside" to "out", "Inside" to "in", "Centre" to "center"), "out")
-                    cur = card("Offset"); pad(10, "olx$sf", "oly$sf")
+                    group("Structure")
                     number("Thickness", "olw$sf", 0f, 60f, 0f, false)
+                    choice("Position", "olpos$sf", listOf("Outside" to "out", "Inside" to "in", "Centre" to "center"), "out")
+                    blendRow("olblend$sf")
                     number("Opacity %", "olopacity$sf", 0f, 100f, 100f)
+                    cur = card(null); cur.addView(label("Offset")); pad(10, "olx$sf", "oly$sf")
+                    group("Fill type")
+                    if (gradientChoice("olgstops$sf")) {
+                        gradientUi("olgstops$sf", "olgangle$sf")
+                        listRow("Gradient style", "olgstyle$sf", gradientStyles, "linear")
+                        number("Gradient scale %", "olgscale$sf", 10f, 200f, 100f)
+                        check("Reverse", "olgrev$sf", "0")
+                    } else {
+                        cur = card(null); colorPicker("Colour", "olcolor$sf", "#000000", false)
+                    }
                     listRow("Pattern fill", "olpattern$sf", patternNames(), "")
                     if (!st.v["olpattern$sf"].isNullOrEmpty()) number("Pattern scale %", "olpscale$sf", 10f, 400f, 100f)
-                    if (gradientChoice("olgstops$sf")) {
-                        listRow("Gradient style", "olgstyle$sf", gradientStyles, "linear")
-                        choice("Reverse", "olgrev$sf", offOn, "0")
-                        number("Gradient scale %", "olgscale$sf", 10f, 200f, 100f)
-                        gradientUi("olgstops$sf", "olgangle$sf")
-                    } else {
-                        cur = card("Outline colour"); colorPicker(null, "olcolor$sf", "#000000", false)
-                    }
                 }
                 "Gradient" -> {
                     val sf = copyBar("gcount", listOf("gstops", "gstyle", "gangle", "gblend", "gopacity", "grev", "gscale", "galign", "gdither", "gox", "goy"))
+                    group("Gradient")
                     blendRow("gblend$sf")
-                    gradientUi("gstops$sf", "gangle$sf")
-                    listRow("Style", "gstyle$sf", gradientStyles, "linear")
+                    check("Dither", "gdither$sf", "0")
                     number("Opacity %", "gopacity$sf", 0f, 100f, 100f)
+                    gradientUi("gstops$sf", "gangle$sf")
+                    check("Reverse", "grev$sf", "0")
+                    listRow("Style", "gstyle$sf", gradientStyles, "linear")
+                    check("Align with letters", "galign$sf", "1")
                     number("Scale %", "gscale$sf", 10f, 200f, 100f)
-                    choice("Reverse", "grev$sf", offOn, "0")
-                    choice("Align with letters", "galign$sf", offOn, "1")
-                    choice("Dither", "gdither$sf", offOn, "0")
                     number("Offset X", "gox$sf", -300f, 300f, 0f)
                     number("Offset Y", "goy$sf", -300f, 300f, 0f)
                 }
                 "Colour Overlay" -> {
                     val sf = copyBar("cocount", listOf("cocolor", "coopacity", "coblend"))
+                    group("Colour")
                     blendRow("coblend$sf")
+                    cur = card(null); colorPicker("Colour", "cocolor$sf", "#ff0000", false)
                     number("Opacity %", "coopacity$sf", 0f, 100f, 100f)
-                    cur = card("Overlay colour"); colorPicker(null, "cocolor$sf", "#ff0000", false)
                 }
                 "Satin" -> {
+                    group("Structure")
                     blendRow("satblend")
-                    cur = card(null); dial("Angle", "satangle", 19, cur, 130)
+                    cur = card(null); colorPicker("Colour", "satcolor", "#000000", false)
+                    number("Opacity %", "satopacity", 0f, 100f, 50f)
+                    angle("Angle", "satangle", 19)
                     number("Distance", "satdist", 0f, 50f, 11f, false)
                     number("Size", "satsize", 0f, 50f, 14f, false)
-                    number("Opacity %", "satopacity", 0f, 100f, 50f)
                     contourRow("satcontour")
-                    choice("Invert", "satinvert", offOn, "0")
-                    cur = card("Satin colour"); colorPicker(null, "satcolor", "#000000", false)
+                    check("Invert", "satinvert", "0")
                 }
                 "Bevel & Emboss" -> {
+                    group("Structure")
                     listRow("Style", "bvstyle", listOf("inner" to "Inner Bevel", "outer" to "Outer Bevel", "emboss" to "Emboss", "pillow" to "Pillow Emboss", "stroke" to "Stroke Emboss"), "inner")
                     if (st.v["bvstyle"] == "stroke" && st.v["outline"] != "1") {
-                        cur = card(null); cur.addView(label("Stroke Emboss needs an Outline."))
+                        cur = card(null); cur.addView(label("Stroke Emboss needs a Stroke."))
                     }
                     listRow("Technique", "bvtech", listOf("smooth" to "Smooth", "hard" to "Chisel Hard", "soft" to "Chisel Soft"), "smooth")
                     number("Depth %", "bvdepth", 1f, 500f, 100f)
                     choice("Direction", "bvdir", listOf("Up" to "up", "Down" to "down"), "up")
                     number("Size", "bvsize", 0f, 40f, 5f, false)
                     number("Soften", "bvsoft", 0f, 16f, 0f, false)
-                    cur = card(null); dial("Light angle", "bvang", 120, cur, 130)
+                    group("Shading")
+                    angle("Light angle", "bvang", 120)
                     number("Altitude", "bvalt", 0f, 90f, 30f)
                     contourRow("bvgloss", "Gloss contour")
                     blendRow("bvhiblend", "screen", "Highlight mode")
+                    cur = card(null); colorPicker("Highlight colour", "bvhicolor", "#ffffff", false)
                     number("Highlight opacity %", "bvhiopacity", 0f, 100f, 75f)
-                    cur = card("Highlight colour"); colorPicker(null, "bvhicolor", "#ffffff", false)
                     blendRow("bvshblend", "multiply", "Shadow mode")
+                    cur = card(null); colorPicker("Shadow colour", "bvshcolor", "#000000", false)
                     number("Shadow opacity %", "bvshopacity", 0f, 100f, 75f)
-                    cur = card("Shadow colour"); colorPicker(null, "bvshcolor", "#000000", false)
+                }
+                "Contour" -> {
+                    group("Elements")
                     contourRow("bvcontour")
-                    if (Contour.isSet(st.v["bvcontour"])) number("Contour range %", "bvrange", 1f, 100f, 50f)
-                    listRow("Texture", "bvtexture", patternNames(), "")
+                    number("Range %", "bvrange", 1f, 100f, 50f)
+                    if (st.v["bevel"] != "1") host.addView(label("Shows once Bevel & Emboss is on."))
+                }
+                "Texture" -> {
+                    group("Elements")
+                    listRow("Pattern", "bvtexture", patternNames(), "")
                     if (!st.v["bvtexture"].isNullOrEmpty()) {
-                        number("Texture scale %", "bvtexscale", 10f, 400f, 100f)
-                        number("Texture depth %", "bvtexdepth", -500f, 500f, 100f)
-                        choice("Invert texture", "bvtexinvert", offOn, "0")
+                        number("Scale %", "bvtexscale", 10f, 400f, 100f)
+                        number("Depth %", "bvtexdepth", -500f, 500f, 100f)
+                        check("Invert", "bvtexinvert", "0")
                     }
+                    if (st.v["bevel"] != "1") host.addView(label("Shows once Bevel & Emboss is on."))
                 }
                 "Pattern" -> {
+                    group("Pattern")
                     // The layout's namepatterns (stored by label), then pictures imported into the card (by path).
                     val named = layout.datas["namepatterns"]?.items ?: emptyList<Pair<String, String>>()
                     val values = ArrayList<String>()
@@ -817,7 +886,7 @@ class NameStyleEditor(
                         number("Opacity %", "popacity", 0f, 100f, 100f)
                         choice("Fit", "pfit", listOf("Stretch" to "stretch", "Tile" to "tile"), "stretch")
                         cur = card(null); slider("Scale %", "pscale", 10f, 400f, 100f, true)
-                        cur = card("Angle"); dial("Angle", "pangle", 0, cur, 130)
+                        angle("Angle", "pangle", 0)
                         cur = card(null); slider("Offset X", "pox", -300f, 300f, 0f)
                         cur = card(null); slider("Offset Y", "poy", -300f, 300f, 0f)
                         host.addView(Button(activity).apply {
@@ -847,27 +916,27 @@ class NameStyleEditor(
                     tiles(list, { n -> (st.v["font"] ?: "") == values[n] }) { n -> setV("font", values[n]) }
                 }
                 "Glow" -> {
-                    header("Has Glow?", "glow")
+                    group("Structure")
                     blendRow("glblend")
-                    choice("Technique", "gltech", listOf("Softer" to "softer", "Precise" to "precise"), "softer")
-                    number("Size", "glblur", 0f, 60f, 8f, false)
-                    number("Spread", "glspread", 0f, 20f, 0f, false)
                     number("Opacity %", "glopacity", 0f, 100f, 100f)
+                    number("Noise %", "glnoise", 0f, 100f, 0f)
+                    val grad = gradientChoice("glstops")
+                    if (grad) gradientUi("glstops", null) else { cur = card(null); colorPicker("Colour", "glcolor", "#ffffff", false) }
+                    group("Elements")
+                    choice("Technique", "gltech", listOf("Softer" to "softer", "Precise" to "precise"), "softer")
+                    number("Spread", "glspread", 0f, 20f, 0f, false)
+                    number("Size", "glblur", 0f, 60f, 8f, false)
+                    group("Quality")
                     contourRow("glcontour")
                     number("Range %", "glrange", 1f, 100f, 100f)
-                    number("Noise %", "glnoise", 0f, 100f, 0f)
-                    if (gradientChoice("glstops")) {
-                        gradientUi("glstops", null)
-                        number("Jitter %", "gljitter", 0f, 100f, 0f)
-                    } else {
-                        cur = card("Glow colour"); colorPicker(null, "glcolor", "#ffffff", false)
-                    }
+                    if (grad) number("Jitter %", "gljitter", 0f, 100f, 0f)
                 }
                 "Emboss" -> {
-                    header("Use Emboss?", "emboss", "Emboss overrides some text features. Change the colour in the Color row.")
+                    header("Use Emboss?", "emboss", "Emboss overrides some text features. Change the colour in Blending: Color.")
+                    group("Structure")
                     cur = card(null); slider("Thickness", "ethick", 0f, 10f, 0f)
                     cur = card(null); slider("Pitch", "epitch", 0f, 90f, 90f, true)
-                    cur = card("Light direction"); dial("Yaw", "eyaw", 90, cur, 130)
+                    angle("Yaw", "eyaw", 90)
                 }
             }
             cur = body
@@ -1010,6 +1079,8 @@ class NameStyleEditor(
             "Font" -> !st.v["font"].isNullOrEmpty()
             "Emboss" -> st.v["emboss"] == "1"
             "Bevel & Emboss" -> st.v["bevel"] == "1"
+            "Contour" -> Contour.isSet(st.v["bvcontour"])
+            "Texture" -> !st.v["bvtexture"].isNullOrEmpty()
             else -> false
         }
         rebuildChipsRef = {
@@ -1183,12 +1254,241 @@ class NameStyleEditor(
             dlg.show()
         }
 
+        // A settings page has its own bar above the scrolling controls, and an effect list that slides over them.
+        val editBar = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), 0, dp(10), 0)
+            setBackgroundColor(Theme.plane2)
+            visibility = View.GONE
+        }
+        val listRows = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        val drawer = ScrollView(activity).apply {
+            setBackgroundColor(Theme.nav)
+            isClickable = true
+            visibility = View.GONE
+            addView(listRows)
+        }
+        val mainScroll = ScrollView(activity).apply { clipChildren = false; clipToPadding = false; setPadding(dp(14), dp(10), dp(14), dp(16)); addView(box) }
+        var shownPage = ""
+
+        fun open(id: String) {
+            section = id
+            listOpen = false
+            rebuild()
+        }
+
+        fun flip(fx: Fx) {
+            val t = fx.toggle
+            when {
+                t != null -> setV(t, if (st.v[t] == "1") "0" else "1")
+                fx.id == "Color" -> open(fx.id)
+                // Pattern, Font, Contour and Texture are on once something is chosen.
+                used(fx.id) -> {
+                    st.v.remove(when (fx.id) { "Contour" -> "bvcontour"; "Texture" -> "bvtexture"; else -> fx.id.lowercase() })
+                    commit()
+                    rebuild()
+                }
+                else -> open(fx.id)
+            }
+        }
+
+        fun summary(s: String): CharSequence {
+            fun v_(k: String) = st.v[k] ?: ""
+            val (v, rest) = when (s) {
+                "Color" -> v_("fill").ifEmpty { "#000000" } to ""
+                "Shadow" -> if (used(s)) "${v_("shx").ifEmpty { "0" }}, ${v_("shy").ifEmpty { "0" }}" to " · blur ${v_("shblur").ifEmpty { "0" }}" + copiesNote("shcount") else "off" to ""
+                "Inner Shadow" -> if (used(s)) "${v_("isx").ifEmpty { "0" }}, ${v_("isy").ifEmpty { "0" }}" to copiesNote("iscount") else "off" to ""
+                "Inner Glow" -> if (used(s)) "${v_("igblur").ifEmpty { "6" }} px" to " · ${v_("igcolor").ifEmpty { "#ffffff" }}" else "off" to ""
+                "Glow" -> if (used(s)) "${v_("glblur").ifEmpty { "8" }} px" to " · ${v_("glcolor").ifEmpty { "#ffffff" }}" else "off" to ""
+                "Outline" -> if (used(s)) "${v_("olw").ifEmpty { "0" }} px" to " · ${v_("olcolor").ifEmpty { "#000000" }}" + copiesNote("olcount") else "off" to ""
+                "Satin" -> if (used(s)) "${v_("satangle").ifEmpty { "19" }}°" to " · ${v_("satcolor").ifEmpty { "#000000" }}" else "off" to ""
+                "Colour Overlay" -> if (used(s)) v_("cocolor").ifEmpty { "#ff0000" } to " · ${v_("coopacity").ifEmpty { "100" }}%" + copiesNote("cocount") else "off" to ""
+                "Gradient" -> if (used(s)) "${v_("gstops").split(',').count { it.contains('|') }} stops" to " · ${v_("gangle").ifEmpty { "0" }}°" + copiesNote("gcount") else "off" to ""
+                "Bevel & Emboss" -> if (used(s)) v_("bvstyle").ifEmpty { "inner" } to " · ${v_("bvsize").ifEmpty { "5" }} px" else "off" to ""
+                "Pattern" -> v_("pattern").ifEmpty { "none" }.substringAfterLast('/') to ""
+                "Font" -> v_("font").ifEmpty { "auto" }.substringAfterLast('/') to ""
+                else -> if (used(s)) "on" to "" else "off" to ""
+            }
+            val sb = android.text.SpannableStringBuilder(v + rest)
+            if (used(s) || s == "Color") {
+                sb.setSpan(android.text.style.ForegroundColorSpan(Theme.pink), 0, v.length, 0)
+                sb.setSpan(android.text.style.StyleSpan(Typeface.BOLD), 0, v.length, 0)
+            }
+            return sb
+        }
+
+        /** The effects, in Photoshop's Layer Style order. */
+        fun effects(): List<Fx> {
+            // Font: the text's Font row (Characters) sets the font now. It stays only for a style that already has
+            // one, so it can be cleared; never for image layers (style_il…).
+            val showFont = !key.startsWith("style_il") && (!st.v["font"].isNullOrEmpty() || section == "Font")
+            return listOfNotNull(
+                Fx("Color", "Blending: Color"),
+                if (showFont) Fx("Font", "Font") else null,
+                Fx("Bevel & Emboss", "Bevel & Emboss", "bevel"),
+                Fx("Contour", "Contour", sub = true),
+                Fx("Texture", "Texture", sub = true),
+                Fx("Emboss", "Emboss (old)", "emboss"),
+                Fx("Outline", "Stroke", "outline", "olcount"),
+                Fx("Inner Shadow", "Inner Shadow", "ishadow", "iscount"),
+                Fx("Inner Glow", "Inner Glow", "iglow"),
+                Fx("Satin", "Satin", "satin"),
+                Fx("Colour Overlay", "Color Overlay", "coverlay", "cocount"),
+                Fx("Gradient", "Gradient Overlay", "grad", "gcount"),
+                Fx("Pattern", "Pattern Overlay"),
+                Fx("Glow", "Outer Glow", "glow"),
+                Fx("Shadow", "Drop Shadow", "shadow", "shcount"),
+            )
+        }
+
+        fun tileGrid() {
+            val items = effects().filter { !it.sub }
+            var line: LinearLayout? = null
+            for ((i, fx) in items.withIndex()) {
+                if (i % 2 == 0) {
+                    line = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+                    body.addView(line, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+                }
+                val diamond = TextView(activity).apply {
+                    gravity = Gravity.CENTER
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+                    setTextColor(pink)
+                    setOnClickListener { flip(fx) }
+                }
+                val name = TextView(activity).apply {
+                    text = if (fx.id == "Color") "Color" else fx.title
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                    setTextColor(pink)
+                    setSingleLine(true)
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                }
+                val sum = TextView(activity).apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f); setTextColor(Theme.muted); setSingleLine(true); ellipsize = android.text.TextUtils.TruncateAt.END }
+                val words = LinearLayout(activity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    contentDescription = fx.title + " settings"
+                    addView(name)
+                    addView(sum)
+                    setOnClickListener { open(fx.id) }
+                }
+                val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+                row.addView(diamond, LinearLayout.LayoutParams(dp(40), ViewGroup.LayoutParams.MATCH_PARENT))
+                row.addView(words, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+                val edge = View(activity)
+                val tile = LinearLayout(activity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
+                    addView(edge, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)))
+                }
+                fun upd() {
+                    val on = fx.id == "Color" || used(fx.id)
+                    diamond.text = if (on) "◆" else "◇"
+                    diamond.contentDescription = fx.title + if (on) " on" else " off"
+                    sum.text = summary(fx.id)
+                    tile.setBackgroundColor(if (on) Theme.plane3 else Theme.plane2)
+                    edge.setBackgroundColor(if (on) Theme.hot else Color.TRANSPARENT)
+                }
+                rowUpd["tile " + fx.id] = { upd() }
+                upd()
+                line?.addView(tile, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (i % 2 == 1) leftMargin = dp(6) })
+            }
+            if (items.size % 2 == 1) line?.addView(View(activity), LinearLayout.LayoutParams(0, 1, 1f).apply { leftMargin = dp(6) })
+        }
+
+        fun effectList() {
+            listRows.removeAllViews()
+            for (fx in effects()) {
+                val row = LinearLayout(activity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    if (fx.id == section) setBackgroundColor(Theme.deep)
+                }
+                val box_ = tickBox(false)
+                val hit = android.widget.FrameLayout(activity).apply {
+                    addView(box_, android.widget.FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER))
+                    setOnClickListener { flip(fx) }
+                }
+                if (fx.id != "Color") row.addView(hit, LinearLayout.LayoutParams(dp(36), dp(40)).apply { if (fx.sub) leftMargin = dp(14) })
+                val name = TextView(activity).apply {
+                    text = fx.title
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                    setTextColor(Theme.text)
+                    gravity = Gravity.CENTER_VERTICAL
+                    if (fx.id == "Color") setPadding(dp(12), 0, 0, 0)
+                    setOnClickListener { open(fx.id) }
+                }
+                row.addView(name, LinearLayout.LayoutParams(0, dp(40), 1f))
+                if (fx.copies != null) row.addView(TextView(activity).apply {
+                    text = "+"
+                    contentDescription = "Add another " + fx.title
+                    gravity = Gravity.CENTER
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+                    setTextColor(pink)
+                    setOnClickListener {
+                        addCopyFor = fx.id
+                        fx.toggle?.let { setV(it, "1") }
+                        open(fx.id)
+                    }
+                }, LinearLayout.LayoutParams(dp(36), dp(40)))
+                fun upd() {
+                    val on = used(fx.id)
+                    box_.text = if (on) "✓" else ""
+                    box_.background = GradientDrawable().apply { setColor(if (on) pink else Color.TRANSPARENT); setStroke(dp(1), pink) }
+                    hit.contentDescription = fx.title + if (on) " on" else " off"
+                    name.typeface = if (on) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                }
+                rowUpd["list " + fx.id] = { upd() }
+                upd()
+                listRows.addView(row)
+            }
+        }
+
+        fun pageBar(fx: Fx) {
+            editBar.removeAllViews()
+            fun btn(t: String, color: Int, bg: Int, click: () -> Unit) = TextView(activity).apply {
+                text = t
+                gravity = Gravity.CENTER
+                typeface = Typeface.DEFAULT_BOLD
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                setTextColor(color)
+                setBackgroundColor(bg)
+                setPadding(dp(12), 0, dp(12), 0)
+                setOnClickListener { click() }
+            }
+            editBar.addView(btn("‹ Tiles", pink, Color.TRANSPARENT) { open("") }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)))
+            editBar.addView(btn(if (listOpen) "« Hide list" else "☰ Effects", Theme.text, if (listOpen) Theme.deep else Theme.plane3) {
+                listOpen = !listOpen
+                rebuild()
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)).apply { leftMargin = dp(4) })
+            editBar.addView(View(activity), LinearLayout.LayoutParams(0, 1, 1f))
+            if (fx.id != "Color") {
+                val sw = btn("", Color.WHITE, Theme.plane3) { flip(fx) }
+                fun upd() {
+                    val on = used(fx.id)
+                    sw.text = if (on) "ON" else "OFF"
+                    sw.setBackgroundColor(if (on) Theme.crimson else Theme.plane3)
+                }
+                rowUpd["page"] = { upd() }
+                upd()
+                editBar.addView(sw, LinearLayout.LayoutParams(dp(60), dp(34)))
+            }
+        }
+
         rebuildFwd = { rebuild() }
         rebuild = {
             body.removeAllViews()
             rowUpd.clear()
             tabScroll.visibility = View.GONE
-            saveBtn.visibility = if (st.mode == "custom") View.VISIBLE else View.GONE
+            if (st.mode != "custom") section = ""
+            val page = effects().firstOrNull { it.id == section }
+            if (page == null) { section = ""; listOpen = false }
+            saveBtn.visibility = if (st.mode == "custom" && page == null) View.VISIBLE else View.GONE
+            modeRow.visibility = if (page == null) View.VISIBLE else View.GONE
+            editBar.visibility = if (page == null) View.GONE else View.VISIBLE
+            drawer.visibility = if (page != null && listOpen) View.VISIBLE else View.GONE
+            if (shownPage != section) { shownPage = section; mainScroll.scrollTo(0, 0) }
             paintMode()
             refreshPreview()
             when (st.mode) {
@@ -1225,78 +1525,21 @@ class NameStyleEditor(
                         commit()
                     }
                 }
-                "custom" -> {
-                    tabRow.removeAllViews()
-                    // Photoshop's Layer Style list order (after the text's own colour and font).
-                    // Font: the text's Font row (Characters) sets the font now. The tab stays only for a style that
-                    // already has one, so it can be cleared; never for image layers (style_il…).
-                    val showFont = !key.startsWith("style_il") && !st.v["font"].isNullOrEmpty()
-                    for (s in listOf("Color", "Font", "Bevel & Emboss", "Emboss", "Outline", "Inner Shadow", "Inner Glow", "Satin", "Colour Overlay", "Gradient", "Pattern", "Glow", "Shadow")) {
-                        if (s == "Font" && !showFont) continue
-                        val open = section == s
-                        val toggleKey = when (s) { "Shadow" -> "shadow"; "Satin" -> "satin"; "Colour Overlay" -> "coverlay"; "Inner Shadow" -> "ishadow"; "Inner Glow" -> "iglow"; "Glow" -> "glow"; "Outline" -> "outline"; "Gradient" -> "grad"; "Emboss" -> "emboss"; "Bevel & Emboss" -> "bevel"; else -> null }
-                        val tg = SkewToggle(activity)
-                        val sum = TextView(activity).apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f); gravity = Gravity.END }
-                        fun val_(k: String) = st.v[k] ?: ""
-                        fun summary(): CharSequence {
-                            val (v, rest) = when (s) {
-                                "Color" -> val_("fill").ifEmpty { "#000000" } to ""
-                                "Shadow" -> if (used(s)) "${val_("shx").ifEmpty { "0" }}, ${val_("shy").ifEmpty { "0" }}" to " · blur ${val_("shblur").ifEmpty { "0" }}" + copiesNote("shcount") else "off" to ""
-                                "Inner Shadow" -> if (used(s)) "${val_("isx").ifEmpty { "0" }}, ${val_("isy").ifEmpty { "0" }}" to copiesNote("iscount") else "off" to ""
-                                "Inner Glow" -> if (used(s)) "${val_("igblur").ifEmpty { "6" }} px" to " · ${val_("igcolor").ifEmpty { "#ffffff" }}" else "off" to ""
-                                "Glow" -> if (used(s)) "${val_("glblur").ifEmpty { "8" }} px" to " · ${val_("glcolor").ifEmpty { "#ffffff" }}" else "off" to ""
-                                "Outline" -> if (used(s)) "${val_("olw").ifEmpty { "0" }} px" to " · ${val_("olcolor").ifEmpty { "#000000" }}" + copiesNote("olcount") else "off" to ""
-                                "Satin" -> if (used(s)) "${val_("satangle").ifEmpty { "19" }}°" to " · ${val_("satcolor").ifEmpty { "#000000" }}" else "off" to ""
-                                "Colour Overlay" -> if (used(s)) val_("cocolor").ifEmpty { "#ff0000" } to " · ${val_("coopacity").ifEmpty { "100" }}%" + copiesNote("cocount") else "off" to ""
-                                "Gradient" -> if (used(s)) "${val_("gstops").split(',').count { it.contains('|') }} stops" to " · ${val_("gangle").ifEmpty { "0" }}°" + copiesNote("gcount") else "off" to ""
-                                "Bevel & Emboss" -> if (used(s)) val_("bvstyle").ifEmpty { "inner" } to " · ${val_("bvsize").ifEmpty { "5" }} px" else "off" to ""
-                                "Pattern" -> val_("pattern").ifEmpty { "none" } to ""
-                                "Font" -> val_("font").ifEmpty { "auto" } to ""
-                                else -> if (used(s)) "on" to "" else "off" to ""
-                            }
-                            val sb = android.text.SpannableStringBuilder(v + rest)
-                            if (used(s) || s == "Color") sb.setSpan(android.text.style.ForegroundColorSpan(Theme.pink), 0, v.length, 0)
-                            if (used(s) || s == "Color") sb.setSpan(android.text.style.StyleSpan(Typeface.BOLD), 0, v.length, 0)
-                            return sb
-                        }
-                        fun upd() {
-                            tg.on = s == "Color" || used(s)
-                            tg.invalidate()
-                            sum.setTextColor(Theme.muted)
-                            sum.text = summary()
-                        }
-                        rowUpd[s] = { upd() }
-                        upd()
-                        tg.setOnClickListener {
-                            when {
-                                toggleKey != null -> setV(toggleKey, if (st.v[toggleKey] == "1") "0" else "1")
-                                s == "Pattern" || s == "Font" -> if (used(s)) setV(s.lowercase(), "") else { section = s; rebuild() }
-                            }
-                        }
-                        val head = LinearLayout(activity).apply {
-                            orientation = LinearLayout.HORIZONTAL
-                            gravity = Gravity.CENTER_VERTICAL
-                            setPadding(dp(14), 0, dp(14), 0)
-                            addView(tg, LinearLayout.LayoutParams(dp(30), dp(16)).apply { rightMargin = dp(10) })
-                            addView(TextView(activity).apply { text = s; typeface = Typeface.DEFAULT_BOLD; setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f); setTextColor(Theme.pink) })
-                            addView(sum, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
-                            addView(TextView(activity).apply { text = if (open) "▾" else "▸"; setTextColor(Theme.label); setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f); setPadding(dp(10), 0, 0, 0) })
-                            setOnClickListener { section = if (open) "" else s; rebuild() }
-                        }
-                        val rowBox = LinearLayout(activity).apply {
-                            orientation = LinearLayout.VERTICAL
-                            background = Theme.card(dp(12).toFloat(), dp(4).toFloat(), dp(3).toFloat(), open)
-                        }
-                        rowBox.addView(head, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)))
-                        body.addView(rowBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
-                        if (open) {
-                            val inner = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, dp(14), dp(10)) }
-                            rowBox.addView(inner, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-                            host = inner
-                            sectionBody()
-                            host = body
-                        }
-                    }
+                "custom" -> if (page != null) {
+                    pageBar(page)
+                    effectList()
+                    body.addView(TextView(activity).apply {
+                        text = page.title.uppercase()
+                        setTextColor(pink)
+                        typeface = Typeface.DEFAULT_BOLD
+                        letterSpacing = 0.08f
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                        setPadding(0, 0, 0, dp(4))
+                    })
+                    host = body
+                    sectionBody()
+                } else {
+                    tileGrid()
                     val mine = userPresets()
                     if (mine.isNotEmpty()) {
                         body.addView(label("Your presets (tap to load)"))
@@ -1364,7 +1607,13 @@ class NameStyleEditor(
             clipToPadding = false
             addView(titleRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             if (!land) addView(head)
-            addView(ScrollView(activity).apply { clipChildren = false; clipToPadding = false; setPadding(dp(14), dp(10), dp(14), dp(16)); addView(box); Theme.unclip(this) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { leftMargin = -dp(14); rightMargin = -dp(14) })
+            addView(editBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)).apply { leftMargin = -dp(14); rightMargin = -dp(14) })
+            val pages = android.widget.FrameLayout(activity).apply {
+                addView(mainScroll, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                addView(drawer, android.widget.FrameLayout.LayoutParams(dp(190), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START))
+            }
+            Theme.unclip(mainScroll)
+            addView(pages, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { leftMargin = -dp(14); rightMargin = -dp(14) })
         }
         if (land) box.addView(head, 0)
         box.setPadding(0, dp(2), 0, dp(4))
@@ -1383,6 +1632,15 @@ class NameStyleEditor(
             }
             onTop?.invoke(-1)
             after()
+        }
+        // Back closes the effect list, then the settings page, then the panel.
+        dlg.setOnKeyListener { _, code, ev ->
+            if (code != android.view.KeyEvent.KEYCODE_BACK || section.isEmpty()) return@setOnKeyListener false
+            if (ev.action == android.view.KeyEvent.ACTION_UP) {
+                if (listOpen) listOpen = false else section = ""
+                rebuild()
+            }
+            true
         }
         doneTv.setOnClickListener { finished = true; onChanged(); dlg.dismiss() }
         cancelTv.setOnClickListener { dlg.dismiss() }
@@ -1426,6 +1684,9 @@ class NameStyleEditor(
             if (inZone) drag.onTouch(v, ev) else false
         }
     }
+
+    /** One effect on the tile screen and in the effect list: its page, its name, its switch and its count of copies. */
+    private class Fx(val id: String, val title: String, val toggle: String? = null, val copies: String? = null, val sub: Boolean = false)
 
     private var panelH = 0
     private var rebuildChipsRef: () -> Unit = {}

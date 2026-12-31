@@ -194,7 +194,7 @@ class RenderCheckTest {
         check(xml.isFile) { "RENDER_LAYOUT is not a file: $xml" }
         val layout = LayoutParser.parse(xml.readText())
         val activity = org.robolectric.Robolectric.buildActivity(android.app.Activity::class.java).setup().get()
-        val sections = listOf("Color", "Bevel & Emboss", "Emboss", "Outline", "Inner Shadow", "Inner Glow", "Satin", "Colour Overlay", "Gradient", "Pattern", "Glow", "Shadow")
+        val tiles = listOf("Color", "Bevel & Emboss", "Emboss (old)", "Stroke", "Inner Shadow", "Inner Glow", "Satin", "Color Overlay", "Gradient Overlay", "Pattern Overlay", "Outer Glow", "Drop Shadow")
         val styles = listOf(
             "custom|fill=#ffffff",
             "custom|outline=1;olcount=2;olgstops=0|#000000,1|#ffffff;olpattern=Type 1;shadow=1;shang=120;shdist=4;ishadow=1;isang=90;iglow=1;igstops=0|#000000,1|#ffffff;" +
@@ -207,10 +207,55 @@ class RenderCheckTest {
             state.values["namestyle"] = style
             NameStyleEditor(activity, layout, state, "namestyle", {}, null) {}.show()
             val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog()
-            for (name in sections) {
-                val title = all(dialog.window!!.decorView).filterIsInstance<android.widget.TextView>().firstOrNull { it.text.toString() == name }
-                checkNotNull(title) { "No section $name" }
-                (title.parent as android.view.View).performClick()
+            fun views() = all(dialog.window!!.decorView).filter { it.isShown }
+            fun click(what: String, match: (android.view.View) -> Boolean) = checkNotNull(views().firstOrNull(match)) { "No $what" }.performClick()
+            fun text(t: String) = click(t) { (it as? android.widget.TextView)?.text?.toString() == t && it.hasOnClickListeners() }
+            fun described(t: String) = click(t) { it.contentDescription?.toString() == t }
+            // Pictures of the menu for the render-check download.
+            fun snap(file: String) {
+                val d = activity.resources.displayMetrics.density
+                val v = dialog.window!!.decorView
+                val w = (390 * d).toInt()
+                val h = (600 * d).toInt()
+                v.measure(android.view.View.MeasureSpec.makeMeasureSpec(w, android.view.View.MeasureSpec.EXACTLY), android.view.View.MeasureSpec.makeMeasureSpec(h, android.view.View.MeasureSpec.EXACTLY))
+                v.layout(0, 0, w, h)
+                val bm = Bitmap.createBitmap(w * 2, h * 2, Bitmap.Config.ARGB_8888)
+                val c = android.graphics.Canvas(bm)
+                c.drawColor(android.graphics.Color.BLACK)
+                c.scale(2f, 2f)
+                v.draw(c)
+                File(out, file).outputStream().use { bm.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            }
+            if (style == styles.last()) {
+                snap("menu-1-tiles.png")
+                described("Stroke settings")
+                snap("menu-2-stroke.png")
+                text("☰ Effects")
+                snap("menu-3-list.png")
+                text("Bevel & Emboss")
+                snap("menu-4-bevel.png")
+                text("‹ Tiles")
+            }
+            // Each tile's page, and back.
+            for (name in tiles) {
+                described((if (name == "Color") "Blending: Color" else name) + " settings")
+                text("‹ Tiles")
+            }
+            // Every page again from the effect list, including Contour and Texture, and each "+".
+            described("Drop Shadow settings")
+            for (name in tiles.drop(1) + listOf("Contour", "Texture")) {
+                text("☰ Effects")
+                text(name)
+            }
+            for (name in listOf("Stroke", "Inner Shadow", "Color Overlay", "Gradient Overlay", "Drop Shadow")) {
+                text("☰ Effects")
+                described("Add another $name")
+            }
+            // Every diamond, on and off.
+            text("‹ Tiles")
+            for (name in tiles.drop(1)) repeat(2) {
+                views().firstOrNull { it.contentDescription?.toString().let { d -> d == "$name on" || d == "$name off" } }?.performClick()
+                views().firstOrNull { (it as? android.widget.TextView)?.text?.toString() == "‹ Tiles" }?.performClick()
             }
             dialog.dismiss()
         }
