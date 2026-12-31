@@ -8,9 +8,9 @@ package com.kyriedevles.turtleboxgx
  *
  * `<mode label="…" cards="…">` entries add a button that cycles which extra cards are shown.
  */
-class Spread(val whenExpr: String, val shared: List<String>, mainLabel: String, extra: List<Card>, showMain: Boolean = true) {
+class Spread(val whenExpr: String, val shared: List<String>, mainLabel: String, extra: List<Card>, showMain: Boolean = true, val flip: Flip? = null) {
     /** One card: [x] and [y] count cards right and down from the main one. */
-    class Card(val x: Int, val y: Int, val label: String) {
+    class Card(val x: Int, val y: Int, val label: String, val isBack: Boolean = false) {
         /** `<default name value>` inside `<card>`: what this card shows while it has no value of its own. */
         val defaults = LinkedHashMap<String, String>()
 
@@ -20,14 +20,32 @@ class Spread(val whenExpr: String, val shared: List<String>, mainLabel: String, 
         val isMain: Boolean get() = x == 0 && y == 0
 
         /** Where this card's own settings are kept in the card's values ("" for the main card). */
-        val prefix: String get() = if (isMain) "" else "@$x,$y/"
+        val prefix: String get() = if (isMain) "" else if (isBack) "@back/" else "@$x,$y/"
 
         /** The same for a file name. */
-        val filePrefix: String get() = if (isMain) "" else "card_${x}_${y}_"
+        val filePrefix: String get() = if (isMain) "" else if (isBack) "back_" else "card_${x}_${y}_"
     }
 
     /** One `<mode>`: its button text and the extra cards it shows, by label (null = all of them, empty = none). */
     class Mode(val label: String, val cards: List<String>?, val showMain: Boolean = true)
+
+    /**
+     * `<flip>`: a double-sided card. The main card is the front and the one extra card the back; only one shows at a
+     * time, and a button and a swipe turn it over. The values are as written and may be `{{names}}`.
+     */
+    class Flip(val style: String = "", val drag: String = "", val spin: String = "", val time: String = "") {
+        /** "turn", "lift" (the default) or "dip". */
+        fun styleFor(ctx: Ctx): String = ctx.sub(style).trim().lowercase().takeIf { it == "turn" || it == "dip" } ?: "lift"
+
+        /** Swiping turns the card, unless `drag="off"`. */
+        fun dragFor(ctx: Ctx): Boolean = ctx.sub(drag).trim().lowercase() != "off"
+
+        /** `spin="free"`: a flicked card keeps spinning and stops on a random side. */
+        fun freeFor(ctx: Ctx): Boolean = ctx.sub(spin).trim().lowercase() == "free"
+
+        /** How long one flip takes, in ms. */
+        fun timeFor(ctx: Ctx): Int = ctx.sub(time).trim().toIntOrNull()?.coerceIn(100, 3000) ?: 600
+    }
 
     /** The modes the button cycles through, in file order; the first is the default. Empty: no button. */
     var modes: List<Mode> = emptyList()
@@ -49,10 +67,11 @@ class Spread(val whenExpr: String, val shared: List<String>, mainLabel: String, 
         .let { if (showMain || it.isEmpty()) listOf(main) + it else it }
         .sortedWith(compareBy<Card> { it.y }.thenBy { it.x })
 
-    val minX = cards.minOf { it.x }
-    val maxX = cards.maxOf { it.x }
-    val minY = cards.minOf { it.y }
-    val maxY = cards.maxOf { it.y }
+    // The two sides of a flip card lie on top of each other, so its picture is one card.
+    val minX = if (flip != null) 0 else cards.minOf { it.x }
+    val maxX = if (flip != null) 0 else cards.maxOf { it.x }
+    val minY = if (flip != null) 0 else cards.minOf { it.y }
+    val maxY = if (flip != null) 0 else cards.maxOf { it.y }
 
     /** The picture's size in cards. */
     val cols = maxX - minX + 1

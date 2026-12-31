@@ -131,4 +131,26 @@ class SpreadTest {
         // A card without copy="main" stays blank.
         assertEquals("Dragon", Ctx(l, s.view(l, s.cardAt(-1, 0)!!, values)).value("cardname"))
     }
+
+    @Test
+    fun aFlipIsOneCardWideAndItsBackKeepsItsOwnSettings() {
+        val t = """<template name="t"><flip when="'{{max}}' == 'on'" style="{{stack}}" spin="free" time="900">
+            <card label="Reverse"/></flip></template>"""
+        val l = LayoutParser.parse(Templates.apply(base, Templates.Info("t", "T", t)).xml)
+        val values = linkedMapOf("max" to "on", "cardname" to "Tree", "stack" to "dip")
+        val s = l.spreadFor(Ctx(l, values))!!
+        assertEquals(listOf("Front", "Reverse"), s.cards.map { it.label })
+        assertEquals(1, s.cols)
+        assertEquals(1, s.rows)
+        val flip = s.flip!!
+        assertEquals("dip", flip.styleFor(Ctx(l, values)))
+        assertEquals(true, flip.dragFor(Ctx(l, values)))
+        assertEquals(true, flip.freeFor(Ctx(l, values)))
+        assertEquals(900, flip.timeFor(Ctx(l, values)))
+        val back = s.view(l, s.cards[1], values)
+        assertEquals("Dragon", Ctx(l, back).value("cardname"))
+        back["cardname"] = "Root"
+        assertEquals("Root", values["@back/cardname"])
+        assertEquals("Tree", values["cardname"])
+    }
 }

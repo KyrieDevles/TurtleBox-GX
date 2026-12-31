@@ -1,0 +1,106 @@
+package com.kyriedevles.turtleboxgx
+
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
+import android.graphics.Bitmap
+import android.view.animation.AccelerateDecelerateInterpolator
+import android.view.animation.Interpolator
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.roundToInt
+
+/**
+ * The turning of a double-sided card on screen. [angle] is in degrees from the side shown when the turning began:
+ * 0 is that side, 180 the other one. [done] is told whether it came to rest on the other side.
+ */
+class FlipMotion(private val redraw: () -> Unit, private val done: (turned: Boolean) -> Unit) {
+    class Setup(val other: Bitmap, val style: String, val drag: Boolean, val free: Boolean, val time: Int)
+
+    var angle = 0f
+        private set
+    private var anim: ValueAnimator? = null
+    var spinning = false
+        private set
+
+    val moving: Boolean get() = angle != 0f || anim != null
+
+    fun stop() {
+        val a = anim ?: return
+        anim = null
+        spinning = false
+        a.removeAllListeners()
+        a.cancel()
+    }
+
+    fun reset() {
+        stop()
+        angle = 0f
+    }
+
+    fun dragTo(degrees: Float) {
+        angle = degrees
+        redraw()
+    }
+
+    /** The button: over to the next side. */
+    fun flipOnce(time: Int) = run(((angle / 180f).roundToInt() + 1) * 180f, time.toLong(), AccelerateDecelerateInterpolator())
+
+    /**
+     * The finger let go, turning at [speed] degrees per ms. A flick carries the card on to the side it is heading
+     * for, or with [free] keeps it spinning; a slow release settles on the nearer side.
+     */
+    fun release(speed: Float, free: Boolean, time: Int) {
+        val flick = abs(speed) > FLICK
+        if (flick && free) return spin(speed)
+        val half = angle / 180f
+        val to = if (!flick) half.roundToInt() else if (speed > 0f) ceil(half).toInt() else floor(half).toInt()
+        settle(to * 180f, time)
+    }
+
+    fun settle(time: Int) = settle((angle / 180f).roundToInt() * 180f, time)
+
+    private fun settle(to: Float, time: Int) {
+        val ms = (time * minOf(1f, abs(to - angle) / 180f)).toLong().coerceAtLeast(160L)
+        run(to, ms, Interpolator { k -> 1f - (1f - k) * (1f - k) * (1f - k) })
+    }
+
+    private fun spin(speed: Float) {
+        val v = (abs(speed) * 1.4f).coerceIn(0.6f, 3f)
+        val halves = maxOf(2, (v * 3f + Math.random().toFloat() * 4f).roundToInt())
+        val to = ((angle / 180f).roundToInt() + if (speed > 0f) halves else -halves) * 180f
+        val ms = (4f * abs(to - angle) / v).toLong().coerceAtMost(6000L)
+        // Starts at the finger's speed and slows to a stop.
+        run(to, ms, Interpolator { k -> 1f - (1f - k) * (1f - k) * (1f - k) * (1f - k) })
+        spinning = anim != null
+    }
+
+    private fun run(to: Float, ms: Long, curve: Interpolator) {
+        stop()
+        val a = ValueAnimator.ofFloat(angle, to)
+        a.duration = ms
+        a.interpolator = curve
+        a.addUpdateListener {
+            angle = it.animatedValue as Float
+            redraw()
+        }
+        a.addListener(object : AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: Animator) {
+                anim = null
+                spinning = false
+                val turned = Math.floorMod((to / 180f).roundToInt(), 2) == 1
+                angle = 0f
+                done(turned)
+                redraw()
+            }
+        })
+        anim = a
+        a.start()
+    }
+
+    private companion object {
+        /** Degrees per ms of turning that counts as a flick. */
+        const val FLICK = 0.3f
+    }
+}

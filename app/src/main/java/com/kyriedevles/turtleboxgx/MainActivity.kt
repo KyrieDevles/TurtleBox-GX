@@ -1167,6 +1167,7 @@ class MainActivity : Activity() {
         cardView = CardView(this).apply {
             hint = "Open the Layouts tab and choose\nthe folder with your layout files."
             onTapCard = { fx, fy -> onTap(fx, fy) }
+            onFlipped = { showOtherSide() }
         }
         cardSwitch = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1309,6 +1310,17 @@ class MainActivity : Activity() {
         val st = state
         val rule = if (l == null || st == null || builder != null) null else l.spreadRuleFor(Ctx(l, st.values))
         val mode = rule?.modeFor(st?.values?.get(Spread.MODE_KEY))
+        // A double-sided card uses the same spot for its flip button, naming the side shown.
+        if (rule != null && rule.flip != null) {
+            val side = selectedCard(rule).label
+            modeButton.visibility = View.VISIBLE
+            dockPill.maxWidth = dp(165)
+            modeButton.text = "\u27F2  $side"
+            modeButton.setTextColor(Color.WHITE)
+            modeButton.background = Theme.choice(false, dp(8).toFloat(), dp(1).toFloat() * 1.5f, dp(4).toFloat())
+            modeButton.contentDescription = "Flip card, now showing $side."
+            return
+        }
         modeButton.visibility = if (mode == null) View.GONE else View.VISIBLE
         // The template pill gives up some width so the two do not overlap on a narrow phone.
         dockPill.maxWidth = dp(if (mode == null) 230 else 165)
@@ -1330,6 +1342,11 @@ class MainActivity : Activity() {
         val l = layout ?: return
         val st = state ?: return
         val rule = l.spreadRuleFor(Ctx(l, st.values)) ?: return
+        if (rule.flip != null) {
+            // The turning needs both sides drawn; without them just change sides.
+            if (cardView.flip != null) cardView.flipOver() else selectCard(otherSide(rule))
+            return
+        }
         if (rule.listOnTap) showModeList(rule) else setSpreadMode(rule.nextMode(st.values[Spread.MODE_KEY]) ?: return)
     }
 
@@ -1338,7 +1355,7 @@ class MainActivity : Activity() {
         val l = layout ?: return false
         val st = state ?: return false
         val rule = l.spreadRuleFor(Ctx(l, st.values)) ?: return false
-        if (!rule.listOnHold) return false
+        if (rule.flip != null || !rule.listOnHold) return false
         showModeList(rule)
         return true
     }
@@ -1396,6 +1413,14 @@ class MainActivity : Activity() {
         renderState(st)
     }
 
+    private fun otherSide(s: Spread): Spread.Card = s.cards.first { it !== selectedCard(s) }
+
+    /** The card was turned over: the menus and tiles now edit the side that shows. */
+    private fun showOtherSide() {
+        val s = spreadNow() ?: return
+        if (s.flip != null) selectCard(otherSide(s))
+    }
+
     private fun selectedCard(s: Spread): Spread.Card = s.cardAt(cardPos.first, cardPos.second) ?: s.cards.first()
 
     /** The settings the menus edit: the selected card's own (with the shared ones), or simply the card's. */
@@ -1410,7 +1435,7 @@ class MainActivity : Activity() {
     private fun selectCard(card: Spread.Card, flash: Boolean = true) {
         val s = spreadNow() ?: return
         cardPos = card.x to card.y
-        if (flash) cardView.flash(
+        if (flash && s.flip == null) cardView.flash(
             RectF(
                 (card.x - s.minX).toFloat() / s.cols, (card.y - s.minY).toFloat() / s.rows,
                 (card.x - s.minX + 1f) / s.cols, (card.y - s.minY + 1f) / s.rows,
@@ -1427,7 +1452,7 @@ class MainActivity : Activity() {
         val sel = s?.let { selectedCard(it) }
         val sig = if (s == null) "" else s.cards.joinToString("|") { "${it.x},${it.y},${it.label}" } + "#${sel?.x},${sel?.y}"
         // A mode with no side cards has nothing to switch between.
-        val show = s != null && s.cards.size > 1
+        val show = s != null && s.flip == null && s.cards.size > 1
         cardSwitch.visibility = if (show) View.VISIBLE else View.GONE
         if (s == null || !show || sig == switchSig) return
         switchSig = sig
@@ -3113,7 +3138,10 @@ class MainActivity : Activity() {
                 val spread = l.spreadFor(ctx)
                 if (spread != null || bmp.width != w) {
                     val assets = Assets(z, st.files, cacheDir, selectedTemplate.ifBlank { null }, templateAssetDir(), templateParents())
-                    var big = if (spread == null) Renderer(l, ctx, assets, st.values).render(w / l.width) else {
+                    var big = if (spread == null) Renderer(l, ctx, assets, st.values).render(w / l.width)
+                    // A double-sided card saves the side that shows.
+                    else if (spread.flip != null) SpreadDraw.renderer(l, spread, selectedCard(spread), st.values, assets, across = false).render(w / l.width)
+                    else {
                         val first = SpreadDraw.renderer(l, spread, spread.cards.first(), st.values, assets).render(w / l.width)
                         SpreadDraw.join(first, spread.cards.first(), l, spread, st.values, assets, w / l.width).bitmap
                     }
@@ -3769,6 +3797,7 @@ class MainActivity : Activity() {
             var newHits: List<Hit> = emptyList()
             var newBoxes: Map<String, RectF> = emptyMap()
             var joined: Spread? = null
+            var turn: FlipMotion.Setup? = null
             var cardHits: Map<Pair<Int, Int>, List<Hit>> = emptyMap()
             try {
                 // The card being edited: the one card, or the selected card of a spread.
@@ -3777,7 +3806,7 @@ class MainActivity : Activity() {
                 assets = Assets(z, st.files, cacheDir, selectedTemplate.ifBlank { null }, templateAssetDir(), templateParents())
                 val drawing = assets!!
                 fun renderer() = if (spread == null || focus == null) Renderer(l, ctx, drawing, values)
-                    else SpreadDraw.renderer(l, spread, focus, st.values, drawing, across = !alone)
+                    else SpreadDraw.renderer(l, spread, focus, st.values, drawing, across = !alone && spread.flip == null)
                 val r = renderer()
                 r.hideLayerId = editingLayerId
                 r.probeName = TextProbe.name
@@ -3803,7 +3832,15 @@ class MainActivity : Activity() {
                 var otherOverset: List<String> = emptyList()
                 var otherNotes: List<String> = emptyList()
                 val drawn = bmp
-                if (spread != null && spread.cards.size > 1 && focus != null && !alone && drawn != null) {
+                val flipRule = spread?.flip
+                if (spread != null && flipRule != null && focus != null && !alone) {
+                    // The other side is drawn too, ready to be turned to.
+                    val back = spread.cards.first { it !== focus }
+                    val other = SpreadDraw.renderer(l, spread, back, st.values, drawing, across = false).render(PREVIEW_WIDTH / l.width)
+                    val main = Ctx(l, st.values)
+                    turn = FlipMotion.Setup(other, flipRule.styleFor(main), flipRule.dragFor(main), flipRule.freeFor(main), flipRule.timeFor(main))
+                }
+                if (spread != null && flipRule == null && spread.cards.size > 1 && focus != null && !alone && drawn != null) {
                     val j = SpreadDraw.join(drawn, focus, l, spread, st.values, drawing, PREVIEW_WIDTH / l.width)
                     bmp = j.bitmap
                     cardHits = j.hits + ((focus.x to focus.y) to r.hits.toList())
@@ -3844,9 +3881,12 @@ class MainActivity : Activity() {
                 setStatus(msg.toString())
                 refreshDock()
                 refreshSwitch(if (alone) null else spread)
-                if (bmp != null) {
+                // The card was turned over while this was being drawn: the newer drawing is on its way.
+                val stale = spread?.flip != null && !alone && focus != null && selectedCard(spread).let { it.x != focus.x || it.y != focus.y }
+                if (bmp != null && !stale) {
                     lastBmp = bmp
                     cardView.bitmap = bmp
+                    cardView.flip = turn
                     cardView.editor?.above = editAbove
                     shownSpread = joined
                     spreadHits = cardHits

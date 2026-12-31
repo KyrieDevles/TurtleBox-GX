@@ -171,6 +171,7 @@ object LayoutParser {
         var spreadButton = ""
         var spreadCards = ArrayList<Spread.Card>()
         var spreadModes = ArrayList<Spread.Mode>()
+        var spreadFlip: Spread.Flip? = null
         val spreads = ArrayList<Spread>()
         var inLayout = false
         var cur: Element? = null
@@ -189,8 +190,12 @@ object LayoutParser {
                             height = p.getAttributeValue(null, "height")?.toFloatOrNull() ?: height
                             legacy = p.getAttributeValue(null, "legacywidth")?.toFloatOrNull() ?: 0f
                         }
-                        n == "spread" && !inLayout -> {
+                        (n == "spread" || n == "flip") && !inLayout -> {
                             inSpread = true
+                            spreadFlip = if (n != "flip") null else Spread.Flip(
+                                p.getAttributeValue(null, "style") ?: "", p.getAttributeValue(null, "drag") ?: "",
+                                p.getAttributeValue(null, "spin") ?: "", p.getAttributeValue(null, "time") ?: "",
+                            )
                             spreadWhen = p.getAttributeValue(null, "when") ?: ""
                             spreadShared = (p.getAttributeValue(null, "shared") ?: "").split(',', ' ').map { it.trim() }.filter { it.isNotEmpty() }
                             spreadLabel = p.getAttributeValue(null, "label") ?: ""
@@ -202,6 +207,12 @@ object LayoutParser {
                             val label = p.getAttributeValue(null, "label")?.trim() ?: ""
                             val names = p.getAttributeValue(null, "cards")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }
                             if (label.isNotEmpty()) spreadModes.add(Spread.Mode(label, names, p.getAttributeValue(null, "main")?.trim()?.lowercase() != "off"))
+                        }
+                        inSpread && spreadFlip != null && n == "card" -> {
+                            // A flip has one extra card, the back.
+                            if (spreadCards.isEmpty()) spreadCards.add(Spread.Card(0, 1, p.getAttributeValue(null, "label") ?: "Back", isBack = true).also {
+                                it.copiesMain = p.getAttributeValue(null, "copy")?.trim()?.lowercase() == "main"
+                            })
                         }
                         inSpread && n == "card" -> {
                             val at = (p.getAttributeValue(null, "at") ?: "").split(',').mapNotNull { it.trim().toIntOrNull() }
@@ -281,9 +292,10 @@ object LayoutParser {
                         inLayout = false
                     } else if (c == null && p.name == "data") {
                         curData = null
-                    } else if (c == null && p.name == "spread") {
+                    } else if (c == null && (p.name == "spread" || p.name == "flip")) {
                         inSpread = false
-                        spreads.add(Spread(spreadWhen, spreadShared, spreadLabel, spreadCards).also {
+                        val label = if (spreadFlip != null) spreadLabel.ifBlank { "Front" } else spreadLabel
+                        spreads.add(Spread(spreadWhen, spreadShared, label, spreadCards, flip = spreadFlip).also {
                             it.modes = spreadModes
                             if (spreadButton.isNotEmpty()) it.button = spreadButton
                         })

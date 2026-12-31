@@ -297,6 +297,132 @@ class CardView(context: Context) : View(context) {
             invalidate()
         }
 
+    // ---- A double-sided card (`<flip>`): swipe or button turns it over ----
+
+    /** The other side and how it turns, or null when the card shown has one side. */
+    var flip: FlipMotion.Setup? = null
+        set(v) {
+            field = v
+            if (v == null) motion.reset()
+            invalidate()
+        }
+
+    /** The card came to rest on its other side ([bitmap] is already that side). */
+    var onFlipped: (() -> Unit)? = null
+
+    private val motion: FlipMotion = FlipMotion({ invalidate() }) { turned -> if (turned) showOtherSide() }
+
+    private fun showOtherSide() {
+        val f = flip ?: return
+        val front = bitmap ?: return
+        flip = FlipMotion.Setup(front, f.style, f.drag, f.free, f.time)
+        bitmap = f.other
+        onFlipped?.invoke()
+    }
+
+    /** The flip button. */
+    fun flipOver() {
+        val f = flip ?: return
+        if (bitmap != null) motion.flipOnce(f.time)
+    }
+
+    private val camera = android.graphics.Camera()
+    private val turnMatrix = android.graphics.Matrix()
+
+    /** The card part way round: the side facing us, narrowed in perspective. */
+    private fun drawTurning(c: Canvas, f: FlipMotion.Setup, front: Bitmap) {
+        val half = Math.round(motion.angle / 180f)
+        val side = if (Math.floorMod(half, 2) == 0) front else f.other
+        val rest = motion.angle - half * 180f
+        val bulge = Math.abs(Math.sin(Math.toRadians(motion.angle.toDouble()))).toFloat()
+        val dn = resources.displayMetrics.density
+        val size = when (f.style) {
+            "lift" -> 1f + 0.12f * bulge
+            "dip" -> 1f - 0.2f * bulge
+            else -> 1f
+        }
+        camera.save()
+        camera.setLocation(0f, 0f, -14f * dn)
+        camera.rotateY(rest)
+        camera.getMatrix(turnMatrix)
+        camera.restore()
+        turnMatrix.preTranslate(-dest.centerX(), -dest.centerY())
+        turnMatrix.postScale(size, size)
+        turnMatrix.postTranslate(dest.centerX(), dest.centerY() - if (f.style == "lift") 10f * dn * bulge else 0f)
+        c.save()
+        c.concat(turnMatrix)
+        c.drawBitmap(side, null, dest, bmpPaint)
+        c.restore()
+    }
+
+    private var swipeX = 0f
+    private var swipeY = 0f
+    private var swipeFrom = 0f
+    private var swiping = false
+    private var caught = false
+    private var velocity: android.view.VelocityTracker? = null
+
+    private fun dropSwipe() {
+        swiping = false
+        caught = false
+        velocity?.recycle()
+        velocity = null
+    }
+
+    /** A sideways swipe turns the card under the finger. True when the touch is the flip's own. */
+    private fun flipTouch(ev: MotionEvent): Boolean {
+        val f = flip ?: return false
+        val span = dest.width() * 0.8f
+        if (span <= 0f) return false
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            dropSwipe()
+            // Touching a turning card catches it.
+            caught = motion.moving
+            motion.stop()
+            swipeX = ev.x
+            swipeY = ev.y
+            swipeFrom = motion.angle
+            if (!f.drag && !caught) return false
+            velocity = android.view.VelocityTracker.obtain()
+        }
+        val tracker = velocity ?: return false
+        tracker.addMovement(ev)
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_MOVE -> {
+                val dx = ev.x - swipeX
+                val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+                if (!swiping && f.drag && Math.abs(dx) > slop && Math.abs(dx) > Math.abs(ev.y - swipeY)) {
+                    swiping = true
+                    // It is a swipe, not a tap.
+                    val cancel = MotionEvent.obtain(ev)
+                    cancel.action = MotionEvent.ACTION_CANCEL
+                    gestures.onTouchEvent(cancel)
+                    cancel.recycle()
+                    swipeX = ev.x
+                    return true
+                }
+                if (swiping) {
+                    var turn = swipeFrom + dx / span * 180f
+                    if (!f.free) turn = turn.coerceIn(swipeFrom - 180f, swipeFrom + 180f)
+                    motion.dragTo(turn)
+                    return true
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                val mine = swiping || caught
+                if (swiping && ev.actionMasked == MotionEvent.ACTION_UP) {
+                    tracker.computeCurrentVelocity(1)
+                    motion.release(tracker.xVelocity / span * 180f, f.free, f.time)
+                } else if (mine) {
+                    motion.settle(f.time)
+                }
+                dropSwipe()
+                return mine
+            }
+        }
+        return swiping || caught
+    }
+
     private val dest = RectF()
     private val bgPaint = Paint()
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -344,6 +470,11 @@ class CardView(context: Context) : View(context) {
         val cx = fit.centerX() + panX
         val cy = fit.centerY() + panY
         dest.set(cx - zw / 2f, cy - zh / 2f, cx + zw / 2f, cy + zh / 2f)
+        val turning = flip
+        if (turning != null && motion.moving) {
+            drawTurning(c, turning, b)
+            return
+        }
         // A checkerboard under the card shows where it is transparent (only seen if a part such as the background is hidden).
         c.drawRect(dest, checker())
         c.drawBitmap(b, null, dest, bmpPaint)
@@ -533,6 +664,7 @@ class CardView(context: Context) : View(context) {
         boxEditor?.let { e ->
             return e.touch(ev, dest, resources.displayMetrics.density)
         }
+        if (flipTouch(ev)) return true
         // Zooming and moving the card is the magnifier's job now; here a touch is only a tap on the card.
         if (ev.actionMasked == MotionEvent.ACTION_DOWN) multi = false
         if (ev.pointerCount >= 2) {

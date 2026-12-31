@@ -340,9 +340,9 @@ object Templates {
                     val d = kids(root).firstOrNull { it.tagName == "data" && it.getAttribute("name") == c.getAttribute("name") }
                     if (d == null) notes.add("template ${t.name}: no data '${c.getAttribute("name")}' for default") else d.setAttribute("default", c.getAttribute("value"))
                 }
-                "spread" -> {
+                "spread", "flip" -> {
                     // The extra cards (see [Spread]); a template's rules replace any the base has.
-                    if (!spreadReplaced) kids(root).filter { it.tagName == "spread" }.forEach { root.removeChild(it) }
+                    if (!spreadReplaced) kids(root).filter { it.tagName == "spread" || it.tagName == "flip" }.forEach { root.removeChild(it) }
                     spreadReplaced = true
                     root.insertBefore(c.copy(), layoutEl)
                 }

@@ -128,7 +128,8 @@ class Renderer(private val layout: Layout, private val ownCtx: Ctx, private val 
         curOvr = ovr
         fun idx(e: Element) = ovr[ElementOverrides.nameOf(e)]?.index ?: e.indexFor(ctxFor(e))
         val sorted = layout.elements.filter { part == 0 || (part == 1) == (idx(it) <= splitZ) }.sortedWith(compareBy<Element> { idx(it) }.thenBy { it.order })
-        val allLayers = ImageLayers.read(values)
+        // Image and text layers belong to the front of a double-sided card.
+        val allLayers = if (card?.isBack == true) emptyList() else ImageLayers.read(values)
         val layers = ImageLayers.topLevel(allLayers).filter { it.vis && it.id != hideLayerId && (part == 0 || (part == 1) == (it.z <= splitZ)) }.sortedBy { it.z }
         // Image layers are placed on the main card and lie across a spread: the other cards see them shifted.
         val stack = ImageLayers.topLevel(allLayers).sortedBy { it.z }
