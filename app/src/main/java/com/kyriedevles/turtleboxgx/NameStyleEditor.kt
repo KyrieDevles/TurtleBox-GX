@@ -727,7 +727,7 @@ class NameStyleEditor(
                     val sf = copyBar("shcount", listOf("shx", "shy", "shblur", "shcolor", "shspread", "shopacity", "shblend", "shang", "shdist", "shcontour", "shnoise"))
                     group("Structure")
                     blendRow("shblend$sf")
-                    cur = card(null); colorPicker("Colour", "shcolor$sf", "#000000", false)
+                    cur = card(null); colorPicker("Colour", "shcolor$sf", "#000000", true)
                     number("Opacity %", "shopacity$sf", 0f, 100f, 100f)
                     position("sh", sf, 15)
                     number("Spread", "shspread$sf", 0f, 20f, 0f, false)
@@ -740,7 +740,7 @@ class NameStyleEditor(
                     val sf = copyBar("iscount", listOf("isx", "isy", "isblur", "iscolor", "isopacity", "isblend", "isang", "isdist", "ischoke", "iscontour", "isnoise"))
                     group("Structure")
                     blendRow("isblend$sf")
-                    cur = card(null); colorPicker("Colour", "iscolor$sf", "#000000", false)
+                    cur = card(null); colorPicker("Colour", "iscolor$sf", "#000000", true)
                     number("Opacity %", "isopacity$sf", 0f, 100f, 75f)
                     position("is", sf, 10)
                     number("Choke %", "ischoke$sf", 0f, 100f, 0f)
@@ -755,7 +755,7 @@ class NameStyleEditor(
                     number("Opacity %", "igopacity", 0f, 100f, 75f)
                     number("Noise %", "ignoise", 0f, 100f, 0f)
                     val grad = gradientChoice("igstops")
-                    if (grad) gradientUi("igstops", null) else { cur = card(null); colorPicker("Colour", "igcolor", "#ffffff", false) }
+                    if (grad) gradientUi("igstops", null) else { cur = card(null); colorPicker("Colour", "igcolor", "#ffffff", true) }
                     group("Elements")
                     choice("Technique", "igtech", listOf("Softer" to "softer", "Precise" to "precise"), "softer")
                     choice("Source", "igsource", listOf("Edge" to "edge", "Centre" to "center"), "edge")
@@ -781,7 +781,7 @@ class NameStyleEditor(
                         number("Gradient scale %", "olgscale$sf", 10f, 200f, 100f)
                         check("Reverse", "olgrev$sf", "0")
                     } else {
-                        cur = card(null); colorPicker("Colour", "olcolor$sf", "#000000", false)
+                        cur = card(null); colorPicker("Colour", "olcolor$sf", "#000000", true)
                     }
                     listRow("Pattern fill", "olpattern$sf", patternNames(), "")
                     if (!st.v["olpattern$sf"].isNullOrEmpty()) number("Pattern scale %", "olpscale$sf", 10f, 400f, 100f)
@@ -804,13 +804,13 @@ class NameStyleEditor(
                     val sf = copyBar("cocount", listOf("cocolor", "coopacity", "coblend"))
                     group("Colour")
                     blendRow("coblend$sf")
-                    cur = card(null); colorPicker("Colour", "cocolor$sf", "#ff0000", false)
+                    cur = card(null); colorPicker("Colour", "cocolor$sf", "#ff0000", true)
                     number("Opacity %", "coopacity$sf", 0f, 100f, 100f)
                 }
                 "Satin" -> {
                     group("Structure")
                     blendRow("satblend")
-                    cur = card(null); colorPicker("Colour", "satcolor", "#000000", false)
+                    cur = card(null); colorPicker("Colour", "satcolor", "#000000", true)
                     number("Opacity %", "satopacity", 0f, 100f, 50f)
                     angle("Angle", "satangle", 19)
                     number("Distance", "satdist", 0f, 50f, 11f, false)
@@ -834,10 +834,10 @@ class NameStyleEditor(
                     number("Altitude", "bvalt", 0f, 90f, 30f)
                     contourRow("bvgloss", "Gloss contour")
                     blendRow("bvhiblend", "screen", "Highlight mode")
-                    cur = card(null); colorPicker("Highlight colour", "bvhicolor", "#ffffff", false)
+                    cur = card(null); colorPicker("Highlight colour", "bvhicolor", "#ffffff", true)
                     number("Highlight opacity %", "bvhiopacity", 0f, 100f, 75f)
                     blendRow("bvshblend", "multiply", "Shadow mode")
-                    cur = card(null); colorPicker("Shadow colour", "bvshcolor", "#000000", false)
+                    cur = card(null); colorPicker("Shadow colour", "bvshcolor", "#000000", true)
                     number("Shadow opacity %", "bvshopacity", 0f, 100f, 75f)
                 }
                 "Contour" -> {
@@ -911,7 +911,7 @@ class NameStyleEditor(
                     number("Opacity %", "glopacity", 0f, 100f, 100f)
                     number("Noise %", "glnoise", 0f, 100f, 0f)
                     val grad = gradientChoice("glstops")
-                    if (grad) gradientUi("glstops", null) else { cur = card(null); colorPicker("Colour", "glcolor", "#ffffff", false) }
+                    if (grad) gradientUi("glstops", null) else { cur = card(null); colorPicker("Colour", "glcolor", "#ffffff", true) }
                     group("Elements")
                     choice("Technique", "gltech", listOf("Softer" to "softer", "Precise" to "precise"), "softer")
                     number("Spread", "glspread", 0f, 20f, 0f, false)
