@@ -151,6 +151,15 @@ class SpreadTest {
         val momentum = Spread.Flip(spin = "momentum")
         assertEquals(true, momentum.freeFor(Ctx(l, values)))
         assertEquals(false, momentum.randomFor(Ctx(l, values)))
+        val swap = Spread.Flip(spin = "swap")
+        assertEquals(true, swap.freeFor(Ctx(l, values)))
+        assertEquals(true, swap.swapFor(Ctx(l, values)))
+        // Flicked from the front (0) or the back (1), either way round: always the other side.
+        for (leaving in 0..1) for (at in -3..3) for (halves in 1..8) for (dir in listOf(1, -1)) {
+            val to = FlipMotion.landing(at, halves, dir, leaving)
+            assertEquals(1, Math.floorMod(to - leaving, 2))
+        }
+        assertEquals(4, FlipMotion.landing(0, 4, 1, null))
         val back = s.view(l, s.cards[1], values)
         assertEquals("Dragon", Ctx(l, back).value("cardname"))
         back["cardname"] = "Root"

@@ -16,7 +16,7 @@ import kotlin.math.roundToInt
  * 0 is that side, 180 the other one. [done] is told whether it came to rest on the other side.
  */
 class FlipMotion(private val redraw: () -> Unit, private val done: (turned: Boolean) -> Unit) {
-    class Setup(val other: Bitmap, val style: String, val drag: Boolean, val free: Boolean, val random: Boolean, val time: Int)
+    class Setup(val other: Bitmap, val style: String, val drag: Boolean, val free: Boolean, val random: Boolean, val swap: Boolean, val time: Int)
 
     var angle = 0f
         private set
@@ -50,11 +50,11 @@ class FlipMotion(private val redraw: () -> Unit, private val done: (turned: Bool
     /**
      * The finger let go, turning at [speed] degrees per ms. A flick carries the card on to the side it is heading
      * for, or with [free] keeps it spinning ([random] adds chance to where it stops); a slow release settles on the
-     * nearer side.
+     * nearer side. With [swap] a flick ends on the side opposite the one facing at [from], where the touch began.
      */
-    fun release(speed: Float, free: Boolean, random: Boolean, time: Int) {
+    fun release(speed: Float, free: Boolean, random: Boolean, swap: Boolean, from: Float, time: Int) {
         val flick = abs(speed) > FLICK
-        if (flick && free) return spin(speed, random)
+        if (flick && free) return spin(speed, random, if (swap) (from / 180f).roundToInt() else null)
         val half = angle / 180f
         val to = if (!flick) half.roundToInt() else if (speed > 0f) ceil(half).toInt() else floor(half).toInt()
         settle(to * 180f, time)
@@ -67,12 +67,12 @@ class FlipMotion(private val redraw: () -> Unit, private val done: (turned: Bool
         run(to, ms, Interpolator { k -> 1f - (1f - k) * (1f - k) * (1f - k) })
     }
 
-    private fun spin(speed: Float, random: Boolean) {
+    private fun spin(speed: Float, random: Boolean, leaving: Int?) {
         val v = (abs(speed) * 1.4f).coerceIn(0.6f, 3f)
         val extra = if (random) Math.random().toFloat() * 4f else 0f
         // Without chance, the harder the flick the more half turns.
         val halves = maxOf(if (random) 2 else 1, (v * (if (random) 3f else 4f) + extra).roundToInt())
-        val to = ((angle / 180f).roundToInt() + if (speed > 0f) halves else -halves) * 180f
+        val to = landing((angle / 180f).roundToInt(), halves, if (speed > 0f) 1 else -1, leaving) * 180f
         val ms = (4f * abs(to - angle) / v).toLong().coerceAtMost(6000L)
         // Starts at the finger's speed and slows to a stop.
         run(to, ms, Interpolator { k -> 1f - (1f - k) * (1f - k) * (1f - k) * (1f - k) })
@@ -102,8 +102,17 @@ class FlipMotion(private val redraw: () -> Unit, private val done: (turned: Bool
         a.start()
     }
 
-    private companion object {
+    internal companion object {
         /** Degrees per ms of turning that counts as a flick. */
-        const val FLICK = 0.3f
+        private const val FLICK = 0.3f
+
+        /**
+         * Where a spin ends, in half turns: [halves] on from [at] going [direction] (1 or -1). With [leaving], the
+         * half turn of the side flicked from, one more is added if needed so the other side ends up facing.
+         */
+        fun landing(at: Int, halves: Int, direction: Int, leaving: Int?): Int {
+            val to = at + direction * halves
+            return if (leaving != null && Math.floorMod(to - leaving, 2) == 0) to + direction else to
+        }
     }
 }

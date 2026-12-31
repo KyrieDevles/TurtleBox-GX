@@ -3838,7 +3838,7 @@ class MainActivity : Activity() {
                     val back = spread.cards.first { it !== focus }
                     val other = SpreadDraw.renderer(l, spread, back, st.values, drawing, across = false).render(PREVIEW_WIDTH / l.width)
                     val main = Ctx(l, st.values)
-                    turn = FlipMotion.Setup(other, flipRule.styleFor(main), flipRule.dragFor(main), flipRule.freeFor(main), flipRule.randomFor(main), flipRule.timeFor(main))
+                    turn = FlipMotion.Setup(other, flipRule.styleFor(main), flipRule.dragFor(main), flipRule.freeFor(main), flipRule.randomFor(main), flipRule.swapFor(main), flipRule.timeFor(main))
                 }
                 if (spread != null && flipRule == null && spread.cards.size > 1 && focus != null && !alone && drawn != null) {
                     val j = SpreadDraw.join(drawn, focus, l, spread, st.values, drawing, PREVIEW_WIDTH / l.width)
