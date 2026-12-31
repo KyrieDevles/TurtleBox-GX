@@ -273,38 +273,6 @@ class NameStyleEditor(
             return bar
         }
 
-        /** An angle: a small dial, a slider and the value. 0° points up, clockwise, as the dial draws it. */
-        fun angle(title: String, k: String, def: Int) {
-            cur = card(null)
-            cur.addView(label(title))
-            val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            val d = DialView(activity) { a -> setV(k, (((a % 360) + 360) % 360).toString()) }
-            d.angle = st.v[k]?.toFloatOrNull()?.toInt() ?: def
-            val txt = valueBox("${d.angle}°")
-            val bar = SeekBar(activity).apply {
-                max = 359
-                progress = d.angle
-                progressTintList = android.content.res.ColorStateList.valueOf(Theme.hot)
-                thumbTintList = android.content.res.ColorStateList.valueOf(Theme.hot)
-            }
-            bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
-                    if (!fromUser) return
-                    d.angle = p
-                    txt.text = "${p}°"
-                    setV(k, p.toString())
-                }
-
-                override fun onStartTrackingTouch(s: SeekBar?) {}
-                override fun onStopTrackingTouch(s: SeekBar?) {}
-            })
-            d.setOnTouchListener { _, ev -> val r = d.onTouchEvent(ev); txt.text = "${d.angle}°"; bar.progress = d.angle; r }
-            row.addView(d, LinearLayout.LayoutParams(dp(56), dp(56)))
-            row.addView(bar, LinearLayout.LayoutParams(0, dp(34), 1f))
-            row.addView(txt, LinearLayout.LayoutParams(dp(54), dp(28)))
-            cur.addView(row)
-        }
-
         /** A button that imports a file from the phone into the card and then uses it. */
         fun importRow(text: String, kind: String, use: (String) -> Unit) {
             val imp = importFile ?: return
@@ -399,6 +367,38 @@ class NameStyleEditor(
             })
             host.addView(c, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(if (host === body) 10 else 4) })
             return c
+        }
+
+        /** An angle: a small dial, a slider and the value. 0° points up, clockwise, as the dial draws it. */
+        fun angle(title: String, k: String, def: Int) {
+            cur = card(null)
+            cur.addView(label(title))
+            val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            val d = DialView(activity) { a -> setV(k, (((a % 360) + 360) % 360).toString()) }
+            d.angle = st.v[k]?.toFloatOrNull()?.toInt() ?: def
+            val txt = valueBox("${d.angle}°")
+            val bar = SeekBar(activity).apply {
+                max = 359
+                progress = d.angle
+                progressTintList = android.content.res.ColorStateList.valueOf(Theme.hot)
+                thumbTintList = android.content.res.ColorStateList.valueOf(Theme.hot)
+            }
+            bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
+                    if (!fromUser) return
+                    d.angle = p
+                    txt.text = "${p}°"
+                    setV(k, p.toString())
+                }
+
+                override fun onStartTrackingTouch(s: SeekBar?) {}
+                override fun onStopTrackingTouch(s: SeekBar?) {}
+            })
+            d.setOnTouchListener { _, ev -> val r = d.onTouchEvent(ev); txt.text = "${d.angle}°"; bar.progress = d.angle; r }
+            row.addView(d, LinearLayout.LayoutParams(dp(56), dp(56)))
+            row.addView(bar, LinearLayout.LayoutParams(0, dp(34), 1f))
+            row.addView(txt, LinearLayout.LayoutParams(dp(54), dp(28)))
+            cur.addView(row)
         }
 
         fun header(name: String, k: String, note: String? = null) {
