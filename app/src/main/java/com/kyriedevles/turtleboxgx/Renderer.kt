@@ -89,6 +89,8 @@ class Renderer(private val layout: Layout, private val ownCtx: Ctx, private val 
     val notes = ArrayList<String>()
 
     private var curScale = 1f
+    /** The picture being drawn on, so a layer style's blend modes can see what is under them; null = none. */
+    private var backdrop: Bitmap? = null
 
     /** The settings in use: this card's own, or the main card's while a shared element of a [Spread] is drawn. */
     private var ctx: Ctx = ownCtx
@@ -113,6 +115,7 @@ class Renderer(private val layout: Layout, private val ownCtx: Ctx, private val 
             Bitmap.Config.ARGB_8888,
         )
         val c = Canvas(bmp)
+        backdrop = bmp
         // No fill: where no card part or layer draws, the card is transparent (hide the card background for a cut-out;
         // PNG exports keep it, JPEG ones are flattened on white).
         c.scale(scale, scale)
@@ -250,7 +253,7 @@ class Renderer(private val layout: Layout, private val ownCtx: Ctx, private val 
             if (fx != null) {
                 val a = (l.opacity.coerceIn(0f, 1f) * 255).toInt()
                 if (a < 255) c.saveLayerAlpha(null, a)
-                NameFx.drawBlock(c, clipped, fx, curScale, layout.width, layout, assets, recolor = false, fillAlpha = fill) { cv -> cv.save(); cv.clipRect(dst); Mip.draw(cv, l.file, bmp, null, pic, paint); cv.restore() }
+                NameFx.drawBlock(c, clipped, fx, curScale, layout.width, layout, assets, recolor = false, fillAlpha = fill, backdrop = backdrop) { cv -> cv.save(); cv.clipRect(dst); Mip.draw(cv, l.file, bmp, null, pic, paint); cv.restore() }
             } else {
                 c.clipRect(dst)
                 Mip.draw(c, l.file, bmp, null, pic, paint)
@@ -263,7 +266,7 @@ class Renderer(private val layout: Layout, private val ownCtx: Ctx, private val 
             // Layer Effects around the picture's shape (its transparent parts are outside it); opacity fades all of it.
             val a = (l.opacity.coerceIn(0f, 1f) * 255).toInt()
             if (a < 255) c.saveLayerAlpha(null, a)
-            NameFx.drawBlock(c, dst, fx, curScale, layout.width, layout, assets, recolor = false, fillAlpha = fill) { cv -> Mip.draw(cv, l.file, bmp, null, dst, paint) }
+            NameFx.drawBlock(c, dst, fx, curScale, layout.width, layout, assets, recolor = false, fillAlpha = fill, backdrop = backdrop) { cv -> Mip.draw(cv, l.file, bmp, null, dst, paint) }
         } else {
             Mip.draw(c, l.file, bmp, null, dst, paint)
         }
@@ -297,6 +300,7 @@ class Renderer(private val layout: Layout, private val ownCtx: Ctx, private val 
      */
     fun renderCanvasGroup(cv: Layer): Bitmap {
         curScale = 1f
+        backdrop = null
         val all = ImageLayers.read(values)
         val bmp = Bitmap.createBitmap(Math.ceil(layout.width * 2.0).toInt(), Math.ceil(layout.height * 2.0).toInt(), Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
@@ -471,7 +475,7 @@ class Renderer(private val layout: Layout, private val ownCtx: Ctx, private val 
             val glyphs = engine.glyphRects(left, top).filterNotNull()
             val block = RectF(left, top, left + tw, top + th / vs)
             val pat = if (glyphs.isEmpty()) null else RectF(glyphs.minOf { it.left }, top, glyphs.maxOf { it.right }, top + th / vs)
-            NameFx.drawBlock(c, block, fx, curScale, layout.width, layout, assets, patRect = pat, fillAlpha = textFill) { cv -> engine.draw(cv, left, top, anchor) }
+            NameFx.drawBlock(c, block, fx, curScale, layout.width, layout, assets, patRect = pat, fillAlpha = textFill, backdrop = backdrop) { cv -> engine.draw(cv, left, top, anchor) }
         } else {
             engine.draw(c, left, top, anchor)
         }
@@ -536,6 +540,7 @@ class Renderer(private val layout: Layout, private val ownCtx: Ctx, private val 
     /** A text layer alone on a transparent picture at its natural size (the preview moved while editing it on the card). */
     fun renderTextLayer(l: Layer, scale: Float): Pair<Bitmap, Pair<Float, Float>> {
         curScale = scale
+        backdrop = null
         val size = if (TextLayers.isPoint(values, l.id)) pointSize(l) else l.w to l.h
         val bmp = Bitmap.createBitmap(Math.ceil((size.first * scale).toDouble()).toInt().coerceAtLeast(1), Math.ceil((size.second * scale).toDouble()).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
@@ -587,13 +592,25 @@ class Renderer(private val layout: Layout, private val ownCtx: Ctx, private val 
             paint.getTextBounds(sample, 0, sample.length, tb)
             val y = hu / 2f - (tb.top + tb.bottom) / 2f
             if (m != null) {
-                NameFx.draw(c, sample, x, y, paint, RectF(0f, 0f, wu, hu), tw, m, k, layout.width, layout, assets)
+                val blends = m.entries.any { (key, v) -> key.contains("blend") && v != "normal" }
+                if (blends) bmp.eraseColor(Color.parseColor("#8a8a90"))
+                NameFx.draw(c, sample, x, y, paint, RectF(0f, 0f, wu, hu), tw, m, k, layout.width, layout, assets, backdrop = if (blends) bmp else null)
             } else {
                 c.drawText(sample, x, y, paint)
             }
             out.add(bmp)
         }
         return out
+    }
+
+    /**
+     * An element's Layer Effects: the card's choice (`<namestyle>`), else, while that is Auto or there is none, the
+     * layout's `<layerstyle>`.
+     */
+    private fun elementStyle(e: Element): Map<String, String>? {
+        fun read(raw: String) = NameStyle.resolve(raw, layout, ctx.value("namepresets_user").takeIf { u -> !u.startsWith("{{") } ?: "")
+        val chosen = (e.resolve("namestyle", ctx, null) ?: e.options["namestyle"]?.let { ctx.sub(it) })?.let { read(it) }
+        return chosen ?: e.layerStyleFor(ctx)?.let { read(it) }
     }
 
     private fun <T> pick(list: List<Cond<T>>): T? {
@@ -820,6 +837,23 @@ class Renderer(private val layout: Layout, private val ownCtx: Ctx, private val 
             click?.let { hits.add(Hit(it, g.rect)) }
             return
         }
+        // <layerstyle> / <namestyle> on a picture: effects around the picture's shape.
+        val style = if (masking || target != null || imageClips.isNotEmpty()) null else elementStyle(e)
+        if (style != null) {
+            val area = RectF(if (g.clip) g.rect else g.dest)
+            val a = (opacity.coerceIn(0f, 1f) * 255).toInt()
+            val group = if (a < 255) c.saveLayerAlpha(null, a) else -1
+            val mode = blendSteps(e).firstNotNullOfOrNull { modeOf(it.mode) }
+            val blendLayer = if (mode != null && android.os.Build.VERSION.SDK_INT >= 29) c.saveLayer(null, Paint().apply { blendMode = mode }) else -1
+            NameFx.drawBlock(c, area, style, curScale, layout.width, layout, assets, recolor = false, backdrop = backdrop) { cv ->
+                paintPicture(cv, g, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+            }
+            if (blendLayer >= 0) c.restoreToCount(blendLayer)
+            if (group >= 0) c.restoreToCount(group)
+            click?.let { hits.add(Hit(it, if (g.clip) g.rect else g.dest)) }
+            drawn++
+            return
+        }
         // <blend>: one mode, or a list drawn once per entry ("color-dodge 66, multiply 64").
         val steps = blendSteps(e).ifEmpty { listOf(BlendList.Step("normal", 1f)) }
         for (st in steps) {
@@ -920,7 +954,7 @@ class Renderer(private val layout: Layout, private val ownCtx: Ctx, private val 
         }
 
         // <namestyle when="...">: the first matching child wins (e.g. Foil Gold for an "auto" name on a gold card).
-        val nameFx: Map<String, String>? = if (masking) null else (e.resolve("namestyle", ctx, null) ?: e.options["namestyle"]?.let { ctx.sub(it) })?.let { NameStyle.resolve(it, layout, ctx.value("namepresets_user").takeIf { u -> !u.startsWith("{{") } ?: "") }
+        val nameFx: Map<String, String>? = if (masking) null else elementStyle(e)
         if (singleLine && nameFx != null) {
             nameFx["font"]?.takeIf { it.isNotBlank() }?.let { fn ->
                 val file = layout.datas["namefonts"]?.items?.firstOrNull { it.first == fn }?.second ?: fn
@@ -943,7 +977,7 @@ class Renderer(private val layout: Layout, private val ownCtx: Ctx, private val 
             }
             val y = size.top + (size.height - lineH) * v - fm.top
             if (nameFx != null) {
-                NameFx.draw(c, text, x, y, paint, RectF(size.left, size.top, size.left + size.width, size.top + size.height), drawW, nameFx, curScale, layout.width, layout, assets, fillAlpha = textFill)
+                NameFx.draw(c, text, x, y, paint, RectF(size.left, size.top, size.left + size.width, size.top + size.height), drawW, nameFx, curScale, layout.width, layout, assets, fillAlpha = textFill, backdrop = backdrop)
             } else {
                 c.drawText(text, x, y, paint)
             }
@@ -1025,7 +1059,7 @@ class Renderer(private val layout: Layout, private val ownCtx: Ctx, private val 
         if (nameFx != null) {
             // Name Style effects (outline, shadow, gradient...) around the whole block of lines.
             val block = RectF(size.left, minOf(size.top, top), size.left + size.width, maxOf(size.top + size.height, top + used))
-            NameFx.drawBlock(c, block, nameFx, curScale, layout.width, layout, assets, fillAlpha = textFill) { cv -> engine.draw(cv, size.left, top, h) }
+            NameFx.drawBlock(c, block, nameFx, curScale, layout.width, layout, assets, fillAlpha = textFill, backdrop = backdrop) { cv -> engine.draw(cv, size.left, top, h) }
         } else {
             engine.imageSink = { b, r -> inlineShapes.getOrPut(e) { ArrayList() }.add(b to RectF(r)) }
             engine.draw(c, size.left, top, h)
@@ -1103,7 +1137,7 @@ class Renderer(private val layout: Layout, private val ownCtx: Ctx, private val 
             val plain = engine.engineText.replace('\u2028', ' ')
             val ink = android.graphics.Rect().also { sp.getTextBounds(plain, 0, plain.length, it) }
             val pat = if (glyphs.isEmpty()) null else RectF(glyphs.minOf { it.left }, baseline + ink.top - 1f, glyphs.maxOf { it.right }, baseline + ink.bottom + 1f)
-            NameFx.drawBlock(c, RectF(size.left, size.top, size.left + size.width, size.top + size.height), nameFx, curScale, layout.width, layout, assets, patRect = pat, fillAlpha = textFill) { cv ->
+            NameFx.drawBlock(c, RectF(size.left, size.top, size.left + size.width, size.top + size.height), nameFx, curScale, layout.width, layout, assets, patRect = pat, fillAlpha = textFill, backdrop = backdrop) { cv ->
                 engine.draw(cv, left, top, h)
             }
         } else {

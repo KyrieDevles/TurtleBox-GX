@@ -1,5 +1,6 @@
 package com.kyriedevles.turtleboxgx
 
+import com.kyriedevles.turtleboxgx.fx.LayerStyleXml
 import com.kyriedevles.turtleboxgx.xml.XPull
 import com.kyriedevles.turtleboxgx.xml.XmlError
 
@@ -74,6 +75,11 @@ class Element(val kind: String, val attrs: MutableMap<String, String>, val order
     val conds = HashMap<String, ArrayList<Cond<String>>>()
     val options = HashMap<String, String>()
     var visible: String? = null
+    /** `<layerstyle>` without `when`: the element's effects while the card's own style choice is Auto (or it has none). */
+    var layerStyle: String? = null
+
+    /** The `<layerstyle>` for this card: the first conditional one that holds, else the unconditional one. */
+    fun layerStyleFor(ctx: Ctx): String? = resolve("layerstyle", ctx, null) ?: layerStyle?.let { ctx.sub(it) }
 
     /** The XML comment written just before this element (e.g. `<!-- artwork frame -->`), used as its name in lists. */
     var label: String? = null
@@ -379,7 +385,24 @@ object LayoutParser {
                 e.conds.getOrPut(n) { ArrayList() }.add(Cond(whenExpr, v))
                 if (whenExpr == null && n !in e.options) e.options[n] = v
             }
+            "layerstyle" -> {
+                val style = layerStyle(p)
+                if (whenExpr == null) e.layerStyle = style else e.conds.getOrPut("layerstyle") { ArrayList() }.add(Cond(whenExpr, style))
+            }
             else -> if (p.isEmptyElementTag.not()) e.options[n] = p.nextText().trim()
         }
+    }
+
+    /** Reads `<layerstyle>` and its effect tags, leaving [p] on its end tag, and returns the style as `<namestyle>` text. */
+    private fun layerStyle(p: XPull): String {
+        val light = p.getAttributeValue(null, "light")
+        val depth = p.depth
+        val effects = ArrayList<Pair<String, Map<String, String>>>()
+        var ev = p.next()
+        while (ev != XPull.END_DOCUMENT && !(ev == XPull.END_TAG && p.depth == depth)) {
+            if (ev == XPull.START_TAG && p.depth == depth + 1) effects.add(p.name to attrsOf(p))
+            ev = p.next()
+        }
+        return LayerStyleXml.toStyle(effects, light)
     }
 }

@@ -14,6 +14,8 @@ import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
+import com.kyriedevles.turtleboxgx.fx.Blend
+import com.kyriedevles.turtleboxgx.fx.Blending
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
@@ -276,6 +278,8 @@ object NameFx {
         assets: Assets,
         /** Fill opacity: fades the letters themselves and leaves their effects at full strength. */
         fillAlpha: Float = 1f,
+        /** The picture [c] draws on, so blend modes can see what is under the effects; null = draw them Normal. */
+        backdrop: Bitmap? = null,
     ) {
         fun fl(key: String, d: Float) = m[key]?.toFloatOrNull() ?: d
         fun on(key: String) = m[key] == "1"
@@ -316,7 +320,7 @@ object NameFx {
             fp.strokeJoin = Paint.Join.ROUND
         }
         lc.drawText(text, x, y, fp)
-        compose(c, layer, lw, lh, pad, k, rect, m, layout, assets, RectF(x, top - 1f, x + drawW, bottom + 1f), u, fillAlpha)
+        compose(c, layer, lw, lh, pad, k, rect, m, layout, assets, RectF(x, top - 1f, x + drawW, bottom + 1f), u, fillAlpha, backdrop)
     }
 
     /**
@@ -338,6 +342,8 @@ object NameFx {
         patRect: RectF? = null,
         /** Fill opacity: fades what [drawContent] draws and leaves the effects at full strength. */
         fillAlpha: Float = 1f,
+        /** The picture [c] draws on (see [draw]). */
+        backdrop: Bitmap? = null,
         drawContent: (Canvas) -> Unit,
     ) {
         fun fl(key: String, d: Float) = m[key]?.toFloatOrNull() ?: d
@@ -368,7 +374,7 @@ object NameFx {
             fp.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
             lc.drawRect(RectF(rect.left - pad / k, rect.top - pad / k, rect.right + pad / k, rect.bottom + pad / k), fp)
         }
-        compose(c, layer, lw, lh, pad, k, rect, m, layout, assets, patRect ?: rect, u, fillAlpha)
+        compose(c, layer, lw, lh, pad, k, rect, m, layout, assets, patRect ?: rect, u, fillAlpha, backdrop)
     }
 
     /** Copy suffixes of an effect that can be added several times ("" is the first, then "2".."5"), top first. */
@@ -386,15 +392,19 @@ object NameFx {
         if (m["outline"] == "1") for (sf in copies(m, "olcount"))
             r = max(r, fl("olw$sf", 0f).coerceAtLeast(0f) / 2f * u + max(abs(fl("olx$sf", 0f)), abs(fl("oly$sf", 0f))) * u)
         var sh = 0f
-        if (m["shadow"] == "1") for (sf in copies(m, "shcount"))
-            sh = max(sh, (fl("shblur$sf", 0f).coerceAtLeast(0f) * 2f + fl("shspread$sf", 0f).coerceAtLeast(0f)) * u + max(abs(fl("shx$sf", 0f)), abs(fl("shy$sf", 0f))) * u)
+        if (m["shadow"] == "1") for (sf in copies(m, "shcount")) {
+            val (dx, dy) = LayerFx.offsetOf(m, "sh", sf, u)
+            sh = max(sh, (fl("shblur$sf", 0f).coerceAtLeast(0f) * 2f + fl("shspread$sf", 0f).coerceAtLeast(0f)) * u + max(abs(dx), abs(dy)))
+        }
         var gl = 0f
         if (m["glow"] == "1") gl = ((m["glblur"]?.toFloatOrNull() ?: 8f) * 2f + (m["glspread"]?.toFloatOrNull() ?: 0f)).coerceAtLeast(0f) * u
-        return r + max(sh, gl)
+        var bv = 0f
+        if (m["bevel"] == "1" && m["bvstyle"] != null && m["bvstyle"] != "inner") bv = (fl("bvsize", 5f) + fl("bvsoft", 0f)).coerceAtLeast(0f) * u
+        return r + max(max(sh, gl), bv)
     }
 
     /** The letters' shape [mask] grown by [radius] and moved by ([dx], [dy]), stamped in [color] onto [cv]. */
-    private fun stamp(cv: Canvas, mask: Bitmap, radius: Float, dx: Float, dy: Float, color: Int) {
+    internal fun stamp(cv: Canvas, mask: Bitmap, radius: Float, dx: Float, dy: Float, color: Int) {
         val op = Paint(Paint.FILTER_BITMAP_FLAG)
         op.color = color
         cv.drawBitmap(mask, dx, dy, op)
@@ -490,6 +500,7 @@ object NameFx {
         layout: Layout, assets: Assets, patRect: RectF,
         u: Float,
         fillAlpha: Float,
+        backdrop: Bitmap?,
     ) {
         fun fl(key: String, d: Float) = m[key]?.toFloatOrNull() ?: d
         fun on(key: String) = m[key] == "1"
@@ -506,7 +517,19 @@ object NameFx {
             Canvas(layer).drawBitmap(solid, 0f, 0f, Paint().apply { alpha = (255 * fillAlpha.coerceAtLeast(0f)).toInt() })
         }
 
+        // Layer pixels of a card rectangle.
+        fun px(r: RectF) = RectF((r.left - rect.left) * k + pad, (r.top - rect.top) * k + pad, (r.right - rect.left) * k + pad, (r.bottom - rect.top) * k + pad)
+        val fx = LayerFx(m, lw, lh, u, px(patRect), px(rect), layout, assets)
+        /** Paints [src] inside the letters of [target] with a blend mode. */
+        fun blendInside(target: Bitmap, src: IntArray, mode: Blend) {
+            val t = fx.pixels(target)
+            Blending.inside(t, src, mode, solid?.let { fx.pixels(it) })
+            target.setPixels(t, 0, lw, 0, 0, lw, lh)
+        }
+
         // Pattern: an image from the asset zip laid over the text with a blend mode, kept inside the letters.
+        // With its own opacity or blend mode, the pattern goes through the pixel path.
+        val ownPattern = !m["popacity"].isNullOrBlank() || !m["pblend"].isNullOrBlank()
         val pn = m["pattern"].orEmpty()
         if (pn.isNotEmpty() && pn != "none") {
             // A namepatterns label, else a picture file (one imported into the card, "path|mode").
@@ -523,7 +546,8 @@ object NameFx {
                 val tc = Canvas(tmp)
                 place(tc)
                 val pp = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
-                if (solid == null) pp.xfermode = PorterDuffXfermode(mode)
+                if (ownPattern) tc.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+                if (solid == null && !ownPattern) pp.xfermode = PorterDuffXfermode(mode)
                 // Placement (Photoshop's Pattern Overlay): Stretch over the letters (the original look) or Tile at the
                 // picture's own size; Scale %, Angle and an offset in style px (dragged on the preview) for both.
                 val su = u / k // card px per style px
@@ -546,10 +570,18 @@ object NameFx {
                     tc.drawBitmap(pbmp, null, patRect, pp)
                     tc.restore()
                 }
-                val mp = Paint()
-                mp.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
-                Canvas(tmp).drawBitmap(solid ?: layer, 0f, 0f, mp)
-                if (solid == null) layer = tmp else Canvas(layer).drawBitmap(tmp, 0f, 0f, null)
+                if (ownPattern) {
+                    val src = fx.pixels(tmp)
+                    val op = fl("popacity", 100f).coerceIn(0f, 100f) / 100f
+                    for (i in src.indices) src[i] = (((src[i] ushr 24) * op).toInt() shl 24) or (src[i] and 0xffffff)
+                    val named = when (parts.getOrNull(1)) { "multiply" -> Blend.MULTIPLY; "add" -> Blend.LINEAR_DODGE; else -> Blend.NORMAL }
+                    blendInside(layer, src, fx.mode("pblend", named))
+                } else {
+                    val mp = Paint()
+                    mp.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+                    Canvas(tmp).drawBitmap(solid ?: layer, 0f, 0f, mp)
+                    if (solid == null) layer = tmp else Canvas(layer).drawBitmap(tmp, 0f, 0f, null)
+                }
             }
         }
 
@@ -559,30 +591,94 @@ object NameFx {
             place(cv)
             cv.drawRect(all, pt)
         }
-        if (on("grad")) {
-            val sh = if (m["gstyle"] == "radial") radialShader(m["gstops"] ?: "", patRect)
-            else gradientShader(m["gstops"] ?: "", fl("gangle", 0f), patRect.left, patRect.top, patRect.right, patRect.bottom)
-            if (sh != null) overlay(Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = sh; alpha = (255 * fl("gopacity", 100f).coerceIn(0f, 100f) / 100f).toInt() })
+        if (on("grad")) for (sf in copies(m, "gcount").reversed()) {
+            val style = m["gstyle$sf"] ?: "linear"
+            val plain = sf.isEmpty() && (style == "linear" || style == "radial") &&
+                !fx.any("gblend", "grev", "gox", "goy", "gdither") && m["galign"] != "0" && (m["gscale"] ?: "100") == "100"
+            val opacity = fl("gopacity$sf", 100f).coerceIn(0f, 100f) / 100f
+            if (plain) {
+                val sh = if (style == "radial") radialShader(m["gstops"] ?: "", patRect)
+                else gradientShader(m["gstops"] ?: "", fl("gangle", 0f), patRect.left, patRect.top, patRect.right, patRect.bottom)
+                if (sh != null) overlay(Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = sh; alpha = (255 * opacity).toInt() })
+            } else {
+                val src = fx.gradient(sf, "gstops", "g") ?: continue
+                for (i in src.indices) src[i] = (((src[i] ushr 24) * opacity).toInt() shl 24) or (src[i] and 0xffffff)
+                blendInside(layer, src, fx.mode("gblend$sf"))
+            }
         }
-        if (on("coverlay")) {
-            val cc = col(m["cocolor"], Color.RED)
-            overlay(Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cc; alpha = (Color.alpha(cc) * fl("coopacity", 100f).coerceIn(0f, 100f) / 100f).toInt() })
+        if (on("coverlay")) for (sf in copies(m, "cocount").reversed()) {
+            val cc = col(m["cocolor$sf"], Color.RED)
+            val a = (Color.alpha(cc) * fl("coopacity$sf", 100f).coerceIn(0f, 100f) / 100f).toInt()
+            val mode = fx.mode("coblend$sf")
+            if (mode == Blend.NORMAL) overlay(Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cc; alpha = a })
+            else blendInside(layer, IntArray(lw * lh) { (a shl 24) or (cc and 0xffffff) }, mode)
         }
-        if (on("satin")) satin(layer, lw, lh, u, m, solid)
+        if (on("satin")) {
+            if (fx.any("satblend", "satcontour")) {
+                // The satin alone, as black on white letters, then coloured and blended here.
+                val shape = fx.alpha(solid ?: layer)
+                val alone = Bitmap.createBitmap(lw, lh, Bitmap.Config.ARGB_8888)
+                Canvas(alone).drawBitmap((solid ?: layer).extractAlpha(), 0f, 0f, Paint().apply { color = Color.WHITE })
+                val black = HashMap(m).apply { put("satcolor", "#000000"); put("satopacity", "100") }
+                satin(alone, lw, lh, u, black, null)
+                val a = fx.pixels(alone)
+                for (i in a.indices) a[i] = if (shape[i] == 0) 0 else 255 - (a[i] shr 16 and 255)
+                val cc = col(m["satcolor"], Color.BLACK)
+                val op = Color.alpha(cc) / 255f * fl("satopacity", 50f).coerceIn(0f, 100f) / 100f
+                blendInside(layer, fx.finish(a, cc, op, m["satcontour"]), fx.mode("satblend"))
+            } else satin(layer, lw, lh, u, m, solid)
+        }
 
         if (on("emboss")) emboss(layer, fl("epitch", 90f), fl("eyaw", 90f))
 
         // Inner shadows and inner glow, inside the letters on top of their fill.
         if (on("ishadow")) for (sf in copies(m, "iscount").reversed()) {
-            inner(layer, lw, lh, fl("isblur$sf", 4f).coerceAtLeast(0f) * u, fl("isx$sf", 0f) * u, fl("isy$sf", 0f) * u,
-                col(m["iscolor$sf"], Color.BLACK), fl("isopacity$sf", 75f), solid)
+            val (dx, dy) = fx.offset("is", sf)
+            val blur = fl("isblur$sf", 4f).coerceAtLeast(0f) * u
+            val color = col(m["iscolor$sf"], Color.BLACK)
+            if (fx.any("isblend$sf", "iscontour$sf", "isnoise$sf", "ischoke$sf")) {
+                val a = fx.innerStrength(solid ?: layer, blur, fl("ischoke$sf", 0f).coerceIn(0f, 100f) / 100f, dx, dy, false)
+                val op = Color.alpha(color) / 255f * fl("isopacity$sf", 75f).coerceIn(0f, 100f) / 100f
+                blendInside(layer, fx.finish(a, color, op, m["iscontour$sf"], noise = m["isnoise$sf"]), fx.mode("isblend$sf"))
+            } else inner(layer, lw, lh, blur, dx, dy, color, fl("isopacity$sf", 75f), solid)
         }
-        if (on("iglow")) inner(layer, lw, lh, fl("igblur", 6f).coerceAtLeast(0f) * u, 0f, 0f, col(m["igcolor"], Color.WHITE), fl("igopacity", 75f), solid)
+        if (on("iglow")) {
+            val blur = fl("igblur", 6f).coerceAtLeast(0f) * u
+            val color = col(m["igcolor"], Color.WHITE)
+            val centre = m["igsource"] == "center"
+            val precise = m["igtech"] == "precise"
+            if (centre || precise || fx.any("igblend", "igcontour", "ignoise", "igchoke", "igrange", "igstops")) {
+                val a = fx.innerStrength(solid ?: layer, blur, fl("igchoke", 0f).coerceIn(0f, 100f) / 100f, 0f, 0f, precise)
+                if (centre) for (i in a.indices) a[i] = 255 - a[i]
+                val ramp = m["igstops"]?.let { com.kyriedevles.turtleboxgx.fx.Gradients.stops(it) }?.takeIf { it.size >= 2 }
+                    ?.let { com.kyriedevles.turtleboxgx.fx.Gradients.ramp(it) }
+                val op = Color.alpha(color) / 255f * fl("igopacity", 75f).coerceIn(0f, 100f) / 100f
+                blendInside(layer, fx.finish(a, color, op, m["igcontour"], m["igrange"], m["ignoise"], ramp, fl("igjitter", 0f)), fx.mode("igblend"))
+            } else inner(layer, lw, lh, blur, 0f, 0f, color, fl("igopacity", 75f), solid)
+        }
+
+        // Bevel & Emboss: inside the letters here; what falls outside them is drawn with the effects behind.
+        val outerBevel = ArrayList<Pair<IntArray, Blend>>()
+        val strokeBevel = m["bvstyle"] == "stroke"
+        fun bevel(target: Bitmap, band: Bitmap?) {
+            val body = solid ?: layer0
+            val cover = fx.alpha(body)
+            for ((src, mode) in fx.bevel(body, band)) {
+                blendInside(target, src, mode)
+                if ((m["bvstyle"] ?: "inner") == "inner") continue
+                outerBevel.add(IntArray(src.size) { (((src[it] ushr 24) * (255 - cover[it]) / 255) shl 24) or (src[it] and 0xffffff) } to mode)
+            }
+        }
+        if (on("bevel") && !strokeBevel) bevel(layer, null)
 
         // Outlines (Photoshop's strokes, outside): each is the letters' shape grown by its width; the first is on top.
         // Strokes: outside (behind the letters), inside (over them, within their edge) or centre (half of each).
+        /** An effect behind or around the letters: its picture and blend mode. */
+        class Behind(val bm: Bitmap, val mode: Blend)
+        val strokesBehind = ArrayList<Behind>()
         var shape = layer
         var cast = solid ?: layer // what throws the shadows and glow
+        var strokeBand: Bitmap? = null
         if (on("outline")) {
             val body = solid ?: layer
             val mask = body.extractAlpha()
@@ -593,11 +689,16 @@ object NameFx {
                 oc.drawBitmap(body, 0f, 0f, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) })
                 o.extractAlpha()
             }
+            val sfs = copies(m, "olcount").reversed()
+            // With a blend mode, outside strokes are kept apart so each can see the card under it.
+            val apart = sfs.any { fx.mode("olblend$it") != Blend.NORMAL && m["olpos$it"] != "in" }
             val behind = Bitmap.createBitmap(lw, lh, Bitmap.Config.ARGB_8888)
             val bc = Canvas(behind)
             val above = Bitmap.createBitmap(lw, lh, Bitmap.Config.ARGB_8888)
             val ac = Canvas(above)
-            for (sf in copies(m, "olcount").reversed()) {
+            val middle = if (sfs.any { fx.mode("olblend$it") != Blend.NORMAL && (m["olpos$it"] == "in" || m["olpos$it"] == "center") })
+                layer.copy(Bitmap.Config.ARGB_8888, true) else null
+            for (sf in sfs) {
                 // How far the stroke reaches from the edge (the same as the outside outline always was).
                 val full = fl("olw$sf", 0f).coerceAtLeast(0f) / 2f * u
                 if (full <= 0.02f) continue
@@ -608,9 +709,18 @@ object NameFx {
                 val dy = fl("oly$sf", 0f) * u
                 val outW = when (pos) { "in" -> 0f; "center" -> full / 2f; else -> full }
                 val inW = when (pos) { "in" -> full; "center" -> full / 2f; else -> 0f }
+                val mode = fx.mode("olblend$sf")
+                val fill = fx.strokeFill(sf, outW)
                 if (pos != "in") {
                     val t = Bitmap.createBitmap(lw, lh, Bitmap.Config.ARGB_8888)
                     stamp(Canvas(t), mask, outW, dx, dy, color)
+                    if (fill != null) fx.paintStroke(t, fill)
+                    if (apart) {
+                        val one = Bitmap.createBitmap(lw, lh, Bitmap.Config.ARGB_8888)
+                        Canvas(one).drawBitmap(t, 0f, 0f, Paint().apply { this.alpha = alpha })
+                        if (solid != null) Canvas(one).drawBitmap(solid, 0f, 0f, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) })
+                        strokesBehind.add(Behind(one, mode))
+                    }
                     bc.drawBitmap(t, 0f, 0f, Paint().apply { this.alpha = alpha })
                 }
                 if (inW > 0.01f) {
@@ -619,29 +729,49 @@ object NameFx {
                     val tc = Canvas(t)
                     stamp(tc, outsideMask, inW, dx, dy, color)
                     tc.drawBitmap(body, 0f, 0f, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) })
-                    ac.drawBitmap(t, 0f, 0f, Paint().apply { this.alpha = alpha })
+                    if (fill != null) fx.paintStroke(t, fill)
+                    if (middle != null) {
+                        val src = fx.pixels(t)
+                        for (i in src.indices) src[i] = (((src[i] ushr 24) * alpha / 255) shl 24) or (src[i] and 0xffffff)
+                        blendInside(middle, src, mode)
+                    } else ac.drawBitmap(t, 0f, 0f, Paint().apply { this.alpha = alpha })
                 }
             }
             // A faded fill must not show the outside stroke's colour through the letters.
             if (solid != null) bc.drawBitmap(solid, 0f, 0f, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) })
-            fun stack(middle: Bitmap): Bitmap {
+            fun stack(mid: Bitmap, withBehind: Boolean): Bitmap {
                 val s = Bitmap.createBitmap(lw, lh, Bitmap.Config.ARGB_8888)
                 val sc = Canvas(s)
-                sc.drawBitmap(behind, 0f, 0f, null)
-                sc.drawBitmap(middle, 0f, 0f, null)
+                if (withBehind) sc.drawBitmap(behind, 0f, 0f, null)
+                sc.drawBitmap(mid, 0f, 0f, null)
                 sc.drawBitmap(above, 0f, 0f, null)
                 return s
             }
-            shape = stack(layer)
-            cast = if (solid == null) shape else stack(solid)
+            shape = stack(middle ?: layer, !apart)
+            cast = stack(solid ?: middle ?: layer, true)
+            if (strokeBevel) strokeBand = Bitmap.createBitmap(lw, lh, Bitmap.Config.ARGB_8888).also {
+                val sc = Canvas(it)
+                sc.drawBitmap(behind, 0f, 0f, null)
+                sc.drawBitmap(body, 0f, 0f, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) })
+                sc.drawBitmap(above, 0f, 0f, null)
+            }
         }
+        if (on("bevel") && strokeBevel) strokeBand?.let { if (shape === layer) shape = layer.copy(Bitmap.Config.ARGB_8888, true); bevel(shape, it) }
 
-        val fin = Bitmap.createBitmap(lw, lh, Bitmap.Config.ARGB_8888)
-        val fc = Canvas(fin)
+        // Bottom to top: drop shadows, outer glow, outside strokes kept apart, the outer side of a bevel.
+        val behindAll = ArrayList<Behind>()
         // Drop shadows, bottom one first; the first is on top.
         if (on("shadow")) for (sf in copies(m, "shcount").reversed()) {
             val blur = fl("shblur$sf", 0f).coerceAtLeast(0f) * u
             val spread = fl("shspread$sf", 0f).coerceAtLeast(0f) * u
+            val (dx, dy) = fx.offset("sh", sf)
+            val sc0 = col(m["shcolor$sf"], Color.BLACK)
+            val op = Color.alpha(sc0) * fl("shopacity$sf", 100f).coerceIn(0f, 100f) / 100f
+            if (fx.any("shcontour$sf", "shnoise$sf")) {
+                val a = fx.outerStrength(cast, blur, spread, dx, dy, false)
+                behindAll.add(Behind(fx.bitmap(fx.finish(a, sc0, op / 255f, m["shcontour$sf"], noise = m["shnoise$sf"])), fx.mode("shblend$sf")))
+                continue
+            }
             var src = cast
             if (spread > 0.01f) {
                 src = Bitmap.createBitmap(lw, lh, Bitmap.Config.ARGB_8888)
@@ -652,49 +782,94 @@ object NameFx {
             val off = IntArray(2)
             val a = src.extractAlpha(bp, off)
             val sp = Paint(Paint.FILTER_BITMAP_FLAG)
-            val sc0 = col(m["shcolor$sf"], Color.BLACK)
             sp.color = sc0
-            sp.alpha = (Color.alpha(sc0) * fl("shopacity$sf", 100f).coerceIn(0f, 100f) / 100f).toInt()
-            fc.drawBitmap(a, off[0] + fl("shx$sf", 0f) * u, off[1] + fl("shy$sf", 0f) * u, sp)
+            sp.alpha = op.toInt()
+            val one = Bitmap.createBitmap(lw, lh, Bitmap.Config.ARGB_8888)
+            Canvas(one).drawBitmap(a, off[0] + dx, off[1] + dy, sp)
+            behindAll.add(Behind(one, fx.mode("shblend$sf")))
         }
         // Outer glow (Photoshop's): the letters' shape spread by [glspread], blurred by [glblur], in [glcolor], behind them.
         if (on("glow")) {
             val gBlur = fl("glblur", 8f).coerceAtLeast(0f) * u
             val gSpread = fl("glspread", 0f).coerceAtLeast(0f) * u
-            var src = cast
-            if (gSpread > 0.01f) {
-                val sp = Bitmap.createBitmap(lw, lh, Bitmap.Config.ARGB_8888)
-                val scv = Canvas(sp)
-                val mask = cast.extractAlpha()
-                val mp = Paint(Paint.FILTER_BITMAP_FLAG)
-                scv.drawBitmap(mask, 0f, 0f, mp)
-                for (ring in 1..3) {
-                    val rr = gSpread * ring / 3f
-                    val n = min(48, max(8, Math.round(rr * 4f)))
-                    for (i in 0 until n) {
-                        val a = 2.0 * Math.PI * i / n
-                        scv.drawBitmap(mask, (rr * cos(a)).toFloat(), (rr * sin(a)).toFloat(), mp)
+            val color = col(m["glcolor"], Color.WHITE)
+            val op = Color.alpha(color) * fl("glopacity", 100f).coerceIn(0f, 100f) / 100f
+            val precise = m["gltech"] == "precise"
+            val one: Bitmap
+            if (precise || fx.any("glcontour", "glnoise", "glrange", "glstops")) {
+                val a = fx.outerStrength(cast, gBlur, gSpread, 0f, 0f, precise)
+                val ramp = m["glstops"]?.let { com.kyriedevles.turtleboxgx.fx.Gradients.stops(it) }?.takeIf { it.size >= 2 }
+                    ?.let { com.kyriedevles.turtleboxgx.fx.Gradients.ramp(it) }
+                one = fx.bitmap(fx.finish(a, color, op / 255f, m["glcontour"], m["glrange"], m["glnoise"], ramp, fl("gljitter", 0f)))
+            } else {
+                var src = cast
+                if (gSpread > 0.01f) {
+                    val sp = Bitmap.createBitmap(lw, lh, Bitmap.Config.ARGB_8888)
+                    val scv = Canvas(sp)
+                    val mask = cast.extractAlpha()
+                    val mp = Paint(Paint.FILTER_BITMAP_FLAG)
+                    scv.drawBitmap(mask, 0f, 0f, mp)
+                    for (ring in 1..3) {
+                        val rr = gSpread * ring / 3f
+                        val n = min(48, max(8, Math.round(rr * 4f)))
+                        for (i in 0 until n) {
+                            val a = 2.0 * Math.PI * i / n
+                            scv.drawBitmap(mask, (rr * cos(a)).toFloat(), (rr * sin(a)).toFloat(), mp)
+                        }
                     }
+                    src = sp
                 }
-                src = sp
+                val bp = Paint()
+                if (gBlur > 0.5f) bp.maskFilter = BlurMaskFilter(gBlur, BlurMaskFilter.Blur.NORMAL)
+                val off = IntArray(2)
+                val a = src.extractAlpha(bp, off)
+                val gp = Paint(Paint.FILTER_BITMAP_FLAG)
+                gp.color = color
+                gp.alpha = op.toInt()
+                one = Bitmap.createBitmap(lw, lh, Bitmap.Config.ARGB_8888)
+                Canvas(one).drawBitmap(a, off[0].toFloat(), off[1].toFloat(), gp)
             }
-            val bp = Paint()
-            if (gBlur > 0.5f) bp.maskFilter = BlurMaskFilter(gBlur, BlurMaskFilter.Blur.NORMAL)
-            val off = IntArray(2)
-            val a = src.extractAlpha(bp, off)
-            val gp = Paint(Paint.FILTER_BITMAP_FLAG)
-            gp.color = col(m["glcolor"], Color.WHITE)
-            fl("glopacity", 100f).coerceIn(0f, 100f).let { gp.alpha = (Color.alpha(gp.color) * it / 100f).toInt() }
-            fc.drawBitmap(a, off[0].toFloat(), off[1].toFloat(), gp)
+            behindAll.add(Behind(one, fx.mode("glblend")))
         }
         // Shadows and glow stay out from under the letters, so a faded fill shows what is behind the layer.
-        if (solid != null) fc.drawBitmap(solid, 0f, 0f, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) })
-        fc.drawBitmap(shape, 0f, 0f, null)
+        if (solid != null) for (b in behindAll) Canvas(b.bm).drawBitmap(solid, 0f, 0f, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) })
+        behindAll.addAll(strokesBehind)
+        for ((src, mode) in outerBevel) behindAll.add(Behind(fx.bitmap(src), mode))
 
-        c.save()
-        c.translate(rect.left - pad / k, rect.top - pad / k)
-        c.scale(1f / k, 1f / k)
-        c.drawBitmap(fin, 0f, 0f, null)
-        c.restore()
+        fun onCard(bm: Bitmap) {
+            c.save()
+            c.translate(rect.left - pad / k, rect.top - pad / k)
+            c.scale(1f / k, 1f / k)
+            c.drawBitmap(bm, 0f, 0f, null)
+            c.restore()
+        }
+        /** What is on the card under this layer, in the layer's own pixels. */
+        fun under(): IntArray? {
+            if (backdrop == null) return null
+            @Suppress("DEPRECATION")
+            val at = Matrix(c.matrix)
+            at.preTranslate(rect.left - pad / k, rect.top - pad / k)
+            at.preScale(1f / k, 1f / k)
+            val back = Matrix()
+            if (!at.invert(back)) return null
+            val t = Bitmap.createBitmap(lw, lh, Bitmap.Config.ARGB_8888)
+            Canvas(t).drawBitmap(backdrop, back, Paint(Paint.FILTER_BITMAP_FLAG))
+            return fx.pixels(t)
+        }
+        val fin = Bitmap.createBitmap(lw, lh, Bitmap.Config.ARGB_8888)
+        val fc = Canvas(fin)
+        if (backdrop == null || behindAll.all { it.mode == Blend.NORMAL }) {
+            for (b in behindAll) fc.drawBitmap(b.bm, 0f, 0f, null)
+        } else {
+            for (b in behindAll) {
+                if (b.mode == Blend.NORMAL) onCard(b.bm) else {
+                    val src = fx.pixels(b.bm)
+                    under()?.let { Blending.against(it, src, b.mode) }
+                    onCard(fx.bitmap(src))
+                }
+            }
+        }
+        fc.drawBitmap(shape, 0f, 0f, null)
+        onCard(fin)
     }
 }
