@@ -16,7 +16,7 @@ import kotlin.math.roundToInt
  * 0 is that side, 180 the other one. [done] is told whether it came to rest on the other side.
  */
 class FlipMotion(private val redraw: () -> Unit, private val done: (turned: Boolean) -> Unit) {
-    class Setup(val other: Bitmap, val style: String, val drag: Boolean, val free: Boolean, val time: Int)
+    class Setup(val other: Bitmap, val style: String, val drag: Boolean, val free: Boolean, val random: Boolean, val time: Int)
 
     var angle = 0f
         private set
@@ -49,11 +49,12 @@ class FlipMotion(private val redraw: () -> Unit, private val done: (turned: Bool
 
     /**
      * The finger let go, turning at [speed] degrees per ms. A flick carries the card on to the side it is heading
-     * for, or with [free] keeps it spinning; a slow release settles on the nearer side.
+     * for, or with [free] keeps it spinning ([random] adds chance to where it stops); a slow release settles on the
+     * nearer side.
      */
-    fun release(speed: Float, free: Boolean, time: Int) {
+    fun release(speed: Float, free: Boolean, random: Boolean, time: Int) {
         val flick = abs(speed) > FLICK
-        if (flick && free) return spin(speed)
+        if (flick && free) return spin(speed, random)
         val half = angle / 180f
         val to = if (!flick) half.roundToInt() else if (speed > 0f) ceil(half).toInt() else floor(half).toInt()
         settle(to * 180f, time)
@@ -66,9 +67,11 @@ class FlipMotion(private val redraw: () -> Unit, private val done: (turned: Bool
         run(to, ms, Interpolator { k -> 1f - (1f - k) * (1f - k) * (1f - k) })
     }
 
-    private fun spin(speed: Float) {
+    private fun spin(speed: Float, random: Boolean) {
         val v = (abs(speed) * 1.4f).coerceIn(0.6f, 3f)
-        val halves = maxOf(2, (v * 3f + Math.random().toFloat() * 4f).roundToInt())
+        val extra = if (random) Math.random().toFloat() * 4f else 0f
+        // Without chance, the harder the flick the more half turns.
+        val halves = maxOf(if (random) 2 else 1, (v * (if (random) 3f else 4f) + extra).roundToInt())
         val to = ((angle / 180f).roundToInt() + if (speed > 0f) halves else -halves) * 180f
         val ms = (4f * abs(to - angle) / v).toLong().coerceAtMost(6000L)
         // Starts at the finger's speed and slows to a stop.

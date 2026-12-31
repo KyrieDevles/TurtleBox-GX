@@ -40,8 +40,11 @@ class Spread(val whenExpr: String, val shared: List<String>, mainLabel: String, 
         /** Swiping turns the card, unless `drag="off"`. */
         fun dragFor(ctx: Ctx): Boolean = ctx.sub(drag).trim().lowercase() != "off"
 
-        /** `spin="free"`: a flicked card keeps spinning and stops on a random side. */
-        fun freeFor(ctx: Ctx): Boolean = ctx.sub(spin).trim().lowercase() == "free"
+        /** `spin="free"` or `"momentum"`: a flicked card keeps spinning. */
+        fun freeFor(ctx: Ctx): Boolean = ctx.sub(spin).trim().lowercase().let { it == "free" || it == "momentum" }
+
+        /** With "free" where it stops has some chance in it; with "momentum" only the flick decides. */
+        fun randomFor(ctx: Ctx): Boolean = ctx.sub(spin).trim().lowercase() == "free"
 
         /** How long one flip takes, in ms. */
         fun timeFor(ctx: Ctx): Int = ctx.sub(time).trim().toIntOrNull()?.coerceIn(100, 3000) ?: 600

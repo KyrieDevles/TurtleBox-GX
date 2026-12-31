@@ -147,6 +147,10 @@ class SpreadTest {
         assertEquals(true, flip.dragFor(Ctx(l, values)))
         assertEquals(true, flip.freeFor(Ctx(l, values)))
         assertEquals(900, flip.timeFor(Ctx(l, values)))
+        assertEquals(true, flip.randomFor(Ctx(l, values)))
+        val momentum = Spread.Flip(spin = "momentum")
+        assertEquals(true, momentum.freeFor(Ctx(l, values)))
+        assertEquals(false, momentum.randomFor(Ctx(l, values)))
         val back = s.view(l, s.cards[1], values)
         assertEquals("Dragon", Ctx(l, back).value("cardname"))
         back["cardname"] = "Root"
