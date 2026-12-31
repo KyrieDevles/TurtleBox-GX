@@ -29,6 +29,8 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import kotlin.math.min
 import android.widget.TextView
+import com.kyriedevles.turtleboxgx.fx.Blend
+import com.kyriedevles.turtleboxgx.fx.Contour
 
 /**
  * The Name Style panel (after YGOcarder): Auto / Predefined / Custom, with Color, Shadow, Outline, Gradient,
@@ -379,9 +381,9 @@ class NameStyleEditor(
             if (note != null) card(null).addView(TextView(activity).apply { text = note; setTextColor(Theme.muted); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f) })
         }
 
-        fun gradientUi() {
+        fun gradientUi(key: String, angleKey: String?) {
             val stops = ArrayList<GStop>()
-            for (part in (st.v["gstops"] ?: "").split(',')) {
+            for (part in (st.v[key] ?: "").split(',')) {
                 val p = part.split('|')
                 if (p.size == 2) stops.add(GStop(p[0].trim().toFloatOrNull()?.coerceIn(0f, 1f) ?: continue, parseHex(p[1].trim())))
             }
@@ -391,8 +393,8 @@ class NameStyleEditor(
                 stops.add(GStop(1f, Color.WHITE))
             }
             fun ser() = stops.sortedBy { it.pos }.joinToString(",") { String.format(java.util.Locale.US, "%.3f", it.pos) + "|" + hex(it.color) }
-            fun save() { st.v["gstops"] = ser(); commit() }
-            if (st.v["gstops"] == null) st.v["gstops"] = ser()
+            fun save() { st.v[key] = ser(); commit() }
+            if (st.v[key] == null) { st.v[key] = ser(); commit() }
             val stopAt = EditText(activity)
             val info = TextView(activity).apply { setTextColor(Color.parseColor("#b98aa5")); setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f); setSingleLine(true) }
             lateinit var picker: ColorPickerView
@@ -513,23 +515,25 @@ class NameStyleEditor(
             c1.addView(btnRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38)).apply { topMargin = dp(10) })
 
             // Card 2: direction
-            val c2 = card("Direction")
-            val dRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            val d = DialView(activity) { a -> setV("gangle", a.toString()) }
-            d.angle = st.v["gangle"]?.toFloatOrNull()?.toInt() ?: 0
-            dRow.addView(d, LinearLayout.LayoutParams(dp(76), dp(76)))
-            val dCol = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, 0, 0) }
-            val deg = TextView(activity).apply { setTextColor(pink); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f); setSingleLine(true) }
-            fun upd() { deg.text = "${d.angle}°" }
-            fun setAng(a: Int) { d.angle = a; setV("gangle", d.angle.toString()); upd() }
-            val chips = joined(*listOf(0, 90, 180, 270).map { a -> segBtn("$a°", pink) { setAng(a) } to 1f }.toTypedArray())
-            dCol.addView(chips, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)))
-            val stepRow = joined(segBtn("−", pink) { setAng(d.angle - 1) } to 1f, deg to 2f, segBtn("+", pink) { setAng(d.angle + 1) } to 1f)
-            dCol.addView(stepRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)).apply { topMargin = dp(10) })
-            dRow.addView(dCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            d.setOnTouchListener { _, ev -> val r = d.onTouchEvent(ev); upd(); r }
-            upd()
-            c2.addView(dRow)
+            if (angleKey != null) {
+                val c2 = card("Direction")
+                val dRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                val d = DialView(activity) { a -> setV(angleKey, a.toString()) }
+                d.angle = st.v[angleKey]?.toFloatOrNull()?.toInt() ?: 0
+                dRow.addView(d, LinearLayout.LayoutParams(dp(76), dp(76)))
+                val dCol = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, 0, 0) }
+                val deg = TextView(activity).apply { setTextColor(pink); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f); setSingleLine(true) }
+                fun upd() { deg.text = "${d.angle}°" }
+                fun setAng(a: Int) { d.angle = a; setV(angleKey, d.angle.toString()); upd() }
+                val chips = joined(*listOf(0, 90, 180, 270).map { a -> segBtn("$a°", pink) { setAng(a) } to 1f }.toTypedArray())
+                dCol.addView(chips, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)))
+                val stepRow = joined(segBtn("−", pink) { setAng(d.angle - 1) } to 1f, deg to 2f, segBtn("+", pink) { setAng(d.angle + 1) } to 1f)
+                dCol.addView(stepRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)).apply { topMargin = dp(10) })
+                dRow.addView(dCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                d.setOnTouchListener { _, ev -> val r = d.onTouchEvent(ev); upd(); r }
+                upd()
+                c2.addView(dRow)
+            }
 
             // Card 3: colour of the selected stop
             val c3 = card("Stop colour")
@@ -602,55 +606,197 @@ class NameStyleEditor(
             cur.addView(joined(*parts.toTypedArray()), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)))
         }
 
+        /** A row that opens a list: the value of [k] out of [opts] (value to label). */
+        fun listRow(title: String, k: String, opts: List<Pair<String, String>>, def: String) {
+            val now = st.v[k] ?: def
+            val name = opts.firstOrNull { it.first == now }?.second ?: now
+            cur = card(null)
+            cur.addView(joined(segBtn("$title: $name  ▾", pink) {
+                ThemedBuilder(activity).setTitle(title)
+                    .setSingleChoiceItems(opts.map { it.second }.toTypedArray(), opts.indexOfFirst { it.first == now }) { d, i ->
+                        setV(k, opts[i].first)
+                        d.dismiss()
+                        rebuildFwd()
+                    }.setNegativeButton("Cancel", null).show()
+            } to 1f), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)))
+        }
+
+        fun blendRow(k: String, def: String = "normal", title: String = "Blend mode") =
+            listRow(title, k, Blend.entries.map { it.id to it.label }, def)
+
+        fun contourRow(k: String, title: String = "Contour") = listRow(title, k, Contour.names, "linear")
+
+        fun number(title: String, k: String, lo: Float, hi: Float, def: Float, int: Boolean = true) {
+            cur = card(null)
+            slider(title, k, lo, hi, def, int)
+        }
+
+        /** A shadow's place: the X / Y pad, or Photoshop's Angle and Distance. */
+        fun position(prefix: String, sf: String, range: Int) {
+            val polar = st.v["${prefix}ang$sf"] != null || st.v["${prefix}dist$sf"] != null
+            cur = card("Position by")
+            cur.addView(joined(
+                segBtn(if (!polar) "● X / Y" else "X / Y", if (!polar) hot else pink) {
+                    st.v.remove("${prefix}ang$sf"); st.v.remove("${prefix}dist$sf"); commit(); rebuildFwd()
+                } to 1f,
+                segBtn(if (polar) "● Angle / Distance" else "Angle / Distance", if (polar) hot else pink) {
+                    if (!polar) { setV("${prefix}ang$sf", "120"); setV("${prefix}dist$sf", "5") }
+                    rebuildFwd()
+                } to 1f,
+            ), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)))
+            if (polar) {
+                cur = card(null); dial("Angle", "${prefix}ang$sf", 120, cur, 130)
+                number("Distance", "${prefix}dist$sf", 0f, 60f, 5f, false)
+            } else {
+                cur = card("Position"); pad(range, "${prefix}x$sf", "${prefix}y$sf")
+            }
+        }
+
+        /** Plain colour or a gradient, for strokes and glows; true when it is a gradient. */
+        fun gradientChoice(k: String): Boolean {
+            val grad = st.v[k] != null
+            cur = card("Filled with")
+            cur.addView(joined(
+                segBtn(if (!grad) "● Colour" else "Colour", if (!grad) hot else pink) { st.v.remove(k); commit(); rebuildFwd() } to 1f,
+                segBtn(if (grad) "● Gradient" else "Gradient", if (grad) hot else pink) {
+                    if (!grad) {
+                        st.v[k] = "0.000|${st.v["fill"] ?: "#000000"},1.000|#ffffff"
+                        commit()
+                    }
+                    rebuildFwd()
+                } to 1f,
+            ), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)))
+            return grad
+        }
+
+        fun patternNames(): List<Pair<String, String>> {
+            val named = layout.datas["namepatterns"]?.items?.map { it.first to it.first } ?: emptyList()
+            val files = state.files.keys.filter { it.startsWith(PATTERN_DIR, true) }.sorted()
+                .map { it to it.substringAfterLast('/').substringBeforeLast('.') + " (imported)" }
+            return listOf("" to "None") + named + files
+        }
+
+        val gradientStyles = listOf("linear" to "Linear", "radial" to "Radial", "angle" to "Angle", "reflected" to "Reflected", "diamond" to "Diamond")
+        val offOn = listOf("Off" to "0", "On" to "1")
+
         fun sectionBody() {
             when (section) {
                 "Color" -> { cur = card(null); colorPicker(null, "fill", "#000000", true) }
                 "Shadow" -> {
                     header("Has Shadow?", "shadow")
-                    val sf = copyBar("shcount", listOf("shx", "shy", "shblur", "shcolor", "shspread", "shopacity"))
-                    cur = card("Position"); pad(15, "shx$sf", "shy$sf")
-                    cur = card(null); slider("Blur", "shblur$sf", 0f, 20f, 0f)
-                    cur = card(null); slider("Spread", "shspread$sf", 0f, 10f, 0f)
-                    cur = card(null); slider("Opacity %", "shopacity$sf", 0f, 100f, 100f, true)
+                    val sf = copyBar("shcount", listOf("shx", "shy", "shblur", "shcolor", "shspread", "shopacity", "shblend", "shang", "shdist", "shcontour", "shnoise"))
+                    blendRow("shblend$sf")
+                    position("sh", sf, 15)
+                    number("Size (blur)", "shblur$sf", 0f, 40f, 0f, false)
+                    number("Spread", "shspread$sf", 0f, 20f, 0f, false)
+                    number("Opacity %", "shopacity$sf", 0f, 100f, 100f)
+                    contourRow("shcontour$sf")
+                    number("Noise %", "shnoise$sf", 0f, 100f, 0f)
                     cur = card("Shadow colour"); colorPicker(null, "shcolor$sf", "#000000", false)
                 }
                 "Inner Shadow" -> {
-                    val sf = copyBar("iscount", listOf("isx", "isy", "isblur", "iscolor", "isopacity"))
-                    cur = card("Position"); pad(10, "isx$sf", "isy$sf")
-                    cur = card(null); slider("Blur", "isblur$sf", 0f, 20f, 4f)
-                    cur = card(null); slider("Opacity %", "isopacity$sf", 0f, 100f, 75f, true)
+                    val sf = copyBar("iscount", listOf("isx", "isy", "isblur", "iscolor", "isopacity", "isblend", "isang", "isdist", "ischoke", "iscontour", "isnoise"))
+                    blendRow("isblend$sf")
+                    position("is", sf, 10)
+                    number("Size (blur)", "isblur$sf", 0f, 40f, 4f, false)
+                    number("Choke %", "ischoke$sf", 0f, 100f, 0f)
+                    number("Opacity %", "isopacity$sf", 0f, 100f, 75f)
+                    contourRow("iscontour$sf")
+                    number("Noise %", "isnoise$sf", 0f, 100f, 0f)
                     cur = card("Shadow colour"); colorPicker(null, "iscolor$sf", "#000000", false)
                 }
                 "Inner Glow" -> {
-                    cur = card(null); slider("Size", "igblur", 0f, 30f, 6f)
-                    cur = card(null); slider("Opacity %", "igopacity", 0f, 100f, 75f, true)
-                    cur = card("Glow colour"); colorPicker(null, "igcolor", "#ffffff", false)
+                    blendRow("igblend")
+                    choice("Source", "igsource", listOf("Edge" to "edge", "Centre" to "center"), "edge")
+                    choice("Technique", "igtech", listOf("Softer" to "softer", "Precise" to "precise"), "softer")
+                    number("Size", "igblur", 0f, 60f, 6f, false)
+                    number("Choke %", "igchoke", 0f, 100f, 0f)
+                    number("Opacity %", "igopacity", 0f, 100f, 75f)
+                    contourRow("igcontour")
+                    number("Range %", "igrange", 1f, 100f, 100f)
+                    number("Noise %", "ignoise", 0f, 100f, 0f)
+                    if (gradientChoice("igstops")) {
+                        gradientUi("igstops", null)
+                        number("Jitter %", "igjitter", 0f, 100f, 0f)
+                    } else {
+                        cur = card("Glow colour"); colorPicker(null, "igcolor", "#ffffff", false)
+                    }
                 }
                 "Outline" -> {
                     header("Has Outline?", "outline")
-                    val sf = copyBar("olcount", listOf("olw", "olx", "oly", "olcolor", "olpos", "olopacity"))
+                    val sf = copyBar("olcount", listOf("olw", "olx", "oly", "olcolor", "olpos", "olopacity", "olblend", "olgstops", "olgstyle", "olgangle", "olgscale", "olgrev", "olpattern", "olpscale"))
+                    blendRow("olblend$sf")
                     choice("Stroke position", "olpos$sf", listOf("Outside" to "out", "Inside" to "in", "Centre" to "center"), "out")
                     cur = card("Offset"); pad(10, "olx$sf", "oly$sf")
-                    cur = card(null); slider("Thickness", "olw$sf", 0f, 30f, 0f)
-                    cur = card(null); slider("Opacity %", "olopacity$sf", 0f, 100f, 100f, true)
-                    cur = card("Outline colour"); colorPicker(null, "olcolor$sf", "#000000", false)
+                    number("Thickness", "olw$sf", 0f, 60f, 0f, false)
+                    number("Opacity %", "olopacity$sf", 0f, 100f, 100f)
+                    listRow("Pattern fill", "olpattern$sf", patternNames(), "")
+                    if (!st.v["olpattern$sf"].isNullOrEmpty()) number("Pattern scale %", "olpscale$sf", 10f, 400f, 100f)
+                    if (gradientChoice("olgstops$sf")) {
+                        listRow("Gradient style", "olgstyle$sf", gradientStyles, "linear")
+                        choice("Reverse", "olgrev$sf", offOn, "0")
+                        number("Gradient scale %", "olgscale$sf", 10f, 200f, 100f)
+                        gradientUi("olgstops$sf", "olgangle$sf")
+                    } else {
+                        cur = card("Outline colour"); colorPicker(null, "olcolor$sf", "#000000", false)
+                    }
                 }
                 "Gradient" -> {
-                    gradientUi()
-                    choice("Style", "gstyle", listOf("Linear" to "linear", "Radial" to "radial"), "linear")
-                    cur = card(null); slider("Opacity %", "gopacity", 0f, 100f, 100f, true)
+                    val sf = copyBar("gcount", listOf("gstops", "gstyle", "gangle", "gblend", "gopacity", "grev", "gscale", "galign", "gdither", "gox", "goy"))
+                    blendRow("gblend$sf")
+                    gradientUi("gstops$sf", "gangle$sf")
+                    listRow("Style", "gstyle$sf", gradientStyles, "linear")
+                    number("Opacity %", "gopacity$sf", 0f, 100f, 100f)
+                    number("Scale %", "gscale$sf", 10f, 200f, 100f)
+                    choice("Reverse", "grev$sf", offOn, "0")
+                    choice("Align with letters", "galign$sf", offOn, "1")
+                    choice("Dither", "gdither$sf", offOn, "0")
+                    number("Offset X", "gox$sf", -300f, 300f, 0f)
+                    number("Offset Y", "goy$sf", -300f, 300f, 0f)
                 }
                 "Colour Overlay" -> {
-                    cur = card(null); slider("Opacity %", "coopacity", 0f, 100f, 100f, true)
-                    cur = card("Overlay colour"); colorPicker(null, "cocolor", "#ff0000", false)
+                    val sf = copyBar("cocount", listOf("cocolor", "coopacity", "coblend"))
+                    blendRow("coblend$sf")
+                    number("Opacity %", "coopacity$sf", 0f, 100f, 100f)
+                    cur = card("Overlay colour"); colorPicker(null, "cocolor$sf", "#ff0000", false)
                 }
                 "Satin" -> {
+                    blendRow("satblend")
                     cur = card(null); dial("Angle", "satangle", 19, cur, 130)
-                    cur = card(null); slider("Distance", "satdist", 0f, 50f, 11f)
-                    cur = card(null); slider("Size", "satsize", 0f, 50f, 14f)
-                    cur = card(null); slider("Opacity %", "satopacity", 0f, 100f, 50f, true)
-                    choice("Invert", "satinvert", listOf("Off" to "0", "On" to "1"), "0")
+                    number("Distance", "satdist", 0f, 50f, 11f, false)
+                    number("Size", "satsize", 0f, 50f, 14f, false)
+                    number("Opacity %", "satopacity", 0f, 100f, 50f)
+                    contourRow("satcontour")
+                    choice("Invert", "satinvert", offOn, "0")
                     cur = card("Satin colour"); colorPicker(null, "satcolor", "#000000", false)
+                }
+                "Bevel & Emboss" -> {
+                    listRow("Style", "bvstyle", listOf("inner" to "Inner Bevel", "outer" to "Outer Bevel", "emboss" to "Emboss", "pillow" to "Pillow Emboss", "stroke" to "Stroke Emboss"), "inner")
+                    if (st.v["bvstyle"] == "stroke" && st.v["outline"] != "1") {
+                        cur = card(null); cur.addView(label("Stroke Emboss needs an Outline."))
+                    }
+                    listRow("Technique", "bvtech", listOf("smooth" to "Smooth", "hard" to "Chisel Hard", "soft" to "Chisel Soft"), "smooth")
+                    number("Depth %", "bvdepth", 1f, 500f, 100f)
+                    choice("Direction", "bvdir", listOf("Up" to "up", "Down" to "down"), "up")
+                    number("Size", "bvsize", 0f, 40f, 5f, false)
+                    number("Soften", "bvsoft", 0f, 16f, 0f, false)
+                    cur = card(null); dial("Light angle", "bvang", 120, cur, 130)
+                    number("Altitude", "bvalt", 0f, 90f, 30f)
+                    contourRow("bvgloss", "Gloss contour")
+                    blendRow("bvhiblend", "screen", "Highlight mode")
+                    number("Highlight opacity %", "bvhiopacity", 0f, 100f, 75f)
+                    cur = card("Highlight colour"); colorPicker(null, "bvhicolor", "#ffffff", false)
+                    blendRow("bvshblend", "multiply", "Shadow mode")
+                    number("Shadow opacity %", "bvshopacity", 0f, 100f, 75f)
+                    cur = card("Shadow colour"); colorPicker(null, "bvshcolor", "#000000", false)
+                    contourRow("bvcontour")
+                    if (Contour.isSet(st.v["bvcontour"])) number("Contour range %", "bvrange", 1f, 100f, 50f)
+                    listRow("Texture", "bvtexture", patternNames(), "")
+                    if (!st.v["bvtexture"].isNullOrEmpty()) {
+                        number("Texture scale %", "bvtexscale", 10f, 400f, 100f)
+                        number("Texture depth %", "bvtexdepth", -500f, 500f, 100f)
+                        choice("Invert texture", "bvtexinvert", offOn, "0")
+                    }
                 }
                 "Pattern" -> {
                     // The layout's namepatterns (stored by label), then pictures imported into the card (by path).
@@ -667,6 +813,8 @@ class NameStyleEditor(
                     tiles(list, { n -> (st.v["pattern"] ?: "") == values[n] }) { n -> setV("pattern", values[n]); rebuildFwd() }
                     if (!st.v["pattern"].isNullOrEmpty()) {
                         // Photoshop's Pattern Overlay placement. Drag on the preview above to move the pattern.
+                        blendRow("pblend")
+                        number("Opacity %", "popacity", 0f, 100f, 100f)
                         choice("Fit", "pfit", listOf("Stretch" to "stretch", "Tile" to "tile"), "stretch")
                         cur = card(null); slider("Scale %", "pscale", 10f, 400f, 100f, true)
                         cur = card("Angle"); dial("Angle", "pangle", 0, cur, 130)
@@ -700,10 +848,20 @@ class NameStyleEditor(
                 }
                 "Glow" -> {
                     header("Has Glow?", "glow")
-                    cur = card(null); slider("Size", "glblur", 0f, 30f, 8f)
-                    cur = card(null); slider("Spread", "glspread", 0f, 10f, 0f)
-                    cur = card(null); slider("Opacity %", "glopacity", 0f, 100f, 100f, true)
-                    cur = card("Glow colour"); colorPicker(null, "glcolor", "#ffffff", false)
+                    blendRow("glblend")
+                    choice("Technique", "gltech", listOf("Softer" to "softer", "Precise" to "precise"), "softer")
+                    number("Size", "glblur", 0f, 60f, 8f, false)
+                    number("Spread", "glspread", 0f, 20f, 0f, false)
+                    number("Opacity %", "glopacity", 0f, 100f, 100f)
+                    contourRow("glcontour")
+                    number("Range %", "glrange", 1f, 100f, 100f)
+                    number("Noise %", "glnoise", 0f, 100f, 0f)
+                    if (gradientChoice("glstops")) {
+                        gradientUi("glstops", null)
+                        number("Jitter %", "gljitter", 0f, 100f, 0f)
+                    } else {
+                        cur = card("Glow colour"); colorPicker(null, "glcolor", "#ffffff", false)
+                    }
                 }
                 "Emboss" -> {
                     header("Use Emboss?", "emboss", "Emboss overrides some text features. Change the colour in the Color row.")
@@ -851,6 +1009,7 @@ class NameStyleEditor(
             "Pattern" -> !st.v["pattern"].isNullOrEmpty()
             "Font" -> !st.v["font"].isNullOrEmpty()
             "Emboss" -> st.v["emboss"] == "1"
+            "Bevel & Emboss" -> st.v["bevel"] == "1"
             else -> false
         }
         rebuildChipsRef = {
@@ -1072,10 +1231,10 @@ class NameStyleEditor(
                     // Font: the text's Font row (Characters) sets the font now. The tab stays only for a style that
                     // already has one, so it can be cleared; never for image layers (style_il…).
                     val showFont = !key.startsWith("style_il") && !st.v["font"].isNullOrEmpty()
-                    for (s in listOf("Color", "Font", "Emboss", "Outline", "Inner Shadow", "Inner Glow", "Satin", "Colour Overlay", "Gradient", "Pattern", "Glow", "Shadow")) {
+                    for (s in listOf("Color", "Font", "Bevel & Emboss", "Emboss", "Outline", "Inner Shadow", "Inner Glow", "Satin", "Colour Overlay", "Gradient", "Pattern", "Glow", "Shadow")) {
                         if (s == "Font" && !showFont) continue
                         val open = section == s
-                        val toggleKey = when (s) { "Shadow" -> "shadow"; "Satin" -> "satin"; "Colour Overlay" -> "coverlay"; "Inner Shadow" -> "ishadow"; "Inner Glow" -> "iglow"; "Glow" -> "glow"; "Outline" -> "outline"; "Gradient" -> "grad"; "Emboss" -> "emboss"; else -> null }
+                        val toggleKey = when (s) { "Shadow" -> "shadow"; "Satin" -> "satin"; "Colour Overlay" -> "coverlay"; "Inner Shadow" -> "ishadow"; "Inner Glow" -> "iglow"; "Glow" -> "glow"; "Outline" -> "outline"; "Gradient" -> "grad"; "Emboss" -> "emboss"; "Bevel & Emboss" -> "bevel"; else -> null }
                         val tg = SkewToggle(activity)
                         val sum = TextView(activity).apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f); gravity = Gravity.END }
                         fun val_(k: String) = st.v[k] ?: ""
@@ -1088,8 +1247,9 @@ class NameStyleEditor(
                                 "Glow" -> if (used(s)) "${val_("glblur").ifEmpty { "8" }} px" to " · ${val_("glcolor").ifEmpty { "#ffffff" }}" else "off" to ""
                                 "Outline" -> if (used(s)) "${val_("olw").ifEmpty { "0" }} px" to " · ${val_("olcolor").ifEmpty { "#000000" }}" + copiesNote("olcount") else "off" to ""
                                 "Satin" -> if (used(s)) "${val_("satangle").ifEmpty { "19" }}°" to " · ${val_("satcolor").ifEmpty { "#000000" }}" else "off" to ""
-                                "Colour Overlay" -> if (used(s)) val_("cocolor").ifEmpty { "#ff0000" } to " · ${val_("coopacity").ifEmpty { "100" }}%" else "off" to ""
-                                "Gradient" -> if (used(s)) "${val_("gstops").split(',').count { it.contains('|') }} stops" to " · ${val_("gangle").ifEmpty { "0" }}°" else "off" to ""
+                                "Colour Overlay" -> if (used(s)) val_("cocolor").ifEmpty { "#ff0000" } to " · ${val_("coopacity").ifEmpty { "100" }}%" + copiesNote("cocount") else "off" to ""
+                                "Gradient" -> if (used(s)) "${val_("gstops").split(',').count { it.contains('|') }} stops" to " · ${val_("gangle").ifEmpty { "0" }}°" + copiesNote("gcount") else "off" to ""
+                                "Bevel & Emboss" -> if (used(s)) val_("bvstyle").ifEmpty { "inner" } to " · ${val_("bvsize").ifEmpty { "5" }} px" else "off" to ""
                                 "Pattern" -> val_("pattern").ifEmpty { "none" } to ""
                                 "Font" -> val_("font").ifEmpty { "auto" } to ""
                                 else -> if (used(s)) "on" to "" else "off" to ""
