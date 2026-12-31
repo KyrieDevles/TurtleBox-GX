@@ -271,23 +271,22 @@ class RenderCheckTest {
     @Config(qualifiers = "w400dp-h800dp-port-xhdpi")
     fun turnTheScreen() {
         val c = org.robolectric.Robolectric.buildActivity(MainActivity::class.java).setup()
-        fun snap(file: String) {
+        fun snap(file: String, w: Int = 800, h: Int = 1600) {
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
             val v = c.get().window.decorView
-            val m = c.get().resources.displayMetrics
             v.measure(
-                android.view.View.MeasureSpec.makeMeasureSpec(m.widthPixels, android.view.View.MeasureSpec.EXACTLY),
-                android.view.View.MeasureSpec.makeMeasureSpec(m.heightPixels, android.view.View.MeasureSpec.EXACTLY),
+                android.view.View.MeasureSpec.makeMeasureSpec(w, android.view.View.MeasureSpec.EXACTLY),
+                android.view.View.MeasureSpec.makeMeasureSpec(h, android.view.View.MeasureSpec.EXACTLY),
             )
-            v.layout(0, 0, m.widthPixels, m.heightPixels)
-            val b = Bitmap.createBitmap(m.widthPixels, m.heightPixels, Bitmap.Config.ARGB_8888)
+            v.layout(0, 0, w, h)
+            val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             v.draw(android.graphics.Canvas(b))
             File(out, file).outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
         snap("screen-1-portrait.png")
         org.robolectric.RuntimeEnvironment.setQualifiers("w800dp-h400dp-land-xhdpi")
         c.configurationChange()
-        snap("screen-2-landscape.png")
+        snap("screen-2-landscape.png", 1600, 800)
         org.robolectric.RuntimeEnvironment.setQualifiers("w400dp-h800dp-port-xhdpi")
         c.configurationChange()
         snap("screen-3-back.png")

@@ -888,7 +888,7 @@ class MainActivity : Activity() {
         }
 
         // A little over half of what is left of the tabs goes to the column; the card only needs its own shape.
-        Side.width = if (land) ((resources.displayMetrics.widthPixels - dp(64)) * 0.55f).toInt() else 0
+        Side.width = if (land) ((dp(resources.configuration.screenWidthDp) - dp(64)) * 0.55f).toInt() else 0
         page.orientation = if (land) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
         if (land) {
             page.addView(cardArea, LinearLayout.LayoutParams(0, match, 1f))
