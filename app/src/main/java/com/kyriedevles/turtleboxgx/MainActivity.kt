@@ -791,7 +791,11 @@ class MainActivity : Activity() {
         content.addView(cardPage)
         content.addView(layoutsPage)
         content.addView(setsPage)
-        pages = listOf(cardPage, layoutsPage, setsPage)
+        val deckBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(10), dp(16), dp(16)) }
+        val deckView = ScrollView(this).apply { setPadding(0, dp(6), 0, dp(10)); clipToPadding = false; addView(deckBox) }
+        content.addView(deckView)
+        deckPage = DeckPage(this, deckBox, prefs, deckStore) { addToDeck(it) }
+        pages = listOf(cardPage, layoutsPage, setsPage, deckView)
         screenRoot = root
         middle = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; addView(content) }
         sideColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false }
@@ -1109,7 +1113,7 @@ class MainActivity : Activity() {
         val icons = ArrayList<HotIcon>()
         val labels = ArrayList<TextView>()
         val marks = ArrayList<View>()
-        listOf("card" to "Card", "layouts" to "Layouts", "sets" to "Sets").forEachIndexed { i, (kind, name) ->
+        listOf("card" to "Card", "layouts" to "Layouts", "sets" to "Sets", "deck" to "Deck").forEachIndexed { i, (kind, name) ->
             val wrap = FrameLayout(this)
             val col = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -1155,6 +1159,7 @@ class MainActivity : Activity() {
         }
         if (i == 1) { refreshLayoutsPage(); checkUpdates() }
         if (i == 2) { refreshSetsPage(); scanSetsFolder() }
+        if (i == 3) deckPage.refresh()
     }
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
@@ -2929,6 +2934,115 @@ class MainActivity : Activity() {
         Theme.noClip(setsBox)
     }
 
+    // ---- deck ----
+
+    private val deckStore by lazy { DeckStore(filesDir) }
+    private lateinit var deckPage: DeckPage
+
+    private fun addToDeck(what: String) {
+        if (what == "current") {
+            val st = state ?: return toast("No card to add yet.")
+            if (layout == null) return toast("Choose a layout folder first.")
+            val copy = CardState(LinkedHashMap(st.values), LinkedHashMap(st.files))
+            addDeckCards { listOf(deckRender(copy, "Current card")) }
+            return
+        }
+        val sets = what == "sets"
+        if (sets && layout == null) return toast("Choose a layout folder first.")
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+            .setType(if (sets) "*/*" else "image/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        startActivityForResult(intent, if (sets) REQ_DECK_SETS else REQ_DECK_PICTURES)
+    }
+
+    private fun importToDeck(uris: List<Uri>, sets: Boolean) {
+        if (sets && layout == null) return toast("The layout is not loaded yet. Add the sets again.")
+        addDeckCards {
+            uris.map { uri ->
+                {
+                    val name = displayName(uri).substringBeforeLast('.')
+                    val bytes = contentResolver.openInputStream(uri)!!.use { it.readBytes() }
+                    if (sets) deckRender(CardState.from(CardSet.read(bytes)), name)() else listOf(DeckPicture(name, deckStore.addPicture(bytes), "", "From picture"))
+                }
+            }
+        }
+    }
+
+    private class DeckPicture(val name: String, val file: String, val back: String, val source: String)
+
+    /** Runs each job off the main thread and puts the cards it makes into the deck; a failed file is reported. */
+    private fun addDeckCards(jobs: () -> List<() -> List<DeckPicture>>) {
+        val id = deckPage.deckId
+        val section = prefs.getString("deckAddSection", null) ?: Deck.MAIN
+        val kind = prefs.getString("deckAddKind", null) ?: "Monster"
+        val copies = prefs.getString("deckAddCopies", null)?.toIntOrNull() ?: 1
+        val progress = ThemedBuilder(this).setTitle("Adding cards").setMessage("Please wait…").setCancelable(false).show()
+        thread {
+            val made = ArrayList<DeckPicture>()
+            var failed = 0
+            var why = ""
+            for (job in jobs()) {
+                try {
+                    made.addAll(job())
+                } catch (e: Throwable) {
+                    failed++
+                    why = e.message ?: e.javaClass.simpleName
+                }
+            }
+            runOnUiThread {
+                val deck = deckStore.load(id)
+                made.forEach { deck.entries.add(DeckEntry(deck.nextId(), it.name, section, kind, copies, it.file, it.back, it.source)) }
+                deckStore.save(id, deck)
+                progress.dismiss()
+                deckPage.refresh()
+                if (failed > 0) toast("$failed could not be added: $why")
+            }
+        }
+    }
+
+    /**
+     * Draws a card for the deck, with its own template. Each card of a spread (a Maximum) becomes its own deck card; a
+     * double-sided card keeps both sides on one. Called on the main thread; the drawing it returns runs off it.
+     */
+    private fun deckRender(st: CardState, fileName: String): () -> List<DeckPicture> {
+        val wanted = st.values["template"] ?: ""
+        val template = templates[wanted]
+        if (wanted.isNotBlank() && template == null) return { throw IllegalStateException("the template “$wanted” is not in your templates folder") }
+        val base = baseXml
+        val current = layout
+        val z = zipFile
+        val fonts = layoutFonts
+        return {
+            if (wanted.isNotBlank()) syncTemplateAssets(wanted)
+            // A layout of its own, so drawing here never touches the card being edited.
+            val l = LayoutParser.parse(if (template == null) base else Templates.applyChain(base, template, templates).xml)
+            val parents = if (wanted.isBlank()) emptyList() else Templates.parents(wanted, templates)
+            val assets = Assets(z, st.files, cacheDir, wanted.ifBlank { null }, wanted.takeIf { it.isNotBlank() }?.let { File(filesDir, "tpl/$it") }, parents)
+            try {
+                LayoutUnits.ensure(st.values, l)
+                migrateMaterials(l, st)
+                TextLayers.sync(l, st.values, st.files.keys.filter { it.endsWith(".ttf", true) || it.endsWith(".otf", true) } + (if (current != null) fonts else emptyList()))
+                val spread = l.spreadFor(Ctx(l, st.values))
+                val scale = 600f / l.width
+                fun name(values: Map<String, String>) = values["cardname"]?.replace(Regex("<[^>]*>|\\[\\[|\\]\\]"), "")?.trim()?.ifEmpty { null } ?: fileName
+                fun draw(card: Spread.Card): Pair<String, String> {
+                    val values = spread!!.view(l, card, st.values)
+                    return name(values) to deckStore.addPicture(SpreadDraw.renderer(l, spread, card, st.values, assets, across = false).render(scale))
+                }
+                when {
+                    spread == null -> listOf(DeckPicture(name(st.values), deckStore.addPicture(Renderer(l, Ctx(l, st.values), assets, st.values).render(scale)), "", "From set"))
+                    spread.stacked -> {
+                        val front = draw(spread.main)
+                        val back = spread.cards.firstOrNull { it.isBack }?.let { draw(it).second } ?: ""
+                        listOf(DeckPicture(front.first, front.second, back, "From set, double-sided"))
+                    }
+                    else -> spread.cards.map { val c = draw(it); DeckPicture(c.first, c.second, "", "From set") }
+                }
+            } finally {
+                assets.close()
+            }
+        }
+    }
+
     // ---- files ----
 
     private fun versionName(): String = try {
@@ -3337,6 +3451,13 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (resultCode != RESULT_OK) return
+        // Several files can come back at once for the deck.
+        if (requestCode == REQ_DECK_PICTURES || requestCode == REQ_DECK_SETS) {
+            val clip = data?.clipData
+            val uris = if (clip != null) (0 until clip.itemCount).map { clip.getItemAt(it).uri } else listOfNotNull(data?.data)
+            importToDeck(uris, sets = requestCode == REQ_DECK_SETS)
+            return
+        }
         val uri = data?.data ?: return
         when (requestCode) {
             REQ_SETUP -> {
@@ -3951,6 +4072,8 @@ class MainActivity : Activity() {
         private const val REQ_IMAGE = 1003
         private const val REQ_FONT = 1009
         private const val REQ_FX_FILE = 1010
+        private const val REQ_DECK_PICTURES = 1011
+        private const val REQ_DECK_SETS = 1012
         private const val REQ_SAVE = 1004
         private const val REQ_PNG = 1005
     }

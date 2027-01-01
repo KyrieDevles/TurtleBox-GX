@@ -84,6 +84,10 @@ class HotIcon(context: Context, private val kind: String) : View(context) {
                 moveTo(9f, 8f); lineTo(15f, 8f)
                 moveTo(9f, 12f); lineTo(15f, 12f)
             }
+            "deck" -> {
+                addRoundRect(RectF(8f, 7f, 19f, 21f), 1.5f, 1.5f, Path.Direction.CW)
+                moveTo(5f, 18f); lineTo(5f, 4f); lineTo(16f, 4f)
+            }
             "layouts" -> {
                 moveTo(4f, 7f); lineTo(20f, 7f)
                 moveTo(4f, 12f); lineTo(20f, 12f)

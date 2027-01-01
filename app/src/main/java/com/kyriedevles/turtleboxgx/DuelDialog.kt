@@ -1,0 +1,194 @@
+package com.kyriedevles.turtleboxgx
+
+import android.app.Activity
+import android.app.Dialog
+import android.graphics.Color
+import android.graphics.Typeface
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+
+/** The full-screen solo test of a deck. */
+class DuelDialog(private val activity: Activity, private val deck: Deck, private val store: DeckStore) {
+    private var duel = Duel(deck)
+    private val density = activity.resources.displayMetrics.density
+    private fun dp(v: Int) = (v * density).toInt()
+    private val dialog = Dialog(activity, android.R.style.Theme_Black_NoTitleBar)
+    private val root = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Theme.ground) }
+    private lateinit var field: DuelView
+    private lateinit var lpText: TextView
+    private lateinit var tools: LinearLayout
+
+    fun show() {
+        dialog.setContentView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        dialog.setOnKeyListener { _, code, ev ->
+            if (code == KeyEvent.KEYCODE_BACK) {
+                if (ev.action == KeyEvent.ACTION_UP) leave()
+                true
+            } else false
+        }
+        start()
+        dialog.show()
+    }
+
+    private fun leave() {
+        ThemedBuilder(activity).setTitle("End the test?")
+            .setPositiveButton("End") { _, _ -> dialog.dismiss() }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun button(text: String, filled: Boolean = false, onClick: () -> Unit) = TextView(activity).apply {
+        this.text = text
+        gravity = Gravity.CENTER
+        textSize = 13f
+        typeface = Typeface.DEFAULT_BOLD
+        setTextColor(if (filled) Theme.onPink else Theme.text)
+        background = if (filled) Theme.on(cut = dp(8).toFloat()) else Theme.off(cut = dp(8).toFloat())
+        setPadding(dp(8), 0, dp(8), 0)
+        setOnClickListener { onClick() }
+    }
+
+    private fun row(vararg views: View) = LinearLayout(activity).apply {
+        orientation = LinearLayout.HORIZONTAL
+        setPadding(dp(5), dp(4), dp(5), dp(4))
+        views.forEach { addView(it, LinearLayout.LayoutParams(0, dp(44), 1f).apply { setMargins(dp(3), 0, dp(3), 0) }) }
+    }
+
+    private fun start() {
+        duel = Duel(deck)
+        repeat(5) { duel.draw() }
+        root.removeAllViews()
+        lpText = button("LP 8000") { askLp() }
+        root.addView(row(button("‹ Deck") { leave() }, lpText, button("Reset") { start() }))
+        field = DuelView(activity, duel, store)
+        field.onChanged = { refreshTools() }
+        field.onPile = { pile(it) }
+        field.onLook = { look(it) }
+        root.addView(field, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        tools = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; minimumHeight = dp(52) }
+        root.addView(tools)
+        root.addView(
+            row(
+                button("Draw", true) { duel.draw(); field.select(0) },
+                button("Shuffle") { duel.shuffle(); toast("Deck shuffled") },
+                button("Search") { pile(Duel.DECK) },
+                button("Token") { if (!duel.token()) toast("No free Monster Zone") else field.select(0) },
+                button("Dice / coin") { chance() },
+            ),
+        )
+        refreshTools()
+    }
+
+    /** The buttons for the selected card; an empty strip of the same height otherwise, so the field does not jump. */
+    private fun refreshTools() {
+        tools.removeAllViews()
+        val c = duel.card(field.selected)
+        if (c == null) {
+            tools.addView(TextView(activity).apply {
+                text = "Drag a card to a zone, or tap it then tap a zone. Hold to look."
+                textSize = 12f
+                setTextColor(Theme.label)
+                gravity = Gravity.CENTER
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)))
+            return
+        }
+        fun done() = field.select(c.uid)
+        val list = ArrayList<View>()
+        if (c.zone != Duel.HAND) list.add(button(if (c.def) "Attack" else "Defense") { c.def = !c.def; done() })
+        list.add(button("Flip") { c.down = !c.down; done() })
+        if (c.back.isNotEmpty()) list.add(button("Other side") { c.otherSide = !c.otherSide; done() })
+        if (c.zone != Duel.HAND) list.add(button("Counter") { counters(c) })
+        if (c.zone != Duel.HAND) list.add(button("Hand") { duel.move(c.uid, Duel.HAND); field.select(0) })
+        list.add(button("GY") { duel.move(c.uid, Duel.GY); field.select(0) })
+        list.add(button("More") { more(c) })
+        tools.addView(row(*list.toTypedArray()))
+    }
+
+    private fun more(c: DuelCard) {
+        val items = arrayListOf("Banish" to { duel.move(c.uid, Duel.BANISHED) })
+        if (c.fromExtra) items.add("Return to Extra Deck" to { duel.move(c.uid, Duel.EXTRA) })
+        else if (!c.token) {
+            items.add("Top of deck" to { duel.move(c.uid, Duel.DECK) })
+            items.add("Bottom of deck" to { duel.move(c.uid, Duel.DECK, bottom = true) })
+            items.add("Shuffle into deck" to { duel.move(c.uid, Duel.DECK); duel.shuffle() })
+        }
+        ThemedBuilder(activity).setTitle(c.name)
+            .setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second(); field.select(0) }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun counters(c: DuelCard) {
+        ThemedBuilder(activity).setTitle("Counters: ${c.counters}")
+            .setItems(arrayOf("Add one", "Remove one", "Remove all")) { _, i ->
+                c.counters = when (i) { 0 -> c.counters + 1; 1 -> maxOf(0, c.counters - 1); else -> 0 }
+                field.select(c.uid)
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    /** Looks through a pile and takes a card out of it. The deck lists by name, so its order stays hidden. */
+    private fun pile(zone: String) {
+        val list = duel.inZone(zone).let { l -> if (zone == Duel.DECK) l.sortedBy { it.name.lowercase() } else l.asReversed() }
+        val title = when (zone) { Duel.DECK -> "Deck"; Duel.EXTRA -> "Extra Deck"; Duel.GY -> "Graveyard"; else -> "Banished" }
+        if (list.isEmpty()) return toast("$title is empty")
+        ThemedBuilder(activity).setTitle("$title · ${list.size}")
+            .setItems(list.map { it.name }.toTypedArray()) { _, i ->
+                val c = list[i]
+                ThemedBuilder(activity).setTitle(c.name)
+                    .setItems(arrayOf("Add to hand", "Select it (then tap a zone)", "Look")) { _, a ->
+                        when (a) {
+                            0 -> {
+                                duel.move(c.uid, Duel.HAND)
+                                if (zone == Duel.DECK) duel.shuffle()
+                                field.select(0)
+                            }
+                            // The selected card goes to the top of its pile, where it shows with its ring.
+                            1 -> { duel.move(c.uid, zone); field.select(c.uid) }
+                            else -> look(c)
+                        }
+                    }.setNegativeButton("Cancel", null).show()
+            }.setNegativeButton("Close", null).show()
+    }
+
+    private fun look(c: DuelCard) {
+        val bmp = store.picture(if (c.otherSide && c.back.isNotEmpty()) c.back else c.file, large = true) ?: return toast(c.name)
+        val d = Dialog(activity, android.R.style.Theme_Translucent_NoTitleBar)
+        val v = ImageView(activity).apply {
+            setImageBitmap(bmp)
+            setBackgroundColor(Color.argb(210, 0, 0, 0))
+            setPadding(dp(20), dp(20), dp(20), dp(20))
+            setOnClickListener { d.dismiss() }
+        }
+        d.setContentView(v, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        d.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        d.show()
+    }
+
+    private fun askLp() {
+        val changes = listOf(-100, -500, -1000, -2000, 100, 500, 1000)
+        val labels = changes.map { if (it > 0) "+$it" else "$it" } + "Halve" + "Reset to 8000"
+        ThemedBuilder(activity).setTitle("LP ${duel.lp}")
+            .setItems(labels.toTypedArray()) { _, i ->
+                duel.lp = when {
+                    i < changes.size -> maxOf(0, duel.lp + changes[i])
+                    i == changes.size -> (duel.lp + 1) / 2
+                    else -> 8000
+                }
+                lpText.text = "LP ${duel.lp}"
+            }.setNegativeButton("Close", null).show()
+    }
+
+    private fun chance() {
+        ThemedBuilder(activity).setTitle("Dice / coin")
+            .setItems(arrayOf("Roll a die", "Toss a coin")) { _, i ->
+                toast(if (i == 0) "Rolled ${(1..6).random()}" else if ((0..1).random() == 0) "Heads" else "Tails")
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun toast(s: String) = Toast.makeText(activity, s, Toast.LENGTH_SHORT).show()
+}
