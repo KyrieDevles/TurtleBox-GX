@@ -145,7 +145,7 @@ class DuelDialog(private val activity: Activity, private val deck: Deck, private
         val c = duel.card(field.selected)
         if (c == null) {
             tools.addView(TextView(activity).apply {
-                text = "Hold and drag to move. Tap a card on the field to change its position."
+                text = "Slide to move. Tap to change position. Hold a stack, GY or banished to see it."
                 textSize = 12f
                 setTextColor(Theme.label)
                 gravity = Gravity.CENTER
@@ -184,27 +184,84 @@ class DuelDialog(private val activity: Activity, private val deck: Deck, private
             }.setNegativeButton("Cancel", null).show()
     }
 
-    /** Looks through a pile and takes a card out of it. The deck lists by name, so its order stays hidden. */
+    /**
+     * A page of every card in a pile, or in a stack on the field, top card first. The deck lists by name, so its order
+     * stays hidden.
+     */
     private fun pile(zone: String) {
-        val list = duel.inZone(zone).let { l -> if (zone == Duel.DECK) l.sortedBy { it.name.lowercase() } else l.asReversed() }
-        val title = when (zone) { Duel.DECK -> "Deck"; Duel.EXTRA -> "Extra Deck"; Duel.GY -> "Graveyard"; else -> "Banished" }
-        if (list.isEmpty()) return toast("$title is empty")
-        ThemedBuilder(activity).setTitle("$title · ${list.size}")
-            .setItems(list.map { it.name }.toTypedArray()) { _, i ->
-                val c = list[i]
-                ThemedBuilder(activity).setTitle(c.name)
-                    .setItems(arrayOf("Add to hand", "Send to GY", "Banish", "Look")) { _, a ->
-                        when (a) {
-                            0 -> {
-                                duel.move(c.uid, Duel.HAND)
-                                if (zone == Duel.DECK) shuffle() else field.select(0)
-                            }
-                            1 -> { duel.move(c.uid, Duel.GY); field.select(0) }
-                            2 -> { duel.move(c.uid, Duel.BANISHED); field.select(0) }
-                            else -> look(c)
-                        }
-                    }.setNegativeButton("Cancel", null).show()
-            }.setNegativeButton("Close", null).show()
+        fun cards() = duel.inZone(zone).let { l -> if (zone == Duel.DECK) l.sortedBy { it.name.lowercase() } else l.asReversed() }
+        val title = when (zone) { Duel.DECK -> "Deck"; Duel.EXTRA -> "Extra Deck"; Duel.GY -> "Graveyard"; Duel.BANISHED -> "Banished"; else -> "Overlays" }
+        if (cards().isEmpty()) return toast("$title is empty")
+        val stack = zone !in Duel.PILES
+        val page = Dialog(activity, android.R.style.Theme_Black_NoTitleBar)
+        val box = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Theme.ground) }
+        val heading = TextView(activity).apply { textSize = 17f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Theme.hot); gravity = Gravity.CENTER_VERTICAL; setPadding(dp(14), 0, 0, 0) }
+        val head = LinearLayout(activity).apply { setPadding(0, dp(6), dp(8), dp(6)) }
+        head.addView(heading, LinearLayout.LayoutParams(0, dp(44), 1f))
+        head.addView(button("Close") { page.dismiss() }, LinearLayout.LayoutParams(dp(80), dp(44)))
+        box.addView(head)
+        val grid = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(8), 0, dp(8), dp(12)) }
+        box.addView(android.widget.ScrollView(activity).apply { addView(grid) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        fun fill() {
+            grid.removeAllViews()
+            val list = cards()
+            // An empty pile, or a stack with nothing left under its top card, has no page any more.
+            if (list.isEmpty() || (stack && list.size < 2)) return page.dismiss()
+            heading.text = "$title · ${if (stack) list.size - 1 else list.size}"
+            val cardW = (activity.resources.displayMetrics.widthPixels - dp(16)) / 4 - dp(6)
+            list.chunked(4).forEach { four ->
+                val line = LinearLayout(activity)
+                four.forEach { c ->
+                    val cell = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+                    cell.addView(ImageView(activity).apply {
+                        scaleType = ImageView.ScaleType.FIT_XY
+                        setBackgroundColor(Color.parseColor("#8a8a92"))
+                        setImageBitmap(store.picture(if (c.otherSide && c.back.isNotEmpty()) c.back else c.file))
+                    }, LinearLayout.LayoutParams(cardW, (cardW * 1.46f).toInt()))
+                    cell.addView(TextView(activity).apply {
+                        text = (if (stack && c === list.first()) "Top · " else "") + c.name + (if (c.down) " (face-down)" else "")
+                        textSize = 11f
+                        setTextColor(Theme.label)
+                        gravity = Gravity.CENTER
+                        maxLines = 2
+                    })
+                    cell.setOnClickListener { pileCard(zone, c) { fill() } }
+                    line.addView(cell, LinearLayout.LayoutParams(cardW, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(3), dp(4), dp(3), dp(4)) })
+                }
+                grid.addView(line)
+            }
+        }
+        page.setContentView(box, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        page.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        page.setOnDismissListener { field.select(0) }
+        fill()
+        page.show()
+    }
+
+    /** What can be done with one card of a pile or stack. */
+    private fun pileCard(zone: String, c: DuelCard, done: () -> Unit) {
+        fun out(to: String) {
+            duel.move(c.uid, to)
+            if (zone == Duel.DECK) shuffle() else field.select(0)
+        }
+        fun place(zones: List<String>) {
+            val free = zones.firstOrNull { duel.top(it) == null }
+            if (free == null) toast("No free zone") else out(free)
+        }
+        val items = arrayListOf<Pair<String, () -> Unit>>("Add to hand" to { out(Duel.HAND) })
+        items.add("To a Monster Zone" to { place(Duel.MONSTERS) })
+        items.add("To a Spell & Trap Zone" to { place(Duel.SPELLS) })
+        if (zone != Duel.GY) items.add("Send to GY" to { out(Duel.GY) })
+        if (zone != Duel.BANISHED) items.add("Banish" to { out(Duel.BANISHED) })
+        if (c.fromExtra) {
+            if (zone != Duel.EXTRA) items.add("Return to Extra Deck" to { out(Duel.EXTRA) })
+        } else if (zone != Duel.DECK && !c.token) {
+            items.add("Shuffle into deck" to { duel.move(c.uid, Duel.DECK); shuffle() })
+        }
+        items.add("View" to { look(c) })
+        ThemedBuilder(activity).setTitle(c.name)
+            .setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second(); done() }
+            .setNegativeButton("Cancel", null).show()
     }
 
     private fun look(c: DuelCard) {
