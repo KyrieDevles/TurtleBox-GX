@@ -147,17 +147,10 @@ class DuelView(context: Context, private val duel: Duel, private val store: Deck
         for (z in zones) {
             if (!z.usable) continue
             val list = duel.inZone(z.name).filter { !(dragging && it.uid == held?.uid) }
-            val top = list.lastOrNull()
             if (z.name == Duel.DECK && shuffle < 1f) drawShuffle(canvas, z)
-            else if (top != null) {
-                drawCard(
-                    canvas, top, z.cx, z.cy,
-                    facedown = z.name == Duel.DECK || z.name == Duel.EXTRA || top.down,
-                    // Banished cards lie sideways on the mat.
-                    angle = (if (z.turned) 180f else 0f) + (if (top.def || z.name == Duel.BANISHED) -90f else 0f),
-                    ring = top.uid == selected,
-                )
-            }
+            else if (z.name in Duel.PILES) list.lastOrNull()?.let { drawInZone(canvas, z, it, 0) }
+            // A stack on the field: every card is drawn with its own position, the lower ones stepped aside.
+            else list.forEachIndexed { i, card -> drawInZone(canvas, z, card, list.size - 1 - i) }
             if (z.name in Duel.PILES) text(canvas, list.size.toString(), z.cx, z.cy + (if (z.name == Duel.BANISHED) cardW else cardH) / 2 - 3 * density, 11f)
         }
         for ((uid, r) in handRects) {
@@ -169,6 +162,22 @@ class DuelView(context: Context, private val duel: Duel, private val store: Deck
         if (dragging && c != null) {
             drawCard(canvas, c, x, dragY(), facedown = c.down || c.zone == Duel.DECK, angle = if (c.def) -90f else 0f, ring = true)
         }
+    }
+
+    /** How far the card [depth] places under the top of a stack is drawn up and to the left. */
+    private fun step(depth: Int) = minOf(depth, 4) * 4 * density
+
+    private fun angleOf(z: Zone, c: DuelCard) =
+        // Banished cards lie sideways on the mat.
+        (if (z.turned) 180f else 0f) + (if (c.def || z.name == Duel.BANISHED) -90f else 0f)
+
+    private fun drawInZone(canvas: Canvas, z: Zone, c: DuelCard, depth: Int) {
+        drawCard(
+            canvas, c, z.cx - step(depth), z.cy - step(depth),
+            facedown = z.name == Duel.DECK || z.name == Duel.EXTRA || c.down,
+            angle = angleOf(z, c),
+            ring = c.uid == selected,
+        )
     }
 
     /** The dragged card sits a little above the finger, and lands where it is drawn. */
@@ -274,8 +283,19 @@ class DuelView(context: Context, private val duel: Duel, private val store: Deck
     /** The card under a point: the hand's front-most first, then the top of a zone. */
     private fun cardAt(px: Float, py: Float): DuelCard? {
         handRects.lastOrNull { it.second.contains(px, py) }?.let { return duel.card(it.first) }
-        val zone = zoneAt(px, py)?.takeIf { it != Duel.HAND } ?: return null
-        return duel.top(zone)
+        val name = zoneAt(px, py)?.takeIf { it != Duel.HAND } ?: return null
+        val z = zones.firstOrNull { it.name == name }
+        if (z == null || name in Duel.PILES) return duel.top(name)
+        // The card showing at that point, which may be one peeking out from under the top one.
+        val list = duel.inZone(name)
+        for (i in list.indices.reversed()) {
+            val depth = list.size - 1 - i
+            val sideways = list[i].def
+            val hw = (if (sideways) cardH else cardW) / 2
+            val hh = (if (sideways) cardW else cardH) / 2
+            if (Math.abs(px - (z.cx - step(depth))) <= hw && Math.abs(py - (z.cy - step(depth))) <= hh) return list[i]
+        }
+        return list.lastOrNull()
     }
 
     private fun startDrag() {
