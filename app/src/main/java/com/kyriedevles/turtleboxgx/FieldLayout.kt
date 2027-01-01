@@ -40,7 +40,7 @@ class FieldLayout(
 
     companion object {
         val IDS: Set<String> = (listOf(Duel.DECK, Duel.EXTRA, Duel.GY, Duel.BANISHED, Duel.FIELD) + Duel.EMZ + Duel.MONSTERS + Duel.SPELLS)
-            .flatMap { listOf(it, Duel.OPPONENT + it) }.toSet()
+            .flatMap { if (it in Duel.EMZ) listOf(it) else listOf(it, Duel.OPPONENT + it) }.toSet()
 
         /** Throws with a readable message when the file cannot be used. */
         fun parse(xml: String): Arrangement {
