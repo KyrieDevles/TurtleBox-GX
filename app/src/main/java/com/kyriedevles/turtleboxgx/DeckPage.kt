@@ -20,6 +20,7 @@ class DeckPage(
     private val store: DeckStore,
     /** "pictures" and "sets" open the file picker; "current" takes the card being edited. */
     private val onAdd: (String) -> Unit,
+    private val onTest: (Deck) -> Unit,
 ) {
     private val density = activity.resources.displayMetrics.density
     private fun dp(v: Int) = (v * density).toInt()
@@ -57,7 +58,7 @@ class DeckPage(
             setOnClickListener { decks() }
         }, LinearLayout.LayoutParams(0, dp(44), 1f))
         head.addView(button("TEST", true) {
-            if (deck.total(Deck.MAIN) == 0) toast("Add cards to the Main Deck first.") else DuelDialog(activity, deck, store).show()
+            if (deck.total(Deck.MAIN) == 0) toast("Add cards to the Main Deck first.") else onTest(deck)
         }, LinearLayout.LayoutParams(wrap, dp(44)))
         box.addView(head)
 

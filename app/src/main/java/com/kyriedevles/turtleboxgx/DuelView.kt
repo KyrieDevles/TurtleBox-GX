@@ -13,11 +13,10 @@ import android.view.View
 import android.view.ViewConfiguration
 
 /**
- * The test mat and hand, drawn by hand so cards can be dragged between zones. The mat follows a two-player playmat:
- * seven columns a card's height apart (so a Defense Position card fits without shrinking), five rows, the other side
- * turned round. Every card is drawn at one size.
+ * The test mat and hand, drawn by hand so cards can be dragged between zones. Where everything is comes from
+ * `field.xml` ([FieldLayout]); every card is drawn at one size.
  */
-class DuelView(context: Context, private val duel: Duel, private val store: DeckStore) : View(context) {
+class DuelView(context: Context, private val duel: Duel, private val store: DeckStore, private val fields: FieldFiles) : View(context) {
     /** The selected card's uid, or 0. */
     var selected = 0
         private set
@@ -32,7 +31,17 @@ class DuelView(context: Context, private val duel: Duel, private val store: Deck
         invalidate()
     }
 
-    private class Zone(val name: String, val label: String, val color: Int, val cx: Float, val cy: Float, val turned: Boolean, val usable: Boolean)
+    private class Zone(val def: FieldLayout.Zone, val cx: Float, val cy: Float) {
+        val name: String get() = def.id
+        val turned: Boolean get() = def.turned
+        val usable: Boolean get() = def.usable
+    }
+
+    private var field = fields.set.upright
+    /** Screen pixels per field unit, and where the field's top-left corner lands. */
+    private var scale = 1f
+    private var originX = 0f
+    private var originY = 0f
 
     private val density = resources.displayMetrics.density
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
@@ -41,8 +50,6 @@ class DuelView(context: Context, private val duel: Duel, private val store: Deck
     private var handTop = 0f
     private var cardW = 0f
     private var cardH = 0f
-    private var pitchX = 0f
-    private var pitchY = 0f
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
     private var downX = 0f
@@ -95,43 +102,17 @@ class DuelView(context: Context, private val duel: Duel, private val store: Deck
 
     private fun layoutZones() {
         zones.clear()
-        // Proportions of the playmat: card 200 x 292, columns 294 apart, rows 321 apart.
+        field = fields.set.forScreen(Side.land(context))
         val gap = 4 * density
-        cardH = minOf((width - 2 * gap) / 7.03f, (height - 3 * gap) / (5.4f + 1.25f))
-        cardW = cardH / 1.46f
-        pitchX = cardH * 1.005f
-        pitchY = cardH * 1.1f
+        // The field and the hand (a card and a quarter) share the height.
+        scale = minOf((width - 2 * gap) / field.width, (height - 3 * gap) / (field.height + field.cardHeight * 1.25f))
+        cardW = field.cardWidth * scale
+        cardH = field.cardHeight * scale
         handTop = height - cardH - 2 * gap
-        val left = width / 2f - 3 * pitchX
-        val top = maxOf(cardH / 2f + gap, (handTop - cardH * 5.4f) / 2f + cardH / 2f)
-        fun add(name: String, label: String, color: Int, col: Int, row: Int, usable: Boolean = true) {
-            val turned = name.startsWith(Duel.OPPONENT)
-            zones.add(Zone(name, label, color, left + col * pitchX, top + row * pitchY, turned, usable))
-        }
-        val o = Duel.OPPONENT
-        // The other side, seen from across the table. Its piles are only there for the picture.
-        add(o + Duel.DECK, "DECK", DECK_COLOR, 0, 0, false)
-        add(o + Duel.EXTRA, "EXTRA", EXTRA_COLOR, 6, 0, false)
-        add(o + Duel.GY, "GY", PILE_COLOR, 0, 1, false)
-        add(o + Duel.BANISHED, "BANISHED", PILE_COLOR, 0, 2, false)
-        add(o + Duel.FIELD, "FIELD", FIELD_COLOR, 6, 1)
-        for (i in 0..4) {
-            val spell = when (i) { 0 -> PEND_RED; 4 -> PEND_BLUE; else -> SPELL_COLOR }
-            add(o + Duel.SPELLS[4 - i], if (i == 0 || i == 4) "PEND S/T" else "S/T", spell, i + 1, 0)
-            add(o + Duel.MONSTERS[4 - i], "MONSTER", MONSTER_COLOR, i + 1, 1)
-        }
-        add(Duel.EMZ[0], "EX MONSTER", EMZ_COLOR, 2, 2)
-        add(Duel.EMZ[1], "EX MONSTER", EMZ_COLOR, 4, 2)
-        add(Duel.BANISHED, "BANISHED", PILE_COLOR, 6, 2)
-        add(Duel.FIELD, "FIELD", FIELD_COLOR, 0, 3)
-        add(Duel.GY, "GY", PILE_COLOR, 6, 3)
-        add(Duel.EXTRA, "EXTRA", EXTRA_COLOR, 0, 4)
-        add(Duel.DECK, "DECK", DECK_COLOR, 6, 4)
-        for (i in 0..4) {
-            val spell = when (i) { 0 -> PEND_BLUE; 4 -> PEND_RED; else -> SPELL_COLOR }
-            add(Duel.MONSTERS[i], "MONSTER", MONSTER_COLOR, i + 1, 3)
-            add(Duel.SPELLS[i], if (i == 0 || i == 4) "PEND S/T" else "S/T", spell, i + 1, 4)
-        }
+        originX = (width - field.width * scale) / 2f
+        originY = maxOf(gap, (handTop - field.height * scale) / 2f)
+        for (z in field.zones) zones.add(Zone(z, originX + z.x * scale + cardW / 2, originY + z.y * scale + cardH / 2))
+        duel.available = field.zones.map { it.id }.toSet()
 
         handRects.clear()
         val hand = duel.inZone(Duel.HAND)
@@ -148,8 +129,17 @@ class DuelView(context: Context, private val duel: Duel, private val store: Deck
 
     override fun onDraw(canvas: Canvas) {
         layoutZones()
+        canvas.drawColor(color(field.background, Theme.ground))
+        for (p in field.images) {
+            val bmp = fields.picture(p.src) ?: continue
+            val l = originX + p.x * scale
+            val t = originY + p.y * scale
+            paint.style = Paint.Style.FILL
+            paint.color = Color.WHITE
+            canvas.drawBitmap(bmp, null, RectF(l, t, l + p.width * scale, t + p.height * scale), paint)
+        }
         paint.style = Paint.Style.FILL
-        paint.color = Theme.plane
+        paint.color = color(field.handColor, Theme.plane)
         canvas.drawRect(0f, handTop, width.toFloat(), height.toFloat(), paint)
         paint.color = Theme.hot
         canvas.drawRect(0f, handTop, width.toFloat(), handTop + 2 * density, paint)
@@ -180,8 +170,8 @@ class DuelView(context: Context, private val duel: Duel, private val store: Deck
         drawCard(
             canvas, c, z.cx, z.cy,
             facedown = z.name == Duel.DECK || z.name == Duel.EXTRA || c.down,
-            // Banished cards lie sideways on the mat.
-            angle = (if (z.turned) 180f else 0f) + (if (c.def || z.name == Duel.BANISHED) -90f else 0f),
+            // A Defense Position card is sideways; otherwise it lies as the zone says.
+            angle = (if (z.turned) 180f else 0f) + (if (c.def) -90f else z.def.angle),
             ring = c.uid == selected,
         )
     }
@@ -189,31 +179,49 @@ class DuelView(context: Context, private val duel: Duel, private val store: Deck
     /** The dragged card sits a little above the finger, and lands where it is drawn. */
     private fun dragY() = y - cardH * 0.45f
 
+    private fun color(s: String, fallback: Int): Int = try {
+        Color.parseColor(s)
+    } catch (e: IllegalArgumentException) {
+        fallback
+    }
+
     private fun drawZone(canvas: Canvas, z: Zone, target: Boolean) {
         canvas.save()
         if (z.turned) canvas.rotate(180f, z.cx, z.cy)
-        val sideways = z.name.removePrefix(Duel.OPPONENT) == Duel.BANISHED
+        val sideways = Math.abs(z.def.angle % 180f) == 90f
         val r = if (sideways) RectF(z.cx - cardH / 2, z.cy - cardW / 2, z.cx + cardH / 2, z.cy + cardW / 2) else cardRect(z.cx, z.cy)
+        val c = color(z.def.color, Color.GRAY)
+        val strength = z.def.opacity
         paint.style = Paint.Style.FILL
-        paint.color = z.color
-        paint.alpha = 90
+        paint.color = c
+        paint.alpha = (90 * strength).toInt()
         canvas.drawRect(r, paint)
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 1.5f * density
-        paint.color = z.color
+        paint.color = c
+        paint.alpha = (Color.alpha(c) * strength).toInt()
         canvas.drawRect(r, paint)
-        // Monster Zones also have the wide box a sideways card lies in.
-        if (Duel.isMonsterZone(z.name)) {
+        fields.picture(z.def.src)?.let {
+            paint.style = Paint.Style.FILL
+            paint.color = Color.WHITE
+            canvas.drawBitmap(it, null, r, paint)
+        }
+        // The wide box a sideways card lies in.
+        if (z.def.box > 0f) {
+            paint.style = Paint.Style.STROKE
             paint.strokeWidth = density
-            paint.color = LINE_COLOR
-            canvas.drawRect(z.cx - pitchX / 2 + density, z.cy - cardW / 2, z.cx + pitchX / 2 - density, z.cy + cardW / 2, paint)
+            paint.color = color(field.lineColor, Color.CYAN)
+            paint.alpha = (Color.alpha(paint.color) * strength).toInt()
+            val half = z.def.box * scale / 2
+            canvas.drawRect(z.cx - half + density, z.cy - cardW / 2, z.cx + half - density, z.cy + cardW / 2, paint)
         }
         if (target) {
+            paint.style = Paint.Style.STROKE
             paint.strokeWidth = 3 * density
             paint.color = Color.WHITE
             canvas.drawRect(r, paint)
         }
-        text(canvas, z.label, z.cx, r.bottom - 2 * density, if (z.label.length > 7) 5.5f else 7f)
+        if (field.labels && z.def.label.isNotEmpty()) text(canvas, z.def.label, z.cx, r.bottom - 2 * density, if (z.def.label.length > 7) 5.5f else 7f)
         canvas.restore()
     }
 
@@ -229,13 +237,19 @@ class DuelView(context: Context, private val duel: Duel, private val store: Deck
 
     private fun drawBack(canvas: Canvas, r: RectF) {
         paint.style = Paint.Style.FILL
-        paint.color = Color.parseColor("#6b3f20")
+        paint.color = Color.WHITE
+        val own = fields.picture(field.back)
+        if (own != null) {
+            canvas.drawBitmap(own, null, r, paint)
+            return
+        }
+        paint.color = color(field.backColor, Color.parseColor("#6b3f20"))
         canvas.drawRect(r, paint)
-        paint.color = Color.parseColor("#2e1a0d")
+        paint.color = Color.argb(140, 0, 0, 0)
         canvas.drawOval(RectF(r.left + r.width() * 0.2f, r.top + r.height() * 0.28f, r.right - r.width() * 0.2f, r.bottom - r.height() * 0.28f), paint)
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = density
-        paint.color = Color.parseColor("#c98a52")
+        paint.color = Color.argb(110, 255, 255, 255)
         canvas.drawRect(r, paint)
     }
 
@@ -283,8 +297,14 @@ class DuelView(context: Context, private val duel: Duel, private val store: Deck
         paint.clearShadowLayer()
     }
 
-    private fun zoneAt(px: Float, py: Float): String? = if (py >= handTop) Duel.HAND
-        else zones.firstOrNull { it.usable && Math.abs(px - it.cx) <= pitchX / 2 && Math.abs(py - it.cy) <= pitchY / 2 }?.name
+    private fun zoneAt(px: Float, py: Float): String? {
+        if (py >= handTop) return Duel.HAND
+        val half = cardH / 2 * 1.1f
+        return zones.filter { z ->
+            val wide = maxOf(cardH, z.def.box * scale) / 2
+            z.usable && Math.abs(px - z.cx) <= wide && Math.abs(py - z.cy) <= half
+        }.minByOrNull { Math.hypot((px - it.cx).toDouble(), (py - it.cy).toDouble()) }?.name
+    }
 
     /** The card under a point: the hand's front-most first, then the top of a zone. */
     private fun cardAt(px: Float, py: Float): DuelCard? {
@@ -370,18 +390,5 @@ class DuelView(context: Context, private val duel: Duel, private val store: Deck
             }
             else -> select(if (selected == c.uid) 0 else c.uid)
         }
-    }
-
-    private companion object {
-        val DECK_COLOR = Color.parseColor("#c8641e")
-        val EXTRA_COLOR = Color.parseColor("#9b6bb5")
-        val SPELL_COLOR = Color.parseColor("#1fa596")
-        val PEND_BLUE = Color.parseColor("#1e8fe0")
-        val PEND_RED = Color.parseColor("#e0336b")
-        val MONSTER_COLOR = Color.parseColor("#b07a50")
-        val EMZ_COLOR = Color.parseColor("#1c6fd0")
-        val FIELD_COLOR = Color.parseColor("#22c03c")
-        val PILE_COLOR = Color.parseColor("#9a9a9a")
-        val LINE_COLOR = Color.parseColor("#45b9ea")
     }
 }

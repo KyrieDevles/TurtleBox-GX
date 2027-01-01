@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The test field of the Deck tab. Put a copy named field.xml in your TurtleBox folder (the one with the layouts)
+  and edit it; it is read again each time you press TEST.
+
+  <field>   width, height: the size of the mat. All x, y and sizes are in these units. The app scales it to the screen.
+            cardwidth, cardheight: the size of every card (field, hand, dragged).
+            background, handcolor, linecolor: colours (#RRGGBB or #AARRGGBB).
+            back="file.png": your card back. backcolor: its colour without a picture.
+            labels="false" hides the zone names.
+  <image>   src, x, y, width, height: a picture under the zones (your playmat). Any number; drawn in order.
+  <zone>    id, x, y: the card slot's top-left corner. label, color.
+            opacity: 0 to 1, how strong the slot's fill and edge are (0 = invisible, still works).
+            src="file.png": a picture for the slot.
+            box="292": the wide outline a sideways card lies in.
+            angle="-90": cards in this zone lie turned. turned="true|false": seen from the other side (on for o: ids).
+            Ids: deck extra gy ban field emz1 emz2 m1-m5 s1-s5, and with o: in front for the other side.
+            Leave a zone out to remove it.
+  <field orientation="landscape">  optional: a second arrangement used when the phone is sideways.
+  Pictures are files next to field.xml.
+-->
+<playmat>
+  <field width="2056" height="1576" cardwidth="200" cardheight="292"
+         background="#161616" handcolor="#1d1d20" linecolor="#45b9ea" backcolor="#6b3f20">
+    <!-- The other side. Its Deck, Extra Deck, GY and Banished are pictures only. -->
+    <zone id="o:deck" x="46" y="0" label="DECK" color="#c8641e"/>
+    <zone id="o:extra" x="1810" y="0" label="EXTRA" color="#9b6bb5"/>
+    <zone id="o:gy" x="46" y="321" label="GY" color="#9a9a9a"/>
+    <zone id="o:ban" x="46" y="642" label="BANISHED" color="#9a9a9a" angle="-90"/>
+    <zone id="o:field" x="1810" y="321" label="FIELD" color="#22c03c"/>
+    <zone id="o:s5" x="340" y="0" label="PEND S/T" color="#e0336b"/>
+    <zone id="o:m5" x="340" y="321" label="MONSTER" color="#b07a50" box="292"/>
+    <zone id="o:s4" x="634" y="0" label="S/T" color="#1fa596"/>
+    <zone id="o:m4" x="634" y="321" label="MONSTER" color="#b07a50" box="292"/>
+    <zone id="o:s3" x="928" y="0" label="S/T" color="#1fa596"/>
+    <zone id="o:m3" x="928" y="321" label="MONSTER" color="#b07a50" box="292"/>
+    <zone id="o:s2" x="1222" y="0" label="S/T" color="#1fa596"/>
+    <zone id="o:m2" x="1222" y="321" label="MONSTER" color="#b07a50" box="292"/>
+    <zone id="o:s1" x="1516" y="0" label="PEND S/T" color="#1e8fe0"/>
+    <zone id="o:m1" x="1516" y="321" label="MONSTER" color="#b07a50" box="292"/>
+    <!-- Your side -->
+    <zone id="emz1" x="634" y="642" label="EX MONSTER" color="#1c6fd0" box="292"/>
+    <zone id="emz2" x="1222" y="642" label="EX MONSTER" color="#1c6fd0" box="292"/>
+    <zone id="ban" x="1810" y="642" label="BANISHED" color="#9a9a9a" angle="-90"/>
+    <zone id="field" x="46" y="963" label="FIELD" color="#22c03c"/>
+    <zone id="gy" x="1810" y="963" label="GY" color="#9a9a9a"/>
+    <zone id="extra" x="46" y="1284" label="EXTRA" color="#9b6bb5"/>
+    <zone id="deck" x="1810" y="1284" label="DECK" color="#c8641e"/>
+    <zone id="m1" x="340" y="963" label="MONSTER" color="#b07a50" box="292"/>
+    <zone id="s1" x="340" y="1284" label="PEND S/T" color="#1e8fe0"/>
+    <zone id="m2" x="634" y="963" label="MONSTER" color="#b07a50" box="292"/>
+    <zone id="s2" x="634" y="1284" label="S/T" color="#1fa596"/>
+    <zone id="m3" x="928" y="963" label="MONSTER" color="#b07a50" box="292"/>
+    <zone id="s3" x="928" y="1284" label="S/T" color="#1fa596"/>
+    <zone id="m4" x="1222" y="963" label="MONSTER" color="#b07a50" box="292"/>
+    <zone id="s4" x="1222" y="1284" label="S/T" color="#1fa596"/>
+    <zone id="m5" x="1516" y="963" label="MONSTER" color="#b07a50" box="292"/>
+    <zone id="s5" x="1516" y="1284" label="PEND S/T" color="#e0336b"/>
+  </field>
+</playmat>

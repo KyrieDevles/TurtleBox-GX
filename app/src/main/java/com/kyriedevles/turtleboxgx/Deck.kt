@@ -71,6 +71,9 @@ class Duel(deck: Deck, private val random: kotlin.random.Random = kotlin.random.
     /** Every card; cards in the same zone are ordered, the last one on top. */
     val cards = ArrayList<DuelCard>()
     var lp = 8000
+
+    /** The zones the field shows; cards are only put into these on their own. Null: all of them. */
+    var available: Set<String>? = null
     private var nextUid = 1
 
     init {
@@ -169,9 +172,12 @@ class Duel(deck: Deck, private val random: kotlin.random.Random = kotlin.random.
         return true
     }
 
+    /** The first empty one of [zones] that the field has. */
+    fun freeZone(zones: List<String>): String? = zones.firstOrNull { available?.contains(it) != false && top(it) == null }
+
     /** A token in the first free monster zone; false when all five are taken. */
     fun token(): Boolean {
-        val free = MONSTERS.firstOrNull { top(it) == null } ?: return false
+        val free = freeZone(MONSTERS) ?: return false
         cards.add(DuelCard(nextUid++, "Token", "", "", false, token = true).also { it.zone = free; it.def = true })
         return true
     }

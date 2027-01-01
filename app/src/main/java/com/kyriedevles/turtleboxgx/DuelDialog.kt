@@ -14,7 +14,7 @@ import android.widget.TextView
 import android.widget.Toast
 
 /** The full-screen solo test of a deck. */
-class DuelDialog(private val activity: Activity, private val deck: Deck, private val store: DeckStore) {
+class DuelDialog(private val activity: Activity, private val deck: Deck, private val store: DeckStore, private val fields: FieldFiles) {
     private var duel = Duel(deck)
     private val density = activity.resources.displayMetrics.density
     private fun dp(v: Int) = (v * density).toInt()
@@ -47,6 +47,7 @@ class DuelDialog(private val activity: Activity, private val deck: Deck, private
         }
         start()
         dialog.show()
+        fields.problem?.let { Toast.makeText(activity, it, Toast.LENGTH_LONG).show() }
     }
 
     private fun leave() {
@@ -76,7 +77,7 @@ class DuelDialog(private val activity: Activity, private val deck: Deck, private
         duel = Duel(deck)
         repeat(5) { duel.draw() }
         lpText = button("LP 8000") { askLp() }
-        field = DuelView(activity, duel, store)
+        field = DuelView(activity, duel, store, fields)
         field.onChanged = { refreshTools() }
         field.onPile = { pile(it) }
         field.onDeckDrop = { toDeck(it) }
@@ -295,7 +296,7 @@ class DuelDialog(private val activity: Activity, private val deck: Deck, private
             if (zone == Duel.DECK) shuffle() else field.select(0)
         }
         fun place(zones: List<String>) {
-            val free = zones.firstOrNull { duel.top(it) == null }
+            val free = duel.freeZone(zones)
             if (free == null) toast("No free zone") else out(free)
         }
         val items = arrayListOf<Pair<String, () -> Unit>>("Add to hand" to { out(Duel.HAND) })

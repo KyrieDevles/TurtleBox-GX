@@ -795,7 +795,7 @@ class MainActivity : Activity() {
         val deckBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(10), dp(16), dp(16)) }
         val deckView = ScrollView(this).apply { setPadding(0, dp(6), 0, dp(10)); clipToPadding = false; addView(deckBox) }
         content.addView(deckView)
-        deckPage = DeckPage(this, deckBox, prefs, deckStore) { addToDeck(it) }
+        deckPage = DeckPage(this, deckBox, prefs, deckStore, { addToDeck(it) }, { testDeck(it) })
         pages = listOf(cardPage, layoutsPage, setsPage, deckView)
         screenRoot = root
         middle = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; addView(content) }
@@ -2940,6 +2940,22 @@ class MainActivity : Activity() {
     private val deckStore by lazy { DeckStore(filesDir) }
     private lateinit var deckPage: DeckPage
 
+    private var openingTest = false
+
+    /** field.xml is read again for every test, so an edit shows at once. */
+    private fun testDeck(deck: Deck) {
+        if (openingTest) return
+        openingTest = true
+        val folder = prefs.getString("tree", null)?.let { Uri.parse(it) }
+        thread {
+            val fields = FieldFiles.load(this, folder)
+            runOnUiThread {
+                openingTest = false
+                if (!isFinishing && !isDestroyed) DuelDialog(this, deck, deckStore, fields).show()
+            }
+        }
+    }
+
     private fun addToDeck(what: String) {
         if (what == "current") {
             val st = state ?: return toast("No card to add yet.")
@@ -3667,7 +3683,7 @@ class MainActivity : Activity() {
                     // The layout is the XML that has a ZIP of the same name (yugioh-9-en.xml + yugioh-9-en.zip); other
                     // .xml / .zip files in the folder (old copies, base.zip, stray files) are ignored. Without a pair:
                     // the first XML that looks like a layout, and the first ZIP.
-                    val xmls = files.filter { it.isFile && it.name?.endsWith(".xml", true) == true }.sortedBy { it.name?.lowercase() }
+                    val xmls = files.filter { it.isFile && it.name?.endsWith(".xml", true) == true && !it.name.equals(FieldFiles.NAME, true) }.sortedBy { it.name?.lowercase() }
                     val zips = files.filter { it.isFile && it.name?.endsWith(".zip", true) == true }.sortedBy { it.name?.lowercase() }
                     fun stem(n: String?) = (n ?: "").substringBeforeLast('.').lowercase()
                     val paired = xmls.firstOrNull { x -> zips.any { stem(it.name) == stem(x.name) } }
