@@ -169,6 +169,7 @@ object LayoutParser {
         var spreadShared: List<String> = emptyList()
         var spreadLabel = ""
         var spreadButton = ""
+        var spreadAnimate = true
         var spreadCards = ArrayList<Spread.Card>()
         var spreadModes = ArrayList<Spread.Mode>()
         var spreadFlip: Spread.Flip? = null
@@ -203,6 +204,7 @@ object LayoutParser {
                             spreadCards = ArrayList()
                             spreadModes = ArrayList()
                             spreadButton = p.getAttributeValue(null, "button")?.trim()?.lowercase() ?: ""
+                            spreadAnimate = p.getAttributeValue(null, "animate")?.trim()?.lowercase() != "off"
                         }
                         inSpread && n == "mode" -> {
                             val label = p.getAttributeValue(null, "label")?.trim() ?: ""
@@ -298,6 +300,7 @@ object LayoutParser {
                         val label = if (spreadFlip != null) spreadLabel.ifBlank { "Front" } else spreadLabel
                         spreads.add(Spread(spreadWhen, spreadShared, label, spreadCards, flip = spreadFlip).also {
                             it.modes = spreadModes
+                            it.animate = spreadAnimate
                             if (spreadButton.isNotEmpty()) it.button = spreadButton
                         })
                     } else if (c == null && p.name == "styleinfo") {

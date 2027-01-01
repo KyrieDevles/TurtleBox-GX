@@ -59,6 +59,9 @@ class Spread(val whenExpr: String, val shared: List<String>, mainLabel: String, 
     /** The modes the button cycles through, in file order; the first is the default. Empty: no button. */
     var modes: List<Mode> = emptyList()
 
+    /** The cards slide together when they first show, unless `animate="off"`. */
+    var animate = true
+
     /**
      * `button=`: "cycle" (default) goes to the next mode on a tap, "dropdown" lists the modes on a tap, "hybrid" goes
      * to the next on a tap and lists them when held.
@@ -108,7 +111,7 @@ class Spread(val whenExpr: String, val shared: List<String>, mainLabel: String, 
                 it.defaults.putAll(old.defaults)
             }
         }
-        Spread(whenExpr, shared, main.label, backs, flip = flip, flat = true)
+        Spread(whenExpr, shared, main.label, backs, flip = flip, flat = true).also { it.animate = animate }
     }
 
     /**
@@ -121,7 +124,7 @@ class Spread(val whenExpr: String, val shared: List<String>, mainLabel: String, 
         val names = mode.cards?.map { it.lowercase() }
         val shown = cards.filter { it.isMain || names == null || it.label.lowercase() in names }
         if (shown.size == cards.size && mode.showMain) return this
-        return trimmed.getOrPut(mode.label) { Spread(whenExpr, shared, main.label, shown, mode.showMain) }
+        return trimmed.getOrPut(mode.label) { Spread(whenExpr, shared, main.label, shown, mode.showMain).also { it.animate = animate } }
     }
 
     fun cardAt(x: Int, y: Int): Card? = cards.firstOrNull { it.x == x && it.y == y }

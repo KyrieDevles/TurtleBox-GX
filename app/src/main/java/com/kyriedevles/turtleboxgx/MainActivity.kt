@@ -641,6 +641,8 @@ class MainActivity : Activity() {
     /** The shown picture has side cards (a `<spread>`): the middle card is then its middle third. */
     /** The spread the Card page's picture shows, or null when it shows one card. */
     private var shownSpread: Spread? = null
+    /** The card positions last shown together, so they slide together only when they newly appear. */
+    private var gathered = ""
     private var fullStatus = ""
 
     // What the Layouts page shows.
@@ -3910,6 +3912,16 @@ class MainActivity : Activity() {
                     cardView.flip = turn
                     cardView.editor?.above = editAbove
                     shownSpread = joined
+                    // While one card is drawn alone (something is being moved) the others have not left.
+                    if (!alone) {
+                        val cells = joined?.let { s -> s.cards.map { it.x - s.minX to it.y - s.minY } } ?: emptyList()
+                        val now = cells.joinToString(";")
+                        if (now != gathered) {
+                            gathered = now
+                            val s = joined
+                            if (s != null && s.animate && cells.size > 1) cardView.gather(cells, s.cols, s.rows) else cardView.endGather()
+                        }
+                    }
                     spreadHits = cardHits
                     if (joined != null) cardView.emptyFrames = emptyList()
                     cardView.invalidate()

@@ -297,6 +297,72 @@ class CardView(context: Context) : View(context) {
             invalidate()
         }
 
+    // ---- The cards of a spread coming together ----
+
+    /** The cards' cells in the picture, as (column, row) counted from its top left, and the picture's size in cards. */
+    private var gatherCells: List<Pair<Int, Int>> = emptyList()
+    private var gatherCols = 1
+    private var gatherRows = 1
+    private var gatherAt = 1f
+    private var gatherAnim: android.animation.ValueAnimator? = null
+
+    /** The cards slide in from apart, and light bursts as they join. */
+    fun gather(cells: List<Pair<Int, Int>>, cols: Int, rows: Int) {
+        endGather()
+        gatherCells = cells
+        gatherCols = cols
+        gatherRows = rows
+        gatherAt = 0f
+        gatherAnim = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 1300L
+            interpolator = android.view.animation.LinearInterpolator()
+            addUpdateListener {
+                gatherAt = it.animatedValue as Float
+                if (gatherAt >= 1f) gatherAnim = null
+                invalidate()
+            }
+            start()
+        }
+        invalidate()
+    }
+
+    /** Straight to the finished picture. */
+    fun endGather() {
+        val a = gatherAnim ?: return
+        gatherAnim = null
+        a.removeAllUpdateListeners()
+        a.cancel()
+        invalidate()
+    }
+
+    private val flashFill = Paint()
+
+    private fun drawGather(c: Canvas, b: Bitmap) {
+        val cw = dest.width() / gatherCols
+        val ch = dest.height() / gatherRows
+        // The first 65% is the approach, slow to start and quick to close; the rest is the burst dying away.
+        val k = (gatherAt / 0.65f).coerceAtMost(1f)
+        val apart = 1f - k * k * (3f - 2f * k)
+        val burst = if (gatherAt < 0.55f) 0f else if (gatherAt < 0.68f) (gatherAt - 0.55f) / 0.13f else 1f - (gatherAt - 0.68f) / 0.32f
+        val pop = 1f + 0.05f * burst
+        bmpPaint.alpha = (255 * (k * 3f).coerceAtMost(1f)).toInt()
+        c.save()
+        c.scale(pop, pop, dest.centerX(), dest.centerY())
+        for ((x, y) in gatherCells) {
+            val dx = (x - (gatherCols - 1) / 2f) * cw * 0.8f * apart
+            val dy = (y - (gatherRows - 1) / 2f) * ch * 0.8f * apart
+            val from = android.graphics.Rect(b.width * x / gatherCols, b.height * y / gatherRows, b.width * (x + 1) / gatherCols, b.height * (y + 1) / gatherRows)
+            val to = RectF(dest.left + x * cw + dx, dest.top + y * ch + dy, dest.left + (x + 1) * cw + dx, dest.top + (y + 1) * ch + dy)
+            c.drawBitmap(b, from, to, bmpPaint)
+            if (burst > 0f) {
+                flashFill.color = Color.argb((230 * burst.coerceIn(0f, 1f)).toInt(), 255, 250, 225)
+                c.drawRect(to, flashFill)
+            }
+        }
+        c.restore()
+        bmpPaint.alpha = 255
+    }
+
     // ---- A double-sided card (`<flip>`): swipe or button turns it over ----
 
     /** The other side and how it turns, or null when the card shown has one side. */
@@ -475,6 +541,10 @@ class CardView(context: Context) : View(context) {
             drawTurning(c, turning, b)
             return
         }
+        if (gatherAnim != null) {
+            drawGather(c, b)
+            return
+        }
         // A checkerboard under the card shows where it is transparent (only seen if a part such as the background is hidden).
         c.drawRect(dest, checker())
         c.drawBitmap(b, null, dest, bmpPaint)
@@ -638,6 +708,8 @@ class CardView(context: Context) : View(context) {
 
     override fun onTouchEvent(ev: MotionEvent): Boolean {
         if (bitmap == null) return true
+        // A touch skips to the finished picture.
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) endGather()
         if (magnify) {
             // Magnifier on: zoom and move only.
             if (ev.actionMasked == MotionEvent.ACTION_DOWN) multi = false
