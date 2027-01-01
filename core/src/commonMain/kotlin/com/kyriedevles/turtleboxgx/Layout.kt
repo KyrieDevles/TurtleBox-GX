@@ -170,6 +170,7 @@ object LayoutParser {
         var spreadLabel = ""
         var spreadButton = ""
         var spreadAnimate = true
+        var spreadTime = ""
         var spreadCards = ArrayList<Spread.Card>()
         var spreadModes = ArrayList<Spread.Mode>()
         var spreadFlip: Spread.Flip? = null
@@ -205,6 +206,8 @@ object LayoutParser {
                             spreadModes = ArrayList()
                             spreadButton = p.getAttributeValue(null, "button")?.trim()?.lowercase() ?: ""
                             spreadAnimate = p.getAttributeValue(null, "animate")?.trim()?.lowercase() != "off"
+                            // A flip's time is how long a flip takes, not this.
+                            spreadTime = if (n == "spread") p.getAttributeValue(null, "time") ?: "" else ""
                         }
                         inSpread && n == "mode" -> {
                             val label = p.getAttributeValue(null, "label")?.trim() ?: ""
@@ -301,6 +304,7 @@ object LayoutParser {
                         spreads.add(Spread(spreadWhen, spreadShared, label, spreadCards, flip = spreadFlip).also {
                             it.modes = spreadModes
                             it.animate = spreadAnimate
+                            it.time = spreadTime
                             if (spreadButton.isNotEmpty()) it.button = spreadButton
                         })
                     } else if (c == null && p.name == "styleinfo") {

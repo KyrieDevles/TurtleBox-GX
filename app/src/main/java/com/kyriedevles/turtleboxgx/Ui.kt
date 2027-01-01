@@ -307,14 +307,14 @@ class CardView(context: Context) : View(context) {
     private var gatherAnim: android.animation.ValueAnimator? = null
 
     /** The cards slide in from apart, and light bursts as they join. */
-    fun gather(cells: List<Pair<Int, Int>>, cols: Int, rows: Int) {
+    fun gather(cells: List<Pair<Int, Int>>, cols: Int, rows: Int, time: Int) {
         endGather()
         gatherCells = cells
         gatherCols = cols
         gatherRows = rows
         gatherAt = 0f
         gatherAnim = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 1300L
+            duration = time.toLong()
             interpolator = android.view.animation.LinearInterpolator()
             addUpdateListener {
                 gatherAt = it.animatedValue as Float

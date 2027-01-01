@@ -62,6 +62,11 @@ class Spread(val whenExpr: String, val shared: List<String>, mainLabel: String, 
     /** The cards slide together when they first show, unless `animate="off"`. */
     var animate = true
 
+    /** `time="1300"`: how long the cards take to come together, in ms; may be `{{names}}`. */
+    var time = ""
+
+    fun timeFor(ctx: Ctx): Int = ctx.sub(time).trim().toIntOrNull()?.coerceIn(100, 5000) ?: 1300
+
     /**
      * `button=`: "cycle" (default) goes to the next mode on a tap, "dropdown" lists the modes on a tap, "hybrid" goes
      * to the next on a tap and lists them when held.
@@ -124,7 +129,7 @@ class Spread(val whenExpr: String, val shared: List<String>, mainLabel: String, 
         val names = mode.cards?.map { it.lowercase() }
         val shown = cards.filter { it.isMain || names == null || it.label.lowercase() in names }
         if (shown.size == cards.size && mode.showMain) return this
-        return trimmed.getOrPut(mode.label) { Spread(whenExpr, shared, main.label, shown, mode.showMain).also { it.animate = animate } }
+        return trimmed.getOrPut(mode.label) { Spread(whenExpr, shared, main.label, shown, mode.showMain).also { it.animate = animate; it.time = time } }
     }
 
     fun cardAt(x: Int, y: Int): Card? = cards.firstOrNull { it.x == x && it.y == y }

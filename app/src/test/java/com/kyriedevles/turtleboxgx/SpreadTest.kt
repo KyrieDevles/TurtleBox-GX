@@ -178,4 +178,14 @@ class SpreadTest {
         values.remove(Spread.MODE_KEY)
         assertEquals("Tree", values["cardname"])
     }
+
+    @Test
+    fun aSpreadSaysHowItsCardsComeTogether() {
+        val t = """<template name="t"><spread time="2000"><card at="1,0"/></spread></template>"""
+        val l = LayoutParser.parse(Templates.apply(base, Templates.Info("t", "T", t)).xml)
+        val s = l.spreadFor(Ctx(l, emptyMap()))!!
+        assertEquals(true, s.animate)
+        assertEquals(2000, s.timeFor(Ctx(l, emptyMap())))
+        assertEquals(1300, layout().spreadFor(Ctx(l, mapOf("max" to "on")))!!.timeFor(Ctx(l, emptyMap())))
+    }
 }

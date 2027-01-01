@@ -3919,7 +3919,7 @@ class MainActivity : Activity() {
                         if (now != gathered) {
                             gathered = now
                             val s = joined
-                            if (s != null && s.animate && cells.size > 1) cardView.gather(cells, s.cols, s.rows) else cardView.endGather()
+                            if (s != null && s.animate && cells.size > 1) cardView.gather(cells, s.cols, s.rows, s.timeFor(Ctx(l, st.values))) else cardView.endGather()
                         }
                     }
                     spreadHits = cardHits
