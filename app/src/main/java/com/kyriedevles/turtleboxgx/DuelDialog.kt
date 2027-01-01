@@ -69,20 +69,74 @@ class DuelDialog(private val activity: Activity, private val deck: Deck, private
         field = DuelView(activity, duel, store)
         field.onChanged = { refreshTools() }
         field.onPile = { pile(it) }
-        field.onLook = { look(it) }
+        field.onDeckDrop = { toDeck(it) }
         root.addView(field, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         tools = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; minimumHeight = dp(52) }
         root.addView(tools)
         root.addView(
             row(
                 button("Draw", true) { duel.draw(); field.select(0) },
-                button("Shuffle") { duel.shuffle(); toast("Deck shuffled") },
+                button("Shuffle") { shuffle() },
                 button("Search") { pile(Duel.DECK) },
                 button("Token") { if (!duel.token()) toast("No free Monster Zone") else field.select(0) },
                 button("Dice / coin") { chance() },
+                button("More") { shortcuts() },
             ),
         )
         refreshTools()
+        field.post { field.animateShuffle() }
+    }
+
+    private fun shuffle() {
+        duel.shuffle()
+        field.select(0)
+        field.animateShuffle()
+    }
+
+    private fun toDeck(c: DuelCard) {
+        ThemedBuilder(activity).setTitle("Put ${c.name}…")
+            .setItems(arrayOf("On top of the deck", "On the bottom of the deck", "Into the deck and shuffle")) { _, i ->
+                duel.move(c.uid, Duel.DECK, bottom = i == 1)
+                if (i == 2) shuffle() else field.select(0)
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun shortcuts() {
+        val items = arrayOf("Send top card to GY", "Pot of Avarice", "Pot of Desires", "Pot of Duality", "Pot of Extravagance (3)", "Pot of Extravagance (6)")
+        ThemedBuilder(activity).setTitle("Shortcuts")
+            .setItems(items) { _, i ->
+                when (i) {
+                    0 -> { duel.mill(); field.select(0) }
+                    1 -> avarice()
+                    2 -> if (duel.desires()) field.select(0) else toast("The deck needs 12 cards")
+                    3 -> duality()
+                    else -> if (duel.extravagance(if (i == 4) 3 else 6)) field.select(0) else toast("Not enough cards")
+                }
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun avarice() {
+        val list = duel.inZone(Duel.GY).asReversed()
+        if (list.size < 5) return toast("The GY needs 5 monsters")
+        val picked = BooleanArray(list.size)
+        ThemedBuilder(activity).setTitle("Pick 5 monsters")
+            .setMultiChoiceItems(list.map { it.name }.toTypedArray(), picked) { _, i, on -> picked[i] = on }
+            .setPositiveButton("Shuffle back") { _, _ ->
+                if (duel.avarice(list.filterIndexed { i, _ -> picked[i] }.map { it.uid })) {
+                    field.select(0)
+                    field.animateShuffle()
+                } else toast("Pick exactly 5")
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun duality() {
+        val top = duel.inZone(Duel.DECK).takeLast(3).asReversed()
+        if (top.isEmpty()) return toast("Deck is empty")
+        ThemedBuilder(activity).setTitle("Add one to your hand")
+            .setItems(top.map { it.name }.toTypedArray()) { _, i ->
+                duel.move(top[i].uid, Duel.HAND)
+                shuffle()
+            }.setNegativeButton("Cancel", null).show()
     }
 
     /** The buttons for the selected card; an empty strip of the same height otherwise, so the field does not jump. */
@@ -91,7 +145,7 @@ class DuelDialog(private val activity: Activity, private val deck: Deck, private
         val c = duel.card(field.selected)
         if (c == null) {
             tools.addView(TextView(activity).apply {
-                text = "Drag a card to a zone, or tap it then tap a zone. Hold to look."
+                text = "Hold and drag to move. Tap a card on the field to change its position."
                 textSize = 12f
                 setTextColor(Theme.label)
                 gravity = Gravity.CENTER
@@ -100,11 +154,9 @@ class DuelDialog(private val activity: Activity, private val deck: Deck, private
         }
         fun done() = field.select(c.uid)
         val list = ArrayList<View>()
-        if (c.zone != Duel.HAND) list.add(button(if (c.def) "Attack" else "Defense") { c.def = !c.def; done() })
-        list.add(button("Flip") { c.down = !c.down; done() })
+        list.add(button("View") { look(c) })
         if (c.back.isNotEmpty()) list.add(button("Other side") { c.otherSide = !c.otherSide; done() })
         if (c.zone != Duel.HAND) list.add(button("Counter") { counters(c) })
-        if (c.zone != Duel.HAND) list.add(button("Hand") { duel.move(c.uid, Duel.HAND); field.select(0) })
         list.add(button("GY") { duel.move(c.uid, Duel.GY); field.select(0) })
         list.add(button("More") { more(c) })
         tools.addView(row(*list.toTypedArray()))
@@ -112,11 +164,12 @@ class DuelDialog(private val activity: Activity, private val deck: Deck, private
 
     private fun more(c: DuelCard) {
         val items = arrayListOf("Banish" to { duel.move(c.uid, Duel.BANISHED) })
+        items.add("Banish face-down" to { duel.move(c.uid, Duel.BANISHED); c.down = true })
         if (c.fromExtra) items.add("Return to Extra Deck" to { duel.move(c.uid, Duel.EXTRA) })
         else if (!c.token) {
             items.add("Top of deck" to { duel.move(c.uid, Duel.DECK) })
             items.add("Bottom of deck" to { duel.move(c.uid, Duel.DECK, bottom = true) })
-            items.add("Shuffle into deck" to { duel.move(c.uid, Duel.DECK); duel.shuffle() })
+            items.add("Shuffle into deck" to { duel.move(c.uid, Duel.DECK); shuffle() })
         }
         ThemedBuilder(activity).setTitle(c.name)
             .setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second(); field.select(0) }
@@ -140,15 +193,14 @@ class DuelDialog(private val activity: Activity, private val deck: Deck, private
             .setItems(list.map { it.name }.toTypedArray()) { _, i ->
                 val c = list[i]
                 ThemedBuilder(activity).setTitle(c.name)
-                    .setItems(arrayOf("Add to hand", "Select it (then tap a zone)", "Look")) { _, a ->
+                    .setItems(arrayOf("Add to hand", "Send to GY", "Banish", "Look")) { _, a ->
                         when (a) {
                             0 -> {
                                 duel.move(c.uid, Duel.HAND)
-                                if (zone == Duel.DECK) duel.shuffle()
-                                field.select(0)
+                                if (zone == Duel.DECK) shuffle() else field.select(0)
                             }
-                            // The selected card goes to the top of its pile, where it shows with its ring.
-                            1 -> { duel.move(c.uid, zone); field.select(c.uid) }
+                            1 -> { duel.move(c.uid, Duel.GY); field.select(0) }
+                            2 -> { duel.move(c.uid, Duel.BANISHED); field.select(0) }
                             else -> look(c)
                         }
                     }.setNegativeButton("Cancel", null).show()

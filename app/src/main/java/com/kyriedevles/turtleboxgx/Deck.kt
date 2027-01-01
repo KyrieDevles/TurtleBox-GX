@@ -105,8 +105,68 @@ class Duel(deck: Deck, private val random: kotlin.random.Random = kotlin.random.
         cards.remove(c)
         if (c.token && (zone in PILES || zone == HAND)) return
         if (zone in PILES || zone == HAND) c.reset()
+        // Spell & Trap and Field Zones have no Defense Position.
+        if (!isMonsterZone(zone)) c.def = false
         c.zone = zone
         if (bottom) cards.add(0, c) else cards.add(c)
+    }
+
+    /**
+     * The next battle position of a card on the field: Attack, Defense, face-down Defense and round again; in the other
+     * zones face-up and face-down.
+     */
+    fun cycle(uid: Int) {
+        val c = card(uid) ?: return
+        when {
+            c.zone in PILES || c.zone == HAND -> return
+            !isMonsterZone(c.zone) -> c.down = !c.down
+            !c.def && !c.down -> c.def = true
+            c.def && !c.down -> c.down = true
+            else -> {
+                c.def = false
+                c.down = false
+            }
+        }
+    }
+
+    /** Sends the top card of the deck to the GY. */
+    fun mill() {
+        top(DECK)?.let { move(it.uid, GY) }
+    }
+
+    /** Pot of Desires: banish the top 10 face-down, draw 2. False when the deck is too small. */
+    fun desires(): Boolean {
+        if (inZone(DECK).size < 12) return false
+        repeat(10) {
+            val c = top(DECK)!!
+            move(c.uid, BANISHED)
+            c.down = true
+        }
+        repeat(2) { draw() }
+        return true
+    }
+
+    /** Pot of Extravagance: banish [count] (3 or 6) random Extra Deck cards face-down, draw 1 for each 3. */
+    fun extravagance(count: Int): Boolean {
+        if (inZone(EXTRA).size < count || inZone(DECK).size < count / 3) return false
+        inZone(EXTRA).shuffled(random).take(count).forEach {
+            move(it.uid, BANISHED)
+            it.down = true
+        }
+        repeat(count / 3) { draw() }
+        return true
+    }
+
+    /** Pot of Avarice: shuffle these 5 back (Extra Deck monsters go back there), then draw 2. */
+    fun avarice(uids: List<Int>): Boolean {
+        if (uids.size != 5) return false
+        for (uid in uids) {
+            val c = card(uid) ?: continue
+            move(uid, if (c.fromExtra) EXTRA else DECK)
+        }
+        shuffle()
+        repeat(2) { draw() }
+        return true
     }
 
     /** A token in the first free monster zone; false when all five are taken. */
@@ -127,5 +187,10 @@ class Duel(deck: Deck, private val random: kotlin.random.Random = kotlin.random.
         val MONSTERS = (1..5).map { "m$it" }
         val SPELLS = (1..5).map { "s$it" }
         val PILES = setOf(DECK, EXTRA, GY, BANISHED)
+
+        /** The other side of the mat: its zones carry this prefix. */
+        const val OPPONENT = "o:"
+
+        fun isMonsterZone(zone: String): Boolean = zone.removePrefix(OPPONENT).let { it in MONSTERS || it in EMZ }
     }
 }

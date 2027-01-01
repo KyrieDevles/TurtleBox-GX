@@ -50,6 +50,32 @@ class DeckTest {
         assertEquals(false, g.token())
     }
 
+    @Test fun tapCyclesPositions() {
+        val g = Duel(deck(), kotlin.random.Random(1))
+        val c = g.draw()!!
+        g.move(c.uid, "m1")
+        val seen = (1..3).map { g.cycle(c.uid); c.def to c.down }
+        assertEquals(listOf(true to false, true to true, false to false), seen)
+        g.cycle(c.uid)
+        g.move(c.uid, "s1")
+        assertEquals(false, c.def)
+        g.cycle(c.uid)
+        assertEquals(true, c.down)
+    }
+
+    @Test fun potShortcuts() {
+        val d = Deck("d", mutableListOf(DeckEntry(1, "A", Deck.MAIN, "Monster", 20, "a"), DeckEntry(2, "X", Deck.EXTRA, "Monster", 6, "x")))
+        val g = Duel(d, kotlin.random.Random(1))
+        assertTrue(g.desires())
+        assertEquals(10, g.inZone(Duel.BANISHED).size)
+        assertTrue(g.extravagance(6))
+        assertEquals(4, g.inZone(Duel.HAND).size)
+        repeat(5) { g.mill() }
+        assertTrue(g.avarice(g.inZone(Duel.GY).map { it.uid }))
+        assertEquals(0, g.inZone(Duel.GY).size)
+        assertEquals(6, g.inZone(Duel.HAND).size)
+    }
+
     @Test fun canGoToTheBottom() {
         val g = Duel(deck(), kotlin.random.Random(1))
         val c = g.draw()!!

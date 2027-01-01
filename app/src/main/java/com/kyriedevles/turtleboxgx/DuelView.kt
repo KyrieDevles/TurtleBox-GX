@@ -1,24 +1,30 @@
 package com.kyriedevles.turtleboxgx
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.RectF
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 
-/** The test field and hand, drawn by hand so cards can be dragged between zones. */
+/**
+ * The test mat and hand, drawn by hand so cards can be dragged between zones. The mat follows a two-player playmat:
+ * seven columns a card's height apart (so a Defense Position card fits without shrinking), five rows, the other side
+ * turned round. Every card is drawn at one size.
+ */
 class DuelView(context: Context, private val duel: Duel, private val store: DeckStore) : View(context) {
     /** The selected card's uid, or 0. */
     var selected = 0
         private set
     var onChanged: () -> Unit = {}
     var onPile: (String) -> Unit = {}
-    var onLook: (DuelCard) -> Unit = {}
+    /** A card was dropped on the deck: ask where in it. */
+    var onDeckDrop: (DuelCard) -> Unit = {}
 
     fun select(uid: Int) {
         selected = uid
@@ -26,16 +32,18 @@ class DuelView(context: Context, private val duel: Duel, private val store: Deck
         invalidate()
     }
 
+    private class Zone(val name: String, val label: String, val color: Int, val cx: Float, val cy: Float, val turned: Boolean, val usable: Boolean)
+
     private val density = resources.displayMetrics.density
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
-    private val zones = LinkedHashMap<String, RectF>()
+    private val zones = ArrayList<Zone>()
     private val handRects = ArrayList<Pair<Int, RectF>>()
-    private val handArea = RectF()
+    private var handTop = 0f
     private var cardW = 0f
     private var cardH = 0f
+    private var pitchX = 0f
+    private var pitchY = 0f
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val dash = DashPathEffect(floatArrayOf(5 * density, 4 * density), 0f)
-    private val labels = mapOf("emz1" to "EX MZ", "emz2" to "EX MZ", Duel.BANISHED to "BAN", Duel.FIELD to "FIELD", Duel.GY to "GY", Duel.EXTRA to "EXTRA", Duel.DECK to "DECK")
 
     private var downX = 0f
     private var downY = 0f
@@ -43,141 +51,240 @@ class DuelView(context: Context, private val duel: Duel, private val store: Deck
     private var y = 0f
     private var held: DuelCard? = null
     private var dragging = false
-    private var longDone = false
-    private val longPress = Runnable {
-        val c = held
-        if (c != null && !dragging) {
-            longDone = true
-            onLook(c)
+    private var moved = false
+
+    /** Holding still picks the card up; moving straight away does too. */
+    private val pickUp = Runnable {
+        if (held != null && !dragging) {
+            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            startDrag()
         }
+    }
+
+    private var shuffle = 1f
+    private var animator: ValueAnimator? = null
+
+    fun animateShuffle() {
+        animator?.cancel()
+        animator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 800
+            addUpdateListener {
+                shuffle = it.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        animator?.cancel()
+        removeCallbacks(pickUp)
+        super.onDetachedFromWindow()
     }
 
     private fun layoutZones() {
         zones.clear()
-        val gap = 3 * density
-        val cell = (width - gap * 8) / 7f
-        // Three field rows and a taller hand row must fit the height.
-        cardW = minOf(cell, (height - gap * 8) / (3 * 1.46f + 1.75f + 0.25f) )
-        cardH = cardW * 1.46f
-        val left = (width - (cardW * 7 + gap * 6)) / 2f
-        val handH = cardH * 1.2f
-        val top = maxOf(gap, (height - handH - 12 * density - (cardH * 3 + gap * 2)) / 2f)
-        val rows = listOf(
-            listOf("", "", Duel.EMZ[0], "", Duel.EMZ[1], "", Duel.BANISHED),
-            listOf(Duel.FIELD) + Duel.MONSTERS + Duel.GY,
-            listOf(Duel.EXTRA) + Duel.SPELLS + Duel.DECK,
-        )
-        rows.forEachIndexed { r, names ->
-            names.forEachIndexed { i, name ->
-                if (name.isNotEmpty()) {
-                    val l = left + i * (cardW + gap)
-                    val t = top + r * (cardH + gap)
-                    zones[name] = RectF(l, t, l + cardW, t + cardH)
-                }
-            }
+        // Proportions of the playmat: card 200 x 292, columns 294 apart, rows 321 apart.
+        val gap = 4 * density
+        cardH = minOf((width - 2 * gap) / 7.03f, (height - 3 * gap) / (5.4f + 1.25f))
+        cardW = cardH / 1.46f
+        pitchX = cardH * 1.005f
+        pitchY = cardH * 1.1f
+        handTop = height - cardH - 2 * gap
+        val left = width / 2f - 3 * pitchX
+        val top = maxOf(cardH / 2f + gap, (handTop - cardH * 5.4f) / 2f + cardH / 2f)
+        fun add(name: String, label: String, color: Int, col: Int, row: Int, usable: Boolean = true) {
+            val turned = name.startsWith(Duel.OPPONENT)
+            zones.add(Zone(name, label, color, left + col * pitchX, top + row * pitchY, turned, usable))
         }
-        handArea.set(0f, height - handH - 6 * density, width.toFloat(), height.toFloat())
+        val o = Duel.OPPONENT
+        // The other side, seen from across the table. Its piles are only there for the picture.
+        add(o + Duel.DECK, "DECK", DECK_COLOR, 0, 0, false)
+        add(o + Duel.EXTRA, "EXTRA", EXTRA_COLOR, 6, 0, false)
+        add(o + Duel.GY, "GY", PILE_COLOR, 0, 1, false)
+        add(o + Duel.BANISHED, "BANISHED", PILE_COLOR, 0, 2, false)
+        add(o + Duel.FIELD, "FIELD", FIELD_COLOR, 6, 1)
+        for (i in 0..4) {
+            val spell = when (i) { 0 -> PEND_RED; 4 -> PEND_BLUE; else -> SPELL_COLOR }
+            add(o + Duel.SPELLS[4 - i], if (i == 0 || i == 4) "PEND S/T" else "S/T", spell, i + 1, 0)
+            add(o + Duel.MONSTERS[4 - i], "MONSTER", MONSTER_COLOR, i + 1, 1)
+        }
+        add(Duel.EMZ[0], "EX MONSTER", EMZ_COLOR, 2, 2)
+        add(Duel.EMZ[1], "EX MONSTER", EMZ_COLOR, 4, 2)
+        add(Duel.BANISHED, "BANISHED", PILE_COLOR, 6, 2)
+        add(Duel.FIELD, "FIELD", FIELD_COLOR, 0, 3)
+        add(Duel.GY, "GY", PILE_COLOR, 6, 3)
+        add(Duel.EXTRA, "EXTRA", EXTRA_COLOR, 0, 4)
+        add(Duel.DECK, "DECK", DECK_COLOR, 6, 4)
+        for (i in 0..4) {
+            val spell = when (i) { 0 -> PEND_BLUE; 4 -> PEND_RED; else -> SPELL_COLOR }
+            add(Duel.MONSTERS[i], "MONSTER", MONSTER_COLOR, i + 1, 3)
+            add(Duel.SPELLS[i], if (i == 0 || i == 4) "PEND S/T" else "S/T", spell, i + 1, 4)
+        }
+
         handRects.clear()
         val hand = duel.inZone(Duel.HAND)
         if (hand.isEmpty()) return
-        val hw = cardW * 1.2f
-        val step = if (hand.size == 1) 0f else minOf(hw + gap, (width - 2 * gap - hw) / (hand.size - 1))
-        val start = (width - (hw + step * (hand.size - 1))) / 2f
+        val step = if (hand.size == 1) 0f else minOf(cardW + gap, (width - 2 * gap - cardW) / (hand.size - 1))
+        val start = (width - (cardW + step * (hand.size - 1))) / 2f
         hand.forEachIndexed { i, c ->
             val l = start + i * step
-            handRects.add(c.uid to RectF(l, handArea.top + 3 * density, l + hw, handArea.top + 3 * density + handH))
+            handRects.add(c.uid to RectF(l, handTop + gap, l + cardW, handTop + gap + cardH))
         }
     }
+
+    private fun cardRect(cx: Float, cy: Float) = RectF(cx - cardW / 2, cy - cardH / 2, cx + cardW / 2, cy + cardH / 2)
 
     override fun onDraw(canvas: Canvas) {
         layoutZones()
         paint.style = Paint.Style.FILL
         paint.color = Theme.plane
-        canvas.drawRect(handArea, paint)
+        canvas.drawRect(0f, handTop, width.toFloat(), height.toFloat(), paint)
         paint.color = Theme.hot
-        canvas.drawRect(0f, handArea.top, width.toFloat(), handArea.top + 2 * density, paint)
-        for ((name, r) in zones) {
-            paint.style = Paint.Style.FILL
-            paint.color = Theme.plane
-            canvas.drawRect(r, paint)
-            paint.style = Paint.Style.STROKE
-            paint.strokeWidth = density
-            paint.color = if (selected != 0 || dragging) Theme.pink else Color.parseColor("#55555c")
-            paint.pathEffect = dash
-            canvas.drawRect(r, paint)
-            paint.pathEffect = null
-            val list = duel.inZone(name).filter { !(dragging && it.uid == held?.uid) }
+        canvas.drawRect(0f, handTop, width.toFloat(), handTop + 2 * density, paint)
+        val target = if (dragging) zoneAt(x, dragY()) else null
+        for (z in zones) drawZone(canvas, z, target == z.name)
+        for (z in zones) {
+            if (!z.usable) continue
+            val list = duel.inZone(z.name).filter { !(dragging && it.uid == held?.uid) }
             val top = list.lastOrNull()
-            if (top != null) {
-                // The deck and Extra Deck show their backs.
-                drawCard(canvas, top, r, facedown = name == Duel.DECK || name == Duel.EXTRA || top.down, ring = top.uid == selected)
+            if (z.name == Duel.DECK && shuffle < 1f) drawShuffle(canvas, z)
+            else if (top != null) {
+                drawCard(
+                    canvas, top, z.cx, z.cy,
+                    facedown = z.name == Duel.DECK || z.name == Duel.EXTRA || top.down,
+                    // Banished cards lie sideways on the mat.
+                    angle = (if (z.turned) 180f else 0f) + (if (top.def || z.name == Duel.BANISHED) -90f else 0f),
+                    ring = top.uid == selected,
+                )
             }
-            if (name in Duel.PILES) text(canvas, "${labels[name]} ${list.size}", r.centerX(), r.bottom - 4 * density, 9f, true)
-            else if (top == null) labels[name]?.let { text(canvas, it, r.centerX(), r.centerY(), 9f, false) }
+            if (z.name in Duel.PILES) text(canvas, list.size.toString(), z.cx, z.cy + (if (z.name == Duel.BANISHED) cardW else cardH) / 2 - 3 * density, 11f)
         }
         for ((uid, r) in handRects) {
             if (dragging && uid == held?.uid) continue
             val c = duel.card(uid) ?: continue
-            drawCard(canvas, c, r, facedown = false, ring = uid == selected)
+            drawCard(canvas, c, r.centerX(), r.centerY(), facedown = false, angle = 0f, ring = uid == selected)
         }
         val c = held
         if (dragging && c != null) {
-            val w = cardW * 1.3f
-            val h = cardH * 1.3f
-            drawCard(canvas, c, RectF(x - w / 2, y - h * 0.75f, x + w / 2, y + h * 0.25f), facedown = c.down, ring = true)
+            drawCard(canvas, c, x, dragY(), facedown = c.down || c.zone == Duel.DECK, angle = if (c.def) -90f else 0f, ring = true)
         }
     }
 
-    private fun drawCard(canvas: Canvas, c: DuelCard, r: RectF, facedown: Boolean, ring: Boolean) {
+    /** The dragged card sits a little above the finger, and lands where it is drawn. */
+    private fun dragY() = y - cardH * 0.45f
+
+    private fun drawZone(canvas: Canvas, z: Zone, target: Boolean) {
         canvas.save()
-        if (c.def) {
-            // Turned sideways, shrunk a little so it stays near its zone.
-            canvas.rotate(-90f, r.centerX(), r.centerY())
-            canvas.scale(0.85f, 0.85f, r.centerX(), r.centerY())
-        }
+        if (z.turned) canvas.rotate(180f, z.cx, z.cy)
+        val sideways = z.name.removePrefix(Duel.OPPONENT) == Duel.BANISHED
+        val r = if (sideways) RectF(z.cx - cardH / 2, z.cy - cardW / 2, z.cx + cardH / 2, z.cy + cardW / 2) else cardRect(z.cx, z.cy)
         paint.style = Paint.Style.FILL
-        val bmp: Bitmap? = if (facedown || c.token) null else store.picture(if (c.otherSide && c.back.isNotEmpty()) c.back else c.file)
-        if (bmp != null) canvas.drawBitmap(bmp, null, r, paint)
-        else {
-            paint.color = if (facedown) Color.parseColor("#6b3f20") else Color.parseColor("#8a8a92")
-            canvas.drawRect(r, paint)
-            if (facedown) {
-                paint.color = Color.parseColor("#2e1a0d")
-                canvas.drawOval(RectF(r.left + r.width() * 0.2f, r.top + r.height() * 0.28f, r.right - r.width() * 0.2f, r.bottom - r.height() * 0.28f), paint)
-            } else text(canvas, c.name, r.centerX(), r.centerY(), 9f, true)
-        }
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = if (ring) 2.5f * density else density
-        paint.color = if (ring) Color.WHITE else Theme.ground
+        paint.color = z.color
+        paint.alpha = 90
         canvas.drawRect(r, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 1.5f * density
+        paint.color = z.color
+        canvas.drawRect(r, paint)
+        // Monster Zones also have the wide box a sideways card lies in.
+        if (Duel.isMonsterZone(z.name)) {
+            paint.strokeWidth = density
+            paint.color = LINE_COLOR
+            canvas.drawRect(z.cx - pitchX / 2 + density, z.cy - cardW / 2, z.cx + pitchX / 2 - density, z.cy + cardW / 2, paint)
+        }
+        if (target) {
+            paint.strokeWidth = 3 * density
+            paint.color = Color.WHITE
+            canvas.drawRect(r, paint)
+        }
+        text(canvas, z.label, z.cx, r.bottom - 2 * density, if (z.label.length > 7) 5.5f else 7f)
+        canvas.restore()
+    }
+
+    /** The deck's cards fanning out to both sides and back in. */
+    private fun drawShuffle(canvas: Canvas, z: Zone) {
+        val swing = Math.sin(shuffle * Math.PI).toFloat()
+        for (i in 0..5) {
+            val side = if (i % 2 == 0) -1f else 1f
+            val wave = Math.abs(Math.sin(shuffle * Math.PI * 4 + i * 0.5)).toFloat()
+            drawBack(canvas, cardRect(z.cx + side * wave * swing * cardW * 0.7f, z.cy - i * density))
+        }
+    }
+
+    private fun drawBack(canvas: Canvas, r: RectF) {
+        paint.style = Paint.Style.FILL
+        paint.color = Color.parseColor("#6b3f20")
+        canvas.drawRect(r, paint)
+        paint.color = Color.parseColor("#2e1a0d")
+        canvas.drawOval(RectF(r.left + r.width() * 0.2f, r.top + r.height() * 0.28f, r.right - r.width() * 0.2f, r.bottom - r.height() * 0.28f), paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = density
+        paint.color = Color.parseColor("#c98a52")
+        canvas.drawRect(r, paint)
+    }
+
+    private fun drawCard(canvas: Canvas, c: DuelCard, cx: Float, cy: Float, facedown: Boolean, angle: Float, ring: Boolean) {
+        val r = cardRect(cx, cy)
+        canvas.save()
+        canvas.rotate(angle, cx, cy)
+        val bmp: Bitmap? = if (facedown || c.token) null else store.picture(if (c.otherSide && c.back.isNotEmpty()) c.back else c.file)
+        when {
+            facedown -> drawBack(canvas, r)
+            bmp != null -> {
+                paint.style = Paint.Style.FILL
+                paint.alpha = 255
+                canvas.drawBitmap(bmp, null, r, paint)
+            }
+            else -> {
+                paint.style = Paint.Style.FILL
+                paint.color = Color.parseColor("#8a8a92")
+                canvas.drawRect(r, paint)
+                text(canvas, c.name.take(9), cx, cy, 8f)
+            }
+        }
+        if (ring) {
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 2.5f * density
+            paint.color = Color.WHITE
+            canvas.drawRect(r, paint)
+        }
         canvas.restore()
         if (c.counters > 0) {
             paint.style = Paint.Style.FILL
             paint.color = Theme.crimson
-            canvas.drawCircle(r.right - 8 * density, r.top + 8 * density, 8 * density, paint)
-            text(canvas, c.counters.toString(), r.right - 8 * density, r.top + 11.5f * density, 10f, true)
+            canvas.drawCircle(r.right - 7 * density, r.top + 7 * density, 7 * density, paint)
+            text(canvas, c.counters.toString(), r.right - 7 * density, r.top + 10.5f * density, 9f)
         }
     }
 
-    private fun text(canvas: Canvas, s: String, cx: Float, baseline: Float, dp: Float, shadow: Boolean) {
+    private fun text(canvas: Canvas, s: String, cx: Float, baseline: Float, dp: Float) {
         paint.style = Paint.Style.FILL
         paint.textSize = dp * density
         paint.textAlign = Paint.Align.CENTER
-        paint.color = if (shadow) Color.WHITE else Theme.label
-        if (shadow) paint.setShadowLayer(3 * density, 0f, 0f, Color.BLACK)
+        paint.color = Color.WHITE
+        paint.setShadowLayer(3 * density, 0f, 0f, Color.BLACK)
         canvas.drawText(s, cx, baseline, paint)
         paint.clearShadowLayer()
     }
 
+    private fun zoneAt(px: Float, py: Float): String? = if (py >= handTop) Duel.HAND
+        else zones.firstOrNull { it.usable && Math.abs(px - it.cx) <= pitchX / 2 && Math.abs(py - it.cy) <= pitchY / 2 }?.name
+
     /** The card under a point: the hand's front-most first, then the top of a zone. */
     private fun cardAt(px: Float, py: Float): DuelCard? {
         handRects.lastOrNull { it.second.contains(px, py) }?.let { return duel.card(it.first) }
-        val zone = zones.entries.firstOrNull { it.value.contains(px, py) }?.key ?: return null
+        val zone = zoneAt(px, py)?.takeIf { it != Duel.HAND } ?: return null
         return duel.top(zone)
     }
 
-    private fun zoneAt(px: Float, py: Float): String? =
-        if (handArea.contains(px, py)) Duel.HAND else zones.entries.firstOrNull { it.value.contains(px, py) }?.key
+    private fun startDrag() {
+        dragging = true
+        removeCallbacks(pickUp)
+        selected = 0
+        onChanged()
+        invalidate()
+    }
 
     @Suppress("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
@@ -188,32 +295,31 @@ class DuelView(context: Context, private val duel: Duel, private val store: Deck
                 downX = x
                 downY = y
                 dragging = false
-                longDone = false
+                moved = false
                 held = cardAt(x, y)
-                if (held != null) postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
+                if (held != null) postDelayed(pickUp, ViewConfiguration.getLongPressTimeout().toLong())
             }
             MotionEvent.ACTION_MOVE -> {
-                if (!dragging && !longDone && held != null && Math.hypot((x - downX).toDouble(), (y - downY).toDouble()) > slop) {
-                    dragging = true
-                    removeCallbacks(longPress)
-                    selected = 0
-                    onChanged()
+                if (Math.hypot((x - downX).toDouble(), (y - downY).toDouble()) > slop) {
+                    moved = true
+                    if (!dragging && held != null) startDrag()
                 }
                 if (dragging) invalidate()
             }
             MotionEvent.ACTION_UP -> {
-                removeCallbacks(longPress)
+                removeCallbacks(pickUp)
                 val c = held
-                if (dragging && c != null) {
-                    dragging = false
-                    held = null
-                    zoneAt(x, y)?.let { duel.move(c.uid, it) }
-                    select(0)
-                } else if (!longDone) tap()
+                val wasDragging = dragging
+                dragging = false
                 held = null
+                if (wasDragging && c != null) {
+                    // Picked up and put straight down again: nothing happens.
+                    if (moved) drop(c)
+                    invalidate()
+                } else if (!moved) tap(c)
             }
             MotionEvent.ACTION_CANCEL -> {
-                removeCallbacks(longPress)
+                removeCallbacks(pickUp)
                 dragging = false
                 held = null
                 invalidate()
@@ -222,23 +328,45 @@ class DuelView(context: Context, private val duel: Duel, private val store: Deck
         return true
     }
 
-    private fun tap() {
-        val zone = zoneAt(x, y)
-        val c = held
-        val sel = duel.card(selected)
+    private fun drop(c: DuelCard) {
+        val zone = zoneAt(x, dragY()) ?: return
         when {
-            // With a card selected, a tap on another zone (or the hand's empty space) puts it there.
-            sel != null && zone != null && c?.uid != sel.uid && !(zone == Duel.HAND && c != null) -> {
-                duel.move(sel.uid, zone)
-                select(0)
-            }
+            zone == c.zone -> return
+            // A token leaves the game and an Extra Deck card goes home; others are asked about.
+            zone == Duel.DECK && !c.token -> if (c.fromExtra) duel.move(c.uid, Duel.EXTRA) else onDeckDrop(c)
+            else -> duel.move(c.uid, zone)
+        }
+        select(0)
+    }
+
+    private fun tap(c: DuelCard?) {
+        val zone = zoneAt(x, y)
+        when {
             zone == Duel.DECK -> {
                 duel.draw()
                 select(0)
             }
             zone != null && zone in Duel.PILES -> onPile(zone)
-            c != null -> select(if (selected == c.uid) 0 else c.uid)
-            else -> select(0)
+            c == null -> select(0)
+            // A card on the field changes position; a card in hand is only selected.
+            c.zone != Duel.HAND -> {
+                duel.cycle(c.uid)
+                select(c.uid)
+            }
+            else -> select(if (selected == c.uid) 0 else c.uid)
         }
+    }
+
+    private companion object {
+        val DECK_COLOR = Color.parseColor("#c8641e")
+        val EXTRA_COLOR = Color.parseColor("#9b6bb5")
+        val SPELL_COLOR = Color.parseColor("#1fa596")
+        val PEND_BLUE = Color.parseColor("#1e8fe0")
+        val PEND_RED = Color.parseColor("#e0336b")
+        val MONSTER_COLOR = Color.parseColor("#b07a50")
+        val EMZ_COLOR = Color.parseColor("#1c6fd0")
+        val FIELD_COLOR = Color.parseColor("#22c03c")
+        val PILE_COLOR = Color.parseColor("#9a9a9a")
+        val LINE_COLOR = Color.parseColor("#45b9ea")
     }
 }
