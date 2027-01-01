@@ -46,11 +46,11 @@ class DuelDialog(private val activity: Activity, private val deck: Deck, private
     private fun button(text: String, filled: Boolean = false, onClick: () -> Unit) = TextView(activity).apply {
         this.text = text
         gravity = Gravity.CENTER
-        textSize = 13f
+        textSize = 12f
         typeface = Typeface.DEFAULT_BOLD
         setTextColor(if (filled) Theme.onPink else Theme.text)
         background = if (filled) Theme.on(cut = dp(8).toFloat()) else Theme.off(cut = dp(8).toFloat())
-        setPadding(dp(8), 0, dp(8), 0)
+        setPadding(dp(2), 0, dp(2), 0)
         setOnClickListener { onClick() }
     }
 
@@ -79,7 +79,7 @@ class DuelDialog(private val activity: Activity, private val deck: Deck, private
                 button("Shuffle") { shuffle() },
                 button("Search") { pile(Duel.DECK) },
                 button("Token") { if (!duel.token()) toast("No free Monster Zone") else field.select(0) },
-                button("Dice / coin") { chance() },
+                button("Dice") { chance() },
                 button("More") { shortcuts() },
             ),
         )
