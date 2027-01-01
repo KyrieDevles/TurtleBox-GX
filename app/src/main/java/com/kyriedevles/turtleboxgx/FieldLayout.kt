@@ -33,24 +33,24 @@ class FieldLayout(
     fun files(): Set<String> = (images.map { it.src } + zones.map { it.src } + back).filter { it.isNotEmpty() }.toSet()
 
     /** The upright arrangement and, when the file has one, the sideways one. [notes] says what was skipped. */
-    class Set(val upright: FieldLayout, val landscape: FieldLayout?, val notes: List<String>) {
+    class Arrangement(val upright: FieldLayout, val landscape: FieldLayout?, val notes: List<String>) {
         fun forScreen(land: Boolean): FieldLayout = if (land) landscape ?: upright else upright
         fun files() = upright.files() + (landscape?.files() ?: emptySet())
     }
 
     companion object {
-        val IDS: kotlin.collections.Set<String> = (listOf(Duel.DECK, Duel.EXTRA, Duel.GY, Duel.BANISHED, Duel.FIELD) + Duel.EMZ + Duel.MONSTERS + Duel.SPELLS)
+        val IDS: Set<String> = (listOf(Duel.DECK, Duel.EXTRA, Duel.GY, Duel.BANISHED, Duel.FIELD) + Duel.EMZ + Duel.MONSTERS + Duel.SPELLS)
             .flatMap { listOf(it, Duel.OPPONENT + it) }.toSet()
 
         /** Throws with a readable message when the file cannot be used. */
-        fun parse(xml: String): Set {
+        fun parse(xml: String): Arrangement {
             val root = MiniXml.parse(xml)
             val fields = if (root.tagName == "field") listOf(root) else root.kids().filter { it.tagName == "field" }
             require(fields.isNotEmpty()) { "there is no <field>" }
             val notes = ArrayList<String>()
             val land = fields.firstOrNull { it.getAttribute("orientation") == "landscape" }
             val upright = fields.firstOrNull { it !== land } ?: fields.first()
-            return Set(read(upright, notes), land?.takeIf { it !== upright }?.let { read(it, notes) }, notes)
+            return Arrangement(read(upright, notes), land?.takeIf { it !== upright }?.let { read(it, notes) }, notes)
         }
 
         private fun XElement.number(name: String, default: Float?): Float {

@@ -7,7 +7,7 @@ import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 
 /** `field.xml` and its pictures from the TurtleBox folder, or the built-in field. Reads files: call off the main thread. */
-class FieldFiles private constructor(val set: FieldLayout.Set, private val pictures: Map<String, Bitmap>, val problem: String?) {
+class FieldFiles private constructor(val set: FieldLayout.Arrangement, private val pictures: Map<String, Bitmap>, val problem: String?) {
     fun picture(name: String): Bitmap? = pictures[name]
 
     companion object {
