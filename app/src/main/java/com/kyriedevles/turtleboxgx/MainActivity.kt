@@ -742,8 +742,9 @@ class MainActivity : Activity() {
 
     /** The app's text ignores the phone's font size setting: sizes stay as designed (fontScale fixed at 1). */
     override fun attachBaseContext(base: android.content.Context) {
-        val c = android.content.res.Configuration(base.resources.configuration)
-        c.fontScale = 1f
+        // Override the font size only. A copy of the whole configuration would also pin the orientation and screen size,
+        // and the app would go on thinking the phone is upright after it is turned.
+        val c = android.content.res.Configuration().apply { fontScale = 1f }
         super.attachBaseContext(base.createConfigurationContext(c))
     }
 
