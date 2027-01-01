@@ -159,15 +159,11 @@ class DuelView(context: Context, private val duel: Duel, private val store: Deck
             if (!z.usable) continue
             val list = duel.inZone(z.name).filter { !(dragging && it.uid == held?.uid) }
             val top = list.lastOrNull()
-            val browsable = z.name == Duel.GY || z.name == Duel.BANISHED
             if (z.name == Duel.DECK && shuffle < 1f) drawShuffle(canvas, z)
             else if (z.name in Duel.PILES) top?.let { drawInZone(canvas, z, it) }
             // A stack on the field: the cards lie exactly on each other, each in its own position.
             else list.forEach { drawInZone(canvas, z, it) }
             if (z.name == Duel.DECK || z.name == Duel.EXTRA) text(canvas, list.size.toString(), z.cx, z.cy + cardH / 2 - 3 * density, 11f)
-            // The number on the card: the cards in the GY or banished, or the overlays under a card on the field.
-            else if (browsable && list.isNotEmpty()) badge(canvas, z, list.size)
-            else if (!browsable && list.size > 1) badge(canvas, z, list.size - 1)
         }
         for ((uid, r) in handRects) {
             if (dragging && uid == held?.uid) continue
@@ -188,19 +184,6 @@ class DuelView(context: Context, private val duel: Duel, private val store: Deck
             angle = (if (z.turned) 180f else 0f) + (if (c.def || z.name == Duel.BANISHED) -90f else 0f),
             ring = c.uid == selected,
         )
-    }
-
-    private fun badge(canvas: Canvas, z: Zone, n: Int) {
-        val cx = z.cx + cardW / 2 - 6 * density
-        val cy = z.cy + cardH / 2 - 7 * density
-        paint.style = Paint.Style.FILL
-        paint.color = Color.parseColor("#e6121214")
-        canvas.drawCircle(cx, cy, 8 * density, paint)
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = density
-        paint.color = Color.WHITE
-        canvas.drawCircle(cx, cy, 8 * density, paint)
-        text(canvas, n.toString(), cx, cy + 3.5f * density, 10f)
     }
 
     /** The dragged card sits a little above the finger, and lands where it is drawn. */
