@@ -8,7 +8,7 @@ package com.kyriedevles.turtleboxgx
  *
  * `<mode label="…" cards="…">` entries add a button that cycles which extra cards are shown.
  */
-class Spread(val whenExpr: String, val shared: List<String>, mainLabel: String, extra: List<Card>, showMain: Boolean = true, val flip: Flip? = null) {
+class Spread(val whenExpr: String, val shared: List<String>, mainLabel: String, extra: List<Card>, showMain: Boolean = true, val flip: Flip? = null, val flat: Boolean = false) {
     /** One card: [x] and [y] count cards right and down from the main one. */
     class Card(val x: Int, val y: Int, val label: String, val isBack: Boolean = false) {
         /** `<default name value>` inside `<card>`: what this card shows while it has no value of its own. */
@@ -76,11 +76,14 @@ class Spread(val whenExpr: String, val shared: List<String>, mainLabel: String, 
         .let { if (showMain || it.isEmpty()) listOf(main) + it else it }
         .sortedWith(compareBy<Card> { it.y }.thenBy { it.x })
 
+    /** A `<flip>` showing one side at a time; [flat] is the same card with both sides laid out like a spread. */
+    val stacked: Boolean = flip != null && !flat
+
     // The two sides of a flip card lie on top of each other, so its picture is one card.
-    val minX = if (flip != null) 0 else cards.minOf { it.x }
-    val maxX = if (flip != null) 0 else cards.maxOf { it.x }
-    val minY = if (flip != null) 0 else cards.minOf { it.y }
-    val maxY = if (flip != null) 0 else cards.maxOf { it.y }
+    val minX = if (stacked) 0 else cards.minOf { it.x }
+    val maxX = if (stacked) 0 else cards.maxOf { it.x }
+    val minY = if (stacked) 0 else cards.minOf { it.y }
+    val maxY = if (stacked) 0 else cards.maxOf { it.y }
 
     /** The picture's size in cards. */
     val cols = maxX - minX + 1
@@ -97,11 +100,23 @@ class Spread(val whenExpr: String, val shared: List<String>, mainLabel: String, 
 
     private val trimmed = HashMap<String, Spread>()
 
+    /** A flip's two sides next to each other: the back moves beside the front and keeps its own settings. */
+    private val sideBySide: Spread by lazy {
+        val backs = cards.filter { it.isBack }.map { old ->
+            Card(1, 0, old.label, isBack = true).also {
+                it.copiesMain = old.copiesMain
+                it.defaults.putAll(old.defaults)
+            }
+        }
+        Spread(whenExpr, shared, main.label, backs, flip = flip, flat = true)
+    }
+
     /**
      * This spread with only the cards of the current mode. A mode with no extra cards still gives a spread (of the main
      * card alone), so shared artwork keeps covering its box without stretching.
      */
     fun inMode(stored: String?): Spread {
+        if (flip != null) return if (stored == FLAT) sideBySide else this
         val mode = modeFor(stored) ?: return this
         val names = mode.cards?.map { it.lowercase() }
         val shown = cards.filter { it.isMain || names == null || it.label.lowercase() in names }
@@ -161,6 +176,9 @@ class Spread(val whenExpr: String, val shared: List<String>, mainLabel: String, 
     companion object {
         /** The card value holding the chosen `<mode>`'s label. */
         const val MODE_KEY = "spreadmode"
+
+        /** [MODE_KEY]'s value while a flip card shows both sides. */
+        const val FLAT = "flat"
 
         private val textLayerKey = Regex("_tl[0-9a-z]+$")
     }

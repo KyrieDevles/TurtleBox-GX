@@ -18,7 +18,8 @@ object SpreadDraw {
             it.spread = spread
             it.card = card
             it.sharedCtx = if (card.isMain) null else Ctx(layout, values)
-            it.across = across
+            // Each side of a double-sided card is its own card: nothing stretches from one to the other.
+            it.across = across && spread.flip == null
         }
     }
 

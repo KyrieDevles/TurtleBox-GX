@@ -169,6 +169,13 @@ class SpreadTest {
         assertEquals("Dragon", Ctx(l, back).value("cardname"))
         back["cardname"] = "Root"
         assertEquals("Root", values["@back/cardname"])
+        // Both sides laid out: two cards across, the back with the same values.
+        values[Spread.MODE_KEY] = Spread.FLAT
+        val flat = l.spreadFor(Ctx(l, values))!!
+        assertEquals(2, flat.cols)
+        assertEquals(1, flat.rows)
+        assertEquals("Root", Ctx(l, flat.view(l, flat.cardAt(1, 0)!!, values)).value("cardname"))
+        values.remove(Spread.MODE_KEY)
         assertEquals("Tree", values["cardname"])
     }
 }
