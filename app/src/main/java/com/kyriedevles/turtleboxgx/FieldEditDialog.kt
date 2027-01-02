@@ -89,7 +89,7 @@ class FieldEditDialog(
 
     private fun refresh() {
         val z = zone()
-        info.text = if (z == null) "Tap a zone to select it. Drag to move it." else "${name(z)} · drag to move, drag the dot to resize"
+        info.text = if (z == null) "Tap a zone to select it. Drag to move it." else "${name(z)} · drag to move; side dots stretch one way, corner dots both"
         view.invalidate()
     }
 
@@ -250,18 +250,28 @@ class FieldEditDialog(
             .setNegativeButton("Cancel", null).show()
     }
 
-    /** The field with its zones: drag one to move it, drag the selected one's corner dot to resize it. */
+    /** The field with its zones: drag one to move it, drag the selected one's side or corner dots to stretch it. */
     private inner class EditView(context: Context) : View(context) {
         private var scale = 1f
         private var originX = 0f
         private var originY = 0f
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         private var start: FieldLayout.Zone? = null
-        private var resizing = false
+        /** The edges being dragged: -1 left / top, 1 right / bottom, 0 none. */
+        private var edgeX = 0
+        private var edgeY = 0
         private var downX = 0f
         private var downY = 0f
 
         private fun screen(r: RectF) = RectF(originX + r.left * scale, originY + r.top * scale, originX + r.right * scale, originY + r.bottom * scale)
+
+        /** The four corners and four sides, each with the edges it moves. */
+        private fun handles(r: RectF): List<Triple<Int, Int, Pair<Float, Float>>> =
+            listOf(-1, 0, 1).flatMap { hx ->
+                listOf(-1, 0, 1).filter { hx != 0 || it != 0 }.map { hy ->
+                    Triple(hx, hy, Pair(r.centerX() + hx * r.width() / 2, r.centerY() + hy * r.height() / 2))
+                }
+            }
 
         override fun onDraw(canvas: Canvas) {
             val edge = dp(10).toFloat()
@@ -292,7 +302,12 @@ class FieldEditDialog(
                 paint.textSize = 9 * density
                 paint.textAlign = Paint.Align.CENTER
                 canvas.drawText(name(z), r.centerX(), r.centerY() + 3 * density, paint)
-                if (z.id == selected) canvas.drawCircle(r.right, r.bottom, 8 * density, paint)
+            }
+            // Over every zone, so a neighbour never hides a handle.
+            zone()?.let { z ->
+                paint.style = Paint.Style.FILL
+                paint.color = Color.WHITE
+                for ((_, _, at) in handles(screen(boxOf(z)))) canvas.drawCircle(at.first, at.second, 5 * density, paint)
             }
         }
 
@@ -319,9 +334,14 @@ class FieldEditDialog(
                 MotionEvent.ACTION_DOWN -> {
                     downX = e.x
                     downY = e.y
-                    val dot = zone()?.let { screen(boxOf(it)) }
-                    resizing = dot != null && Math.hypot((e.x - dot.right).toDouble(), (e.y - dot.bottom).toDouble()) < dp(22)
-                    if (!resizing) selected = field.zones.lastOrNull { screen(boxOf(it)).contains(e.x, e.y) }?.id ?: ""
+                    val box = zone()?.let { screen(boxOf(it)) }
+                    fun far(x: Float, y: Float) = Math.hypot((e.x - x).toDouble(), (e.y - y).toDouble())
+                    // The nearest handle, unless the finger is closer to the middle: a small zone can still be moved.
+                    val handle = box?.let { r -> handles(r).minByOrNull { far(it.third.first, it.third.second) } }
+                        ?.takeIf { far(it.third.first, it.third.second) < dp(20) && far(it.third.first, it.third.second) < far(box.centerX(), box.centerY()) }
+                    edgeX = handle?.first ?: 0
+                    edgeY = handle?.second ?: 0
+                    if (handle == null) selected = field.zones.lastOrNull { screen(boxOf(it)).contains(e.x, e.y) }?.id ?: ""
                     start = zone()
                     refresh()
                 }
@@ -332,10 +352,16 @@ class FieldEditDialog(
                     val dy = (e.y - downY) / scale
                     val others = field.zones.filter { it.id != from.id }.map { boxOf(it) }
                     val box = boxOf(from)
-                    if (resizing) {
-                        val w = snapped(box.width() + dx, 0f, emptyList()).coerceIn(field.cardWidth / 2, field.width)
-                        val h = snapped(box.height() + dy, 0f, emptyList()).coerceIn(field.cardHeight / 2, field.height)
-                        put(from.copy(x = box.left, y = box.top, width = w, height = h))
+                    if (edgeX != 0 || edgeY != 0) {
+                        // Only the dragged edges move; the opposite ones stay where they are.
+                        val minW = field.cardWidth / 2
+                        val minH = field.cardHeight / 2
+                        val r = RectF(box)
+                        if (edgeX < 0) r.left = snapped(box.left + dx, 0f, others.map { it.left to it.width() }).coerceIn(0f, maxOf(0f, box.right - minW))
+                        if (edgeX > 0) r.right = snapped(box.right + dx, 0f, others.map { it.left to it.width() }).coerceIn(minOf(field.width, box.left + minW), field.width)
+                        if (edgeY < 0) r.top = snapped(box.top + dy, 0f, others.map { it.top to it.height() }).coerceIn(0f, maxOf(0f, box.bottom - minH))
+                        if (edgeY > 0) r.bottom = snapped(box.bottom + dy, 0f, others.map { it.top to it.height() }).coerceIn(minOf(field.height, box.top + minH), field.height)
+                        put(from.copy(x = r.left, y = r.top, width = r.width(), height = r.height()))
                     } else {
                         val left = snapped(box.left + dx, box.width(), others.map { it.left to it.width() }).coerceIn(0f, maxOf(0f, field.width - box.width()))
                         val top = snapped(box.top + dy, box.height(), others.map { it.top to it.height() }).coerceIn(0f, maxOf(0f, field.height - box.height()))
