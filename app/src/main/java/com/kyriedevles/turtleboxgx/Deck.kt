@@ -58,6 +58,10 @@ class DuelCard(val uid: Int, val name: String, val file: String, val back: Strin
     var otherSide = false
     var counters = 0
 
+    /** Where its middle is in an open area, as parts of the area's width and height. */
+    var px = 0.5f
+    var py = 0.5f
+
     fun reset() {
         def = false
         down = false
@@ -129,8 +133,23 @@ class Duel(deck: Deck, private val random: kotlin.random.Random = kotlin.random.
         // Spell & Trap and Field Zones have no Defense Position.
         if (!canTurn(zone)) c.def = false
         if (zone in faceDownZones) c.down = true
+        if (zone != c.zone) {
+            c.px = 0.5f
+            c.py = 0.5f
+        }
         c.zone = zone
         if (bottom) cards.add(0, c) else cards.add(c)
+    }
+
+    /** Lays the card at a spot of an open area, over the cards already there. */
+    fun place(uid: Int, zone: String, px: Float, py: Float) {
+        val c = card(uid) ?: return
+        if (c.zone != zone) move(uid, zone) else {
+            cards.remove(c)
+            cards.add(c)
+        }
+        c.px = px.coerceIn(0f, 1f)
+        c.py = py.coerceIn(0f, 1f)
     }
 
     /**

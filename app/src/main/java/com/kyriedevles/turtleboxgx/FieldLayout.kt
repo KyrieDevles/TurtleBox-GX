@@ -24,7 +24,7 @@ class FieldLayout(
     data class Zone(
         val id: String, val x: Float, val y: Float, val label: String, val color: String,
         val opacity: Float, val angle: Float, val turned: Boolean, val box: Float, val src: String,
-        /** Only for zones of one's own: "slot", "pile" or "row". "" for the zones in [IDS]. */
+        /** Only for zones of one's own: "slot", "pile", "row" or "free" (cards lie where they are dropped). "" for the zones in [IDS]. */
         val kind: String = "",
         /** The zone's size in field units; 0: the size of a card. */
         val width: Float = 0f,
@@ -90,7 +90,8 @@ class FieldLayout(
         const val SLOT = "slot"
         const val PILE = "pile"
         const val ROW = "row"
-        val KINDS = listOf(SLOT, PILE, ROW)
+        const val FREE = "free"
+        val KINDS = listOf(SLOT, PILE, ROW, FREE)
 
         val IDS: Set<String> = (listOf(Duel.DECK, Duel.EXTRA, Duel.GY, Duel.BANISHED, Duel.FIELD) + Duel.EMZ + Duel.MONSTERS + Duel.SPELLS)
             .flatMap { if (it in Duel.EMZ) listOf(it) else listOf(it, Duel.OPPONENT + it) }.toSet()

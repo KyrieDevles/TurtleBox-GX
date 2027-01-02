@@ -56,4 +56,18 @@ class FieldLayoutTest {
         assertTrue(!a.down && !a.def)
         assertTrue(duel.isPile("z1"))
     }
+
+    @Test fun openAreaKeepsTheSpotAndPutsTheLastMovedOnTop() {
+        val deck = Deck("d")
+        deck.entries.add(DeckEntry(1, "Card", Deck.MAIN, "Monster", 2, "f", "", ""))
+        val duel = Duel(deck)
+        val a = duel.draw()!!
+        val b = duel.draw()!!
+        duel.place(a.uid, "z1", 0.2f, 0.3f)
+        duel.place(b.uid, "z1", 0.7f, 0.8f)
+        duel.place(a.uid, "z1", 0.4f, 0.5f)
+        assertEquals(listOf(b.uid, a.uid), duel.inZone("z1").map { it.uid })
+        assertEquals(0.4f, a.px, 0f)
+        assertEquals(0.8f, b.py, 0f)
+    }
 }

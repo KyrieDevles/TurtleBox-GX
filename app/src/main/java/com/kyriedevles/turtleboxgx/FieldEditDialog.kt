@@ -117,7 +117,7 @@ class FieldEditDialog(
 
     private fun add() {
         val standard = FieldLayout.IDS.filter { id -> field.zones.none { it.id == id } && !id.startsWith(Duel.OPPONENT) }
-        val own = listOf("A slot (cards stack in place)", "A pile (opens as a page)", "A row (cards spread out)")
+        val own = listOf("A slot (cards stack in place)", "A pile (opens as a page)", "A row (cards spread out)", "An open area (cards stay where dropped)")
         ThemedBuilder(activity).setTitle("Add a zone")
             .setItems((own + standard.map { "Yu-Gi-Oh: ${standardName(it)}" }).toTypedArray()) { _, i ->
                 val x = (field.width - field.cardWidth) / 2
@@ -127,8 +127,13 @@ class FieldEditDialog(
                     id = freeId()
                     val kind = FieldLayout.KINDS[i]
                     val row = kind == FieldLayout.ROW
-                    val w = if (row) minOf(field.width, field.cardWidth * 4) else field.cardWidth
-                    FieldLayout.Zone(id, (field.width - w) / 2, y, listOf("Slot", "Pile", "Row")[i], "#4da3ff", 1f, 0f, false, 0f, "", kind, if (row) w else 0f)
+                    val open = kind == FieldLayout.FREE
+                    val w = if (open) field.width * 0.8f else if (row) minOf(field.width, field.cardWidth * 4) else field.cardWidth
+                    val h = if (open) maxOf(field.cardHeight, field.height * 0.4f) else field.cardHeight
+                    FieldLayout.Zone(
+                        id, (field.width - w) / 2, (field.height - h) / 2, listOf("Slot", "Pile", "Row", "Open area")[i], "#4da3ff", 1f, 0f, false, 0f, "",
+                        kind, if (row || open) w else 0f, if (open) h else 0f, sideways = open,
+                    )
                 } else {
                     id = standard[i - own.size]
                     FieldLayout.Zone(id, x, y, standardName(id), "#9a9a9a", 1f, if (id == Duel.BANISHED) -90f else 0f, false, 0f, "")
@@ -159,7 +164,7 @@ class FieldEditDialog(
         val color = colors.indexOfFirst { it.second.equals(z.color, true) }
         items.add("Colour: ${colors.getOrNull(color)?.first ?: "own"}" to { put(z.copy(color = colors[(color + 1) % colors.size].second)); settings() })
         if (z.kind.isNotEmpty()) {
-            val kinds = mapOf(FieldLayout.SLOT to "Slot", FieldLayout.PILE to "Pile", FieldLayout.ROW to "Row")
+            val kinds = mapOf(FieldLayout.SLOT to "Slot", FieldLayout.PILE to "Pile", FieldLayout.ROW to "Row", FieldLayout.FREE to "Open area")
             items.add("Type: ${kinds[z.kind]}" to { put(z.copy(kind = FieldLayout.KINDS[(FieldLayout.KINDS.indexOf(z.kind) + 1) % FieldLayout.KINDS.size])); settings() })
             items.add("Cards enter: ${if (z.faceDown) "face-down" else "as they are"}" to { put(z.copy(faceDown = !z.faceDown)); settings() })
             if (z.kind != FieldLayout.PILE) items.add("Tapping can turn sideways: ${if (z.sideways) "yes" else "no"}" to { put(z.copy(sideways = !z.sideways)); settings() })
@@ -286,7 +291,7 @@ class FieldEditDialog(
                 paint.color = Color.WHITE
                 canvas.drawBitmap(bmp, null, screen(RectF(p.x, p.y, p.x + p.width, p.y + p.height)), paint)
             }
-            for (z in field.zones) {
+            for (z in field.zones.sortedBy { it.kind != FieldLayout.FREE }) {
                 val r = screen(boxOf(z))
                 val c = try { Color.parseColor(z.color) } catch (e: IllegalArgumentException) { Color.GRAY }
                 paint.style = Paint.Style.FILL
@@ -341,7 +346,9 @@ class FieldEditDialog(
                         ?.takeIf { far(it.third.first, it.third.second) < dp(20) && far(it.third.first, it.third.second) < far(box.centerX(), box.centerY()) }
                     edgeX = handle?.first ?: 0
                     edgeY = handle?.second ?: 0
-                    if (handle == null) selected = field.zones.lastOrNull { screen(boxOf(it)).contains(e.x, e.y) }?.id ?: ""
+                    // The smallest zone under the finger, so a large area never covers the zones inside it.
+                    if (handle == null) selected = field.zones.filter { screen(boxOf(it)).contains(e.x, e.y) }
+                        .minByOrNull { widthOf(it) * heightOf(it) }?.id ?: ""
                     start = zone()
                     refresh()
                 }
