@@ -34,7 +34,7 @@ class FieldLayoutTest {
 
     @Test fun writesZonesOfItsOwnAndReadsThemBack() {
         val built = FieldLayout.parse(File("src/main/assets/field/field.xml").readText()).upright
-        val own = FieldLayout.Zone("z1", 5f, 6f, "Mana & \"more\"", "#4da3ff", 1f, 0f, false, 0f, "", FieldLayout.ROW, 800f, 300f, true, true)
+        val own = FieldLayout.Zone("z1", 5f, 6f, "Mana & \"more\"", "#4da3ff", 1f, 0f, false, 0f, "", FieldLayout.ROW, 800f, 300f, true, true, -45f)
         val set = FieldLayout.parse(built.with(built.zones + own).write())
         assertEquals(emptyList<String>(), set.notes)
         assertEquals(built.zones + own, set.upright.zones)

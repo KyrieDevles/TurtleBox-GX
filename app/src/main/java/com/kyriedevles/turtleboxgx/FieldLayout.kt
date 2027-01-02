@@ -33,6 +33,8 @@ class FieldLayout(
         val faceDown: Boolean = false,
         /** Cards here can be turned sideways by tapping. */
         val sideways: Boolean = false,
+        /** The whole zone turned about its middle, in degrees clockwise. */
+        val rot: Float = 0f,
     ) {
         /** The other side's piles are only there for the picture. */
         val usable: Boolean get() = !(id.startsWith(Duel.OPPONENT) && id.removePrefix(Duel.OPPONENT) in Duel.PILES)
@@ -72,6 +74,7 @@ class FieldLayout(
             if (z.height > 0f) a("height", n(z.height))
             if (z.faceDown) a("facedown", "true")
             if (z.sideways) a("sideways", "true")
+            if (z.rot != 0f) a("rot", n(z.rot))
             append("/>\n")
         }
         append("</field>\n")
@@ -140,6 +143,7 @@ class FieldLayout(
                                 e.number("box", 0f), e.getAttribute("src").trim(), kind,
                                 e.number("width", 0f), e.number("height", 0f),
                                 e.getAttribute("facedown") == "true", e.getAttribute("sideways") == "true",
+                                e.number("rot", 0f),
                             ),
                         )
                     }

@@ -33,33 +33,30 @@ class FieldEditDialog(
     private val dialog = Dialog(activity, android.R.style.Theme_Black_NoTitleBar)
     private var field = fields.set.upright
     private var selected = ""
-    private var snap = true
+    /** The open Move window and the tool behind it; null while zones are only selected and dragged. */
+    private var mover: LayerEditWindow? = null
+    private var tool: LayerEditor? = null
+    private var covered = 0
     private var changed = false
     private val view = EditView(activity)
     private val info = TextView(activity)
-    private lateinit var snapButton: TextView
-
     fun show() {
         val match = ViewGroup.LayoutParams.MATCH_PARENT
         val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
         val root = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Theme.ground) }
-        root.addView(row(button("‹ Back") { leave() }, button("Test") { if (save()) { dialog.dismiss(); onTest() } }, button("Save", true) { if (save()) toast("Field saved") }))
+        root.addView(row(button("‹ Back") { leave() }, button("Test") { mover?.done(); if (save()) { dialog.dismiss(); onTest() } }, button("Save", true) { mover?.done(); if (save()) toast("Field saved") }))
         root.addView(view, LinearLayout.LayoutParams(match, 0, 1f))
         info.textSize = 12f
         info.setTextColor(Theme.label)
         info.gravity = Gravity.CENTER
         root.addView(info, LinearLayout.LayoutParams(match, wrap))
-        snapButton = button("Snap: on") {
-            snap = !snap
-            snapButton.text = if (snap) "Snap: on" else "Snap: off"
-        }
-        root.addView(row(button("+ Zone", true) { add() }, button("Settings") { settings() }, button("Copy") { copy() }))
-        root.addView(row(snapButton, button("Delete") { delete() }, button("More") { more() }))
+        root.addView(row(button("+ Zone", true) { mover?.done(); add() }, button("Move") { move() }, button("Settings") { mover?.done(); settings() }))
+        root.addView(row(button("Copy") { mover?.done(); copy() }, button("Delete") { mover?.done(); delete() }, button("More") { mover?.done(); more() }))
         dialog.setContentView(root, ViewGroup.LayoutParams(match, match))
         dialog.window?.setLayout(match, match)
         dialog.setOnKeyListener { _, code, ev ->
             if (code == KeyEvent.KEYCODE_BACK) {
-                if (ev.action == KeyEvent.ACTION_UP) leave()
+                if (ev.action == KeyEvent.ACTION_UP) mover?.done() ?: leave()
                 true
             } else false
         }
@@ -89,7 +86,7 @@ class FieldEditDialog(
 
     private fun refresh() {
         val z = zone()
-        info.text = if (z == null) "Tap a zone to select it. Drag to move it." else "${name(z)} · drag to move; side dots stretch one way, corner dots both"
+        info.text = if (z == null) "Tap a zone to select it. Drag to move it." else "${name(z)} · drag to move; Move to stretch or turn it"
         view.invalidate()
     }
 
@@ -111,6 +108,54 @@ class FieldEditDialog(
         field = field.with(field.zones.map { if (it.id == z.id) z else it })
         changed = true
         refresh()
+    }
+
+    /** The layers' Move window on the selected zone: handles, rotation, pinch, Grid, Lock and Snap. */
+    private fun move() {
+        if (mover != null) return
+        val z = zone() ?: return toast("Select a zone first")
+        val box = boxOf(z)
+        // A "canvas" layer gets the window without the picture buttons (Mirror, Flip, Skew, Fit, Fill).
+        val layer = Layer(z.id, name(z), 0f, cx = box.centerX(), cy = box.centerY(), w = box.width(), h = box.height(), rot = z.rot, kind = "canvas")
+        val editor = LayerEditor(layer, android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888), field.width, field.height)
+        editor.lock = false
+        val others = field.zones.filter { it.id != z.id }.map { boxOf(it) }
+        editor.snapX = others.flatMap { listOf(it.left, it.centerX(), it.right) }.toFloatArray()
+        editor.snapY = others.flatMap { listOf(it.top, it.centerY(), it.bottom) }.toFloatArray()
+        editor.redraw = { view.invalidate() }
+        tool = editor
+        val window = LayerEditWindow(
+            activity, editor, "Move · ${name(z)}",
+            save = { field.zones.firstOrNull { it.id == z.id }?.let { fit(it, layer) } },
+            onTop = { top ->
+                val at = IntArray(2)
+                view.getLocationOnScreen(at)
+                covered = (at[1] + view.height - top).coerceIn(0, view.height / 2)
+                view.invalidate()
+            },
+            onDone = {
+                field.zones.firstOrNull { it.id == z.id }?.let { fit(it, layer) }
+                tool = null
+                mover = null
+                covered = 0
+                refresh()
+            },
+        )
+        mover = window
+        window.show()
+    }
+
+    /** Takes the zone's place, size and turn from the Move window's layer. */
+    private fun fit(z: FieldLayout.Zone, l: Layer) {
+        val old = boxOf(z)
+        if (Math.abs(l.cx - old.centerX()) < 0.01f && Math.abs(l.cy - old.centerY()) < 0.01f &&
+            Math.abs(l.w - old.width()) < 0.01f && Math.abs(l.h - old.height()) < 0.01f && l.rot == z.rot
+        ) return
+        // A card-sized zone stays card-sized unless it was stretched, so it still follows the card size.
+        val sized = z.width > 0f || z.height > 0f || Math.abs(l.w - old.width()) >= 0.5f || Math.abs(l.h - old.height()) >= 0.5f
+        val w = if (sized) l.w else 0f
+        val h = if (sized) l.h else 0f
+        put(z.copy(x = l.cx - (if (sized) w else field.cardWidth) / 2, y = l.cy - (if (sized) h else field.cardHeight) / 2, width = w, height = h, rot = l.rot % 360f))
     }
 
     private fun freeId(): String = generateSequence(1) { it + 1 }.map { "z$it" }.first { id -> field.zones.none { it.id == id } }
@@ -255,45 +300,51 @@ class FieldEditDialog(
             .setNegativeButton("Cancel", null).show()
     }
 
-    /** The field with its zones: drag one to move it, drag the selected one's side or corner dots to stretch it. */
+    /** The field with its zones: tap to select, drag to move; the Move window does the rest. */
     private inner class EditView(context: Context) : View(context) {
         private var scale = 1f
         private var originX = 0f
         private var originY = 0f
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         private var start: FieldLayout.Zone? = null
-        /** The edges being dragged: -1 left / top, 1 right / bottom, 0 none. */
-        private var edgeX = 0
-        private var edgeY = 0
         private var downX = 0f
         private var downY = 0f
 
         private fun screen(r: RectF) = RectF(originX + r.left * scale, originY + r.top * scale, originX + r.right * scale, originY + r.bottom * scale)
 
-        /** The four corners and four sides, each with the edges it moves. */
-        private fun handles(r: RectF): List<Triple<Int, Int, Pair<Float, Float>>> =
-            listOf(-1, 0, 1).flatMap { hx ->
-                listOf(-1, 0, 1).filter { hx != 0 || it != 0 }.map { hy ->
-                    Triple(hx, hy, Pair(r.centerX() + hx * r.width() / 2, r.centerY() + hy * r.height() / 2))
-                }
-            }
+        private fun whole() = screen(RectF(0f, 0f, field.width, field.height))
+
+        private fun holds(z: FieldLayout.Zone, x: Float, y: Float): Boolean {
+            val r = screen(boxOf(z))
+            val a = Math.toRadians(-z.rot.toDouble())
+            val dx = x - r.centerX()
+            val dy = y - r.centerY()
+            val lx = r.centerX() + (dx * Math.cos(a) - dy * Math.sin(a)).toFloat()
+            val ly = r.centerY() + (dx * Math.sin(a) + dy * Math.cos(a)).toFloat()
+            return r.contains(lx, ly)
+        }
 
         override fun onDraw(canvas: Canvas) {
             val edge = dp(10).toFloat()
-            scale = minOf((width - 2 * edge) / field.width, (height - 2 * edge) / field.height)
+            val tall = height - covered
+            scale = minOf((width - 2 * edge) / field.width, (tall - 2 * edge) / field.height)
             originX = (width - field.width * scale) / 2
-            originY = (height - field.height * scale) / 2
+            originY = (tall - field.height * scale) / 2
             paint.style = Paint.Style.FILL
             paint.color = try { Color.parseColor(field.background) } catch (e: IllegalArgumentException) { Theme.ground }
-            canvas.drawRect(screen(RectF(0f, 0f, field.width, field.height)), paint)
+            canvas.drawRect(whole(), paint)
             for (p in field.images) {
                 val bmp = fields.picture(p.src) ?: continue
                 paint.color = Color.WHITE
                 canvas.drawBitmap(bmp, null, screen(RectF(p.x, p.y, p.x + p.width, p.y + p.height)), paint)
             }
             for (z in field.zones.sortedBy { it.kind != FieldLayout.FREE }) {
-                val r = screen(boxOf(z))
+                // The zone in the Move window is drawn where the window has it now.
+                val moving = tool?.layer?.takeIf { it.id == z.id }
+                val r = screen(if (moving != null) RectF(moving.cx - moving.w / 2, moving.cy - moving.h / 2, moving.cx + moving.w / 2, moving.cy + moving.h / 2) else boxOf(z))
                 val c = try { Color.parseColor(z.color) } catch (e: IllegalArgumentException) { Color.GRAY }
+                canvas.save()
+                canvas.rotate(moving?.rot ?: z.rot, r.centerX(), r.centerY())
                 paint.style = Paint.Style.FILL
                 paint.color = c
                 paint.alpha = if (z.id == selected) 130 else 70
@@ -307,18 +358,14 @@ class FieldEditDialog(
                 paint.textSize = 9 * density
                 paint.textAlign = Paint.Align.CENTER
                 canvas.drawText(name(z), r.centerX(), r.centerY() + 3 * density, paint)
+                canvas.restore()
             }
-            // Over every zone, so a neighbour never hides a handle.
-            zone()?.let { z ->
-                paint.style = Paint.Style.FILL
-                paint.color = Color.WHITE
-                for ((_, _, at) in handles(screen(boxOf(z)))) canvas.drawCircle(at.first, at.second, 5 * density, paint)
-            }
+            tool?.draw(canvas, whole(), density)
         }
 
         /** To a grid of a sixteenth of a card, and to another zone's edge or centre line when that is close. */
         private fun snapped(v: Float, size: Float, others: List<Pair<Float, Float>>): Float {
-            if (!snap) return v
+            if (!LayerEditor.snapOn) return v
             val reach = dp(8) / scale
             var best = v
             var far = reach
@@ -335,45 +382,28 @@ class FieldEditDialog(
 
         @Suppress("ClickableViewAccessibility")
         override fun onTouchEvent(e: MotionEvent): Boolean {
+            tool?.let {
+                it.touch(e, whole(), density)
+                invalidate()
+                return true
+            }
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     downX = e.x
                     downY = e.y
-                    val box = zone()?.let { screen(boxOf(it)) }
-                    fun far(x: Float, y: Float) = Math.hypot((e.x - x).toDouble(), (e.y - y).toDouble())
-                    // The nearest handle, unless the finger is closer to the middle: a small zone can still be moved.
-                    val handle = box?.let { r -> handles(r).minByOrNull { far(it.third.first, it.third.second) } }
-                        ?.takeIf { far(it.third.first, it.third.second) < dp(20) && far(it.third.first, it.third.second) < far(box.centerX(), box.centerY()) }
-                    edgeX = handle?.first ?: 0
-                    edgeY = handle?.second ?: 0
                     // The smallest zone under the finger, so a large area never covers the zones inside it.
-                    if (handle == null) selected = field.zones.filter { screen(boxOf(it)).contains(e.x, e.y) }
-                        .minByOrNull { widthOf(it) * heightOf(it) }?.id ?: ""
+                    selected = field.zones.filter { holds(it, e.x, e.y) }.minByOrNull { widthOf(it) * heightOf(it) }?.id ?: ""
                     start = zone()
                     refresh()
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val from = start ?: return true
                     if (Math.hypot((e.x - downX).toDouble(), (e.y - downY).toDouble()) < dp(4)) return true
-                    val dx = (e.x - downX) / scale
-                    val dy = (e.y - downY) / scale
                     val others = field.zones.filter { it.id != from.id }.map { boxOf(it) }
                     val box = boxOf(from)
-                    if (edgeX != 0 || edgeY != 0) {
-                        // Only the dragged edges move; the opposite ones stay where they are.
-                        val minW = field.cardWidth / 2
-                        val minH = field.cardHeight / 2
-                        val r = RectF(box)
-                        if (edgeX < 0) r.left = snapped(box.left + dx, 0f, others.map { it.left to it.width() }).coerceIn(0f, maxOf(0f, box.right - minW))
-                        if (edgeX > 0) r.right = snapped(box.right + dx, 0f, others.map { it.left to it.width() }).coerceIn(minOf(field.width, box.left + minW), field.width)
-                        if (edgeY < 0) r.top = snapped(box.top + dy, 0f, others.map { it.top to it.height() }).coerceIn(0f, maxOf(0f, box.bottom - minH))
-                        if (edgeY > 0) r.bottom = snapped(box.bottom + dy, 0f, others.map { it.top to it.height() }).coerceIn(minOf(field.height, box.top + minH), field.height)
-                        put(from.copy(x = r.left, y = r.top, width = r.width(), height = r.height()))
-                    } else {
-                        val left = snapped(box.left + dx, box.width(), others.map { it.left to it.width() }).coerceIn(0f, maxOf(0f, field.width - box.width()))
-                        val top = snapped(box.top + dy, box.height(), others.map { it.top to it.height() }).coerceIn(0f, maxOf(0f, field.height - box.height()))
-                        put(from.copy(x = from.x + left - box.left, y = from.y + top - box.top))
-                    }
+                    val left = snapped(box.left + (e.x - downX) / scale, box.width(), others.map { it.left to it.width() }).coerceIn(0f, maxOf(0f, field.width - box.width()))
+                    val top = snapped(box.top + (e.y - downY) / scale, box.height(), others.map { it.top to it.height() }).coerceIn(0f, maxOf(0f, field.height - box.height()))
+                    put(from.copy(x = from.x + left - box.left, y = from.y + top - box.top))
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> start = null
             }

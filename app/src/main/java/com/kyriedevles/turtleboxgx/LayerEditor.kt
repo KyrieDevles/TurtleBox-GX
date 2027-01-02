@@ -60,6 +60,10 @@ class LayerEditor(val layer: Layer, bmp0: Bitmap, val cardW: Float, val cardH: F
     /** Editing a layer inside a canvas: the canvas (on the card). The layer is shown trimmed to it and snaps to it. */
     var inCanvas: Layer? = null
 
+    /** Further lines to snap to (card px): other zones' edges and middles in the field editor. */
+    var snapX = FloatArray(0)
+    var snapY = FloatArray(0)
+
     /** The Eraser window: the layer can't be moved, resized or turned, only erased. */
     var moveLocked = false
     var onChange: (() -> Unit)? = null
@@ -385,7 +389,7 @@ class LayerEditor(val layer: Layer, bmp0: Bitmap, val cardW: Float, val cardH: F
     // ---- touch ----
 
     private fun targetsKey(horizontal: Boolean): FloatArray {
-        val base = if (horizontal) floatArrayOf(0f, cardW / 2f, cardW) else floatArrayOf(0f, cardH / 2f, cardH)
+        val base = (if (horizontal) floatArrayOf(0f, cardW / 2f, cardW) else floatArrayOf(0f, cardH / 2f, cardH)) + (if (horizontal) snapX else snapY)
         val p = inCanvas ?: return base
         // Inside a canvas: its edges and centre too (its bounds on the card when it is turned).
         val pts = listOf(-p.w / 2f to -p.h / 2f, p.w / 2f to -p.h / 2f, p.w / 2f to p.h / 2f, -p.w / 2f to p.h / 2f).map { world(p, it.first, it.second) }
