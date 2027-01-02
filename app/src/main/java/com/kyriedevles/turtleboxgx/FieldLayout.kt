@@ -17,7 +17,23 @@ class FieldLayout(
     val labels: Boolean,
     val images: List<Picture>,
     val zones: List<Zone>,
+    val setup: Setup = Setup(),
+    val buttons: List<Button> = emptyList(),
 ) {
+    /** One action of a custom button. [count] 0 means every card; for "life" it is the change. */
+    data class Step(val action: String, val count: Int = 1, val from: String = "deck", val to: String = "hand", val down: Boolean = false)
+
+    data class Button(val name: String, val steps: List<Step>)
+
+    /** How a test begins. */
+    data class Setup(
+        val life: Int = 8000,
+        val hand: Int = 5,
+        val phases: List<String> = listOf("Draw", "Standby", "Main", "Battle", "Main 2", "End"),
+        val trackers: List<String> = emptyList(),
+        val start: List<Step> = emptyList(),
+    )
+
     class Picture(val src: String, val x: Float, val y: Float, val width: Float, val height: Float)
 
     /** [x], [y] are the card slot's top-left corner. [turned]: seen from across the table. */
@@ -35,13 +51,19 @@ class FieldLayout(
         val sideways: Boolean = false,
         /** The whole zone turned about its middle, in degrees clockwise. */
         val rot: Float = 0f,
+        /** How far cards entering the zone are turned, in degrees clockwise. */
+        val enter: Int = 0,
+        /** The positions a tap goes through, such as "0,180,270d" (d: face-down); "" for the usual ones. */
+        val tap: String = "",
     ) {
         /** The other side's piles are only there for the picture. */
         val usable: Boolean get() = !(id.startsWith(Duel.OPPONENT) && id.removePrefix(Duel.OPPONENT) in Duel.PILES)
     }
 
-    fun with(zones: List<Zone>, cardWidth: Float = this.cardWidth, cardHeight: Float = this.cardHeight) =
-        FieldLayout(width, height, cardWidth, cardHeight, background, handColor, lineColor, back, backColor, labels, images, zones)
+    fun with(
+        zones: List<Zone> = this.zones, cardWidth: Float = this.cardWidth, cardHeight: Float = this.cardHeight,
+        setup: Setup = this.setup, buttons: List<Button> = this.buttons, images: List<Picture> = this.images, back: String = this.back,
+    ) = FieldLayout(width, height, cardWidth, cardHeight, background, handColor, lineColor, back, backColor, labels, images, zones, setup, buttons)
 
     /** This arrangement as the text of a `field.xml`. */
     fun write(): String = buildString {
@@ -75,7 +97,32 @@ class FieldLayout(
             if (z.faceDown) a("facedown", "true")
             if (z.sideways) a("sideways", "true")
             if (z.rot != 0f) a("rot", n(z.rot))
+            if (z.enter != 0) a("enter", z.enter.toString())
+            if (z.tap.isNotEmpty()) a("tap", z.tap)
             append("/>\n")
+        }
+        append("  <setup")
+        a("life", setup.life.toString()); a("hand", setup.hand.toString()); a("phases", setup.phases.joinToString(",")); a("trackers", setup.trackers.joinToString(","))
+        append("/>\n")
+        fun steps(list: List<Step>) {
+            for (s in list) {
+                append("    <step")
+                a("do", s.action); a("count", s.count.toString()); a("from", s.from); a("to", s.to)
+                if (s.down) a("down", "true")
+                append("/>\n")
+            }
+        }
+        if (setup.start.isNotEmpty()) {
+            append("  <start>\n")
+            steps(setup.start)
+            append("  </start>\n")
+        }
+        for (b in buttons) {
+            append("  <button")
+            a("name", b.name)
+            append(">\n")
+            steps(b.steps)
+            append("  </button>\n")
         }
         append("</field>\n")
     }
@@ -94,7 +141,12 @@ class FieldLayout(
         const val PILE = "pile"
         const val ROW = "row"
         const val FREE = "free"
-        val KINDS = listOf(SLOT, PILE, ROW, FREE)
+        const val GRID = "grid"
+        const val FAN = "fan"
+        val KINDS = listOf(SLOT, PILE, ROW, FREE, GRID, FAN)
+        /** Zones that show every card by itself. */
+        val SPREAD = setOf(ROW, FREE, GRID, FAN)
+        val ACTIONS = listOf("move", "random", "shuffle", "untap", "life")
 
         val IDS: Set<String> = (listOf(Duel.DECK, Duel.EXTRA, Duel.GY, Duel.BANISHED, Duel.FIELD) + Duel.EMZ + Duel.MONSTERS + Duel.SPELLS)
             .flatMap { if (it in Duel.EMZ) listOf(it) else listOf(it, Duel.OPPONENT + it) }.toSet()
@@ -126,6 +178,17 @@ class FieldLayout(
             require(width > 0 && height > 0 && cardW > 0 && cardH > 0) { "the sizes of <field> must be above 0" }
             val images = ArrayList<Picture>()
             val zones = ArrayList<Zone>()
+            var setup = Setup()
+            var start = emptyList<Step>()
+            val buttons = ArrayList<Button>()
+            fun list(s: String) = s.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            fun steps(e: XElement) = e.kids().mapNotNull { s ->
+                val action = s.getAttribute("do").trim()
+                if (s.tagName != "step" || action !in ACTIONS) {
+                    notes.add("unknown step “$action”")
+                    null
+                } else Step(action, s.number("count", 1f).toInt(), s.text("from", "deck"), s.text("to", "hand"), s.getAttribute("down") == "true")
+            }
             for (e in f.kids()) {
                 when (e.tagName) {
                     "image" -> images.add(Picture(e.getAttribute("src").trim(), e.number("x", 0f), e.number("y", 0f), e.number("width", width), e.number("height", height)))
@@ -143,16 +206,23 @@ class FieldLayout(
                                 e.number("box", 0f), e.getAttribute("src").trim(), kind,
                                 e.number("width", 0f), e.number("height", 0f),
                                 e.getAttribute("facedown") == "true", e.getAttribute("sideways") == "true",
-                                e.number("rot", 0f),
+                                e.number("rot", 0f), Math.floorMod(e.number("enter", 0f).toInt(), 360), e.getAttribute("tap").trim(),
                             ),
                         )
                     }
+                    "setup" -> setup = Setup(
+                        e.number("life", 8000f).toInt(), e.number("hand", 5f).toInt().coerceIn(0, 60),
+                        list(e.getAttribute("phases")).ifEmpty { Setup().phases }, list(e.getAttribute("trackers")),
+                    )
+                    "start" -> start = steps(e)
+                    "button" -> buttons.add(Button(e.getAttribute("name").trim().ifEmpty { "Button" }, steps(e)))
                     else -> notes.add("unknown tag <${e.tagName}>")
                 }
             }
             return FieldLayout(
                 width, height, cardW, cardH, f.text("background", "#161616"), f.text("handcolor", "#1d1d20"), f.text("linecolor", "#45b9ea"),
                 f.getAttribute("back").trim(), f.text("backcolor", "#6b3f20"), f.text("labels", "true") != "false", images, zones,
+                setup.copy(start = start), buttons,
             )
         }
     }
