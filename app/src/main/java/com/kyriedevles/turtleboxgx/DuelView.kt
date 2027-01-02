@@ -125,8 +125,9 @@ class DuelView(context: Context, private val duel: Duel, private val store: Deck
         for (z in zones) {
             if (z.def.kind == FieldLayout.FREE) {
                 for (c in duel.inZone(z.name)) {
-                    val cx = z.cx - z.w / 2 + c.px * z.w
-                    val cy = z.cy - z.h / 2 + c.py * z.h
+                    val (wide, tall) = extent(z, c.def)
+                    val cx = inside(z.cx - z.w / 2 + c.px * z.w, z.cx - z.w / 2, z.w, wide)
+                    val cy = inside(z.cy - z.h / 2 + c.py * z.h, z.cy - z.h / 2, z.h, tall)
                     rowRects.add(c.uid to cardRect(cx, cy))
                 }
             }
@@ -147,6 +148,14 @@ class DuelView(context: Context, private val duel: Duel, private val store: Deck
             handRects.add(c.uid to RectF(l, handTop + gap, l + cardW, handTop + gap + cardH))
         }
     }
+
+    /** How wide and tall a card lies in [z], turned sideways or not. */
+    private fun extent(z: Zone, def: Boolean): Pair<Float, Float> =
+        if (Math.abs((if (def) -90f else z.def.angle) % 180f) == 90f) cardH to cardW else cardW to cardH
+
+    /** The middle of a card [card] long, kept between [from] and [from] + [length]: flush with an edge at most. */
+    private fun inside(at: Float, from: Float, length: Float, card: Float): Float =
+        if (length <= card) from + length / 2 else at.coerceIn(from + card / 2, from + length - card / 2)
 
     private fun cardRect(cx: Float, cy: Float) = RectF(cx - cardW / 2, cy - cardH / 2, cx + cardW / 2, cy + cardH / 2)
 
@@ -342,7 +351,9 @@ class DuelView(context: Context, private val duel: Duel, private val store: Deck
             val half = maxOf(cardH * 1.1f, z.h) / 2
             z.usable && Math.abs(px - z.cx) <= wide && Math.abs(py - z.cy) <= half
         }.minByOrNull { Math.hypot((px - it.cx).toDouble(), (py - it.cy).toDouble()) }?.name
+            // A card pushed a little past an open area's edge still lands in it, flush with the edge.
             ?: zones.lastOrNull { it.def.kind == FieldLayout.FREE && Math.abs(px - it.cx) <= it.w / 2 && Math.abs(py - it.cy) <= it.h / 2 }?.name
+            ?: zones.lastOrNull { it.def.kind == FieldLayout.FREE && Math.abs(px - it.cx) <= it.w / 2 + cardW / 2 && Math.abs(py - it.cy) <= it.h / 2 + cardH / 2 }?.name
     }
 
     /** The card under a point: the hand's front-most first, then the top of a zone. */
@@ -409,9 +420,10 @@ class DuelView(context: Context, private val duel: Duel, private val store: Deck
         when {
             // In an open area the card stays where it was let go, kept inside the edges.
             area != null -> {
-                fun part(at: Float, from: Float, length: Float, card: Float) =
-                    if (length <= card) 0.5f else ((at - from).coerceIn(card / 2, length - card / 2)) / length
-                duel.place(c.uid, zone, part(x, area.cx - area.w / 2, area.w, cardW), part(dragY(), area.cy - area.h / 2, area.h, cardH))
+                val (wide, tall) = extent(area, c.def)
+                val left = area.cx - area.w / 2
+                val top = area.cy - area.h / 2
+                duel.place(c.uid, zone, (inside(x, left, area.w, wide) - left) / area.w, (inside(dragY(), top, area.h, tall) - top) / area.h)
             }
             zone == c.zone -> return
             // A token leaves the game and an Extra Deck card goes home; others are asked about.
