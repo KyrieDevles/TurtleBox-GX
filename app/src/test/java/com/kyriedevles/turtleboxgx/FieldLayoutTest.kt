@@ -31,4 +31,29 @@ class FieldLayoutTest {
         val message = runCatching { FieldLayout.parse("<field width=\"10\" height=\"10\" cardwidth=\"2\"/>") }.exceptionOrNull()?.message
         assertTrue(message!!.contains("cardheight"))
     }
+
+    @Test fun writesZonesOfItsOwnAndReadsThemBack() {
+        val built = FieldLayout.parse(File("src/main/assets/field/field.xml").readText()).upright
+        val own = FieldLayout.Zone("z1", 5f, 6f, "Mana & \"more\"", "#4da3ff", 1f, 0f, false, 0f, "", FieldLayout.ROW, 800f, 300f, true, true)
+        val set = FieldLayout.parse(built.with(built.zones + own).write())
+        assertEquals(emptyList<String>(), set.notes)
+        assertEquals(built.zones + own, set.upright.zones)
+        assertEquals(built.cardWidth, set.upright.cardWidth, 0f)
+    }
+
+    @Test fun zonesOfItsOwnBehaveAsSet() {
+        val deck = Deck("d")
+        deck.entries.add(DeckEntry(1, "Card", Deck.MAIN, "Monster", 3, "f", "", ""))
+        val duel = Duel(deck)
+        fun zone(id: String, kind: String, down: Boolean = false, turn: Boolean = false) =
+            FieldLayout.Zone(id, 0f, 0f, id, "#ffffff", 1f, 0f, false, 0f, "", kind, 0f, 0f, down, turn)
+        duel.configure(listOf(zone("z1", FieldLayout.PILE), zone("z2", FieldLayout.SLOT, down = true, turn = true)))
+        val a = duel.draw()!!
+        duel.move(a.uid, "z2")
+        assertTrue(a.down)
+        duel.cycle(a.uid)
+        duel.move(a.uid, "z1")
+        assertTrue(!a.down && !a.def)
+        assertTrue(duel.isPile("z1"))
+    }
 }

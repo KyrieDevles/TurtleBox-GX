@@ -795,7 +795,7 @@ class MainActivity : Activity() {
         val deckBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(10), dp(16), dp(16)) }
         val deckView = ScrollView(this).apply { setPadding(0, dp(6), 0, dp(10)); clipToPadding = false; addView(deckBox) }
         content.addView(deckView)
-        deckPage = DeckPage(this, deckBox, prefs, deckStore, { addToDeck(it) }, { testDeck(it) })
+        deckPage = DeckPage(this, deckBox, prefs, deckStore, { addToDeck(it) }, { testDeck(it) }, { editField(it) })
         pages = listOf(cardPage, layoutsPage, setsPage, deckView)
         screenRoot = root
         middle = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; addView(content) }
@@ -2952,6 +2952,21 @@ class MainActivity : Activity() {
             runOnUiThread {
                 openingTest = false
                 if (!isFinishing && !isDestroyed) DuelDialog(this, deck, deckStore, fields).show()
+            }
+        }
+    }
+
+    private fun editField(deck: Deck) {
+        if (openingTest) return
+        openingTest = true
+        val folder = prefs.getString("tree", null)?.let { Uri.parse(it) }
+        thread {
+            val fields = FieldFiles.load(this, folder)
+            runOnUiThread {
+                openingTest = false
+                if (!isFinishing && !isDestroyed) FieldEditDialog(this, fields, { editField(deck) }) {
+                    if (deck.total(Deck.MAIN) == 0) toast("Add cards to the Main Deck first.") else testDeck(deck)
+                }.show()
             }
         }
     }

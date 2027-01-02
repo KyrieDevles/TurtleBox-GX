@@ -75,6 +75,7 @@ class DuelDialog(private val activity: Activity, private val deck: Deck, private
 
     private fun start() {
         duel = Duel(deck)
+        duel.configure(fields.set.forScreen(Side.land(activity)).zones)
         repeat(5) { duel.draw() }
         lpText = button("LP 8000") { askLp() }
         field = DuelView(activity, duel, store, fields)
@@ -97,6 +98,7 @@ class DuelDialog(private val activity: Activity, private val deck: Deck, private
         (field.parent as? ViewGroup)?.removeView(field)
         (tools.parent as? ViewGroup)?.removeView(tools)
         (lpText.parent as? ViewGroup)?.removeView(lpText)
+        duel.configure(fields.set.forScreen(land).zones)
         root.removeAllViews()
         root.orientation = if (land) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
         val top = arrayOf(button("‹ Deck") { leave() }, lpText, button("Reset") { start() })
@@ -146,9 +148,11 @@ class DuelDialog(private val activity: Activity, private val deck: Deck, private
 
     private fun shortcuts() {
         val items = arrayOf("Send top card to GY", "Pot of Avarice", "Pot of Desires", "Pot of Duality", "Pot of Extravagance (3)", "Pot of Extravagance (6)")
+        // A shortcut that needs a pile the field does not have is left out.
+        val shown = items.indices.filter { i -> duel.has(if (i >= 4) Duel.BANISHED else if (i == 2) Duel.BANISHED else if (i == 3) Duel.DECK else Duel.GY) }
         ThemedBuilder(activity).setTitle("Shortcuts")
-            .setItems(items) { _, i ->
-                when (i) {
+            .setItems(shown.map { items[it] }.toTypedArray()) { _, picked ->
+                when (val i = shown[picked]) {
                     0 -> { duel.mill(); field.select(0) }
                     1 -> avarice()
                     2 -> if (duel.desires()) field.select(0) else toast("The deck needs 12 cards")
@@ -203,16 +207,20 @@ class DuelDialog(private val activity: Activity, private val deck: Deck, private
         list.add(button("View") { look(c) })
         if (c.back.isNotEmpty()) list.add(button("Other side") { c.otherSide = !c.otherSide; done() })
         if (c.zone != Duel.HAND) list.add(button("Counter") { counters(c) })
-        list.add(button("GY") { duel.move(c.uid, Duel.GY); field.select(0) })
+        if (duel.has(Duel.GY)) list.add(button("GY") { duel.move(c.uid, Duel.GY); field.select(0) })
         list.add(button("More") { more(c) })
         if (land) list.forEach { tools.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)).apply { setMargins(0, dp(3), 0, dp(3)) }) }
         else tools.addView(row(*list.toTypedArray()))
     }
 
     private fun more(c: DuelCard) {
-        val items = arrayListOf("Banish" to { duel.move(c.uid, Duel.BANISHED) })
-        items.add("Banish face-down" to { duel.move(c.uid, Duel.BANISHED); c.down = true })
-        if (c.fromExtra) items.add("Return to Extra Deck" to { duel.move(c.uid, Duel.EXTRA) })
+        val items = arrayListOf<Pair<String, () -> Unit>>()
+        if (duel.has(Duel.BANISHED)) {
+            items.add("Banish" to { duel.move(c.uid, Duel.BANISHED) })
+            items.add("Banish face-down" to { duel.move(c.uid, Duel.BANISHED); c.down = true })
+        }
+        for (z in ownZones()) if (z.id != c.zone) items.add("To ${name(z)}" to { duel.move(c.uid, z.id) })
+        if (c.fromExtra) { if (duel.has(Duel.EXTRA)) items.add("Return to Extra Deck" to { duel.move(c.uid, Duel.EXTRA) }) }
         else if (!c.token) {
             items.add("Top of deck" to { duel.move(c.uid, Duel.DECK) })
             items.add("Bottom of deck" to { duel.move(c.uid, Duel.DECK, bottom = true) })
@@ -222,6 +230,11 @@ class DuelDialog(private val activity: Activity, private val deck: Deck, private
             .setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second(); field.select(0) }
             .setNegativeButton("Cancel", null).show()
     }
+
+    /** The zones the field adds of its own. */
+    private fun ownZones() = fields.set.forScreen(Side.land(activity)).zones.filter { it.kind.isNotEmpty() }
+
+    private fun name(z: FieldLayout.Zone) = z.label.ifEmpty { z.id }
 
     private fun counters(c: DuelCard) {
         ThemedBuilder(activity).setTitle("Counters: ${c.counters}")
@@ -237,9 +250,9 @@ class DuelDialog(private val activity: Activity, private val deck: Deck, private
      */
     private fun pile(zone: String) {
         fun cards() = duel.inZone(zone).let { l -> if (zone == Duel.DECK) l.sortedBy { it.name.lowercase() } else l.asReversed() }
-        val title = when (zone) { Duel.DECK -> "Deck"; Duel.EXTRA -> "Extra Deck"; Duel.GY -> "Graveyard"; Duel.BANISHED -> "Banished"; else -> "Overlays" }
+        val title = when (zone) { Duel.DECK -> "Deck"; Duel.EXTRA -> "Extra Deck"; Duel.GY -> "Graveyard"; Duel.BANISHED -> "Banished"; else -> ownZones().firstOrNull { it.id == zone && it.kind == FieldLayout.PILE }?.let { name(it) } ?: "Overlays" }
         if (cards().isEmpty()) return toast("$title is empty")
-        val stack = zone !in Duel.PILES
+        val stack = !duel.isPile(zone)
         val page = Dialog(activity, android.R.style.Theme_Black_NoTitleBar)
         var refill: () -> Unit = {}
         val box = TurnAware { refill() }.apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Theme.ground) }
@@ -300,12 +313,13 @@ class DuelDialog(private val activity: Activity, private val deck: Deck, private
             if (free == null) toast("No free zone") else out(free)
         }
         val items = arrayListOf<Pair<String, () -> Unit>>("Add to hand" to { out(Duel.HAND) })
-        items.add("To a Monster Zone" to { place(Duel.MONSTERS) })
-        items.add("To a Spell & Trap Zone" to { place(Duel.SPELLS) })
-        if (zone != Duel.GY) items.add("Send to GY" to { out(Duel.GY) })
-        if (zone != Duel.BANISHED) items.add("Banish" to { out(Duel.BANISHED) })
+        if (Duel.MONSTERS.any { duel.has(it) }) items.add("To a Monster Zone" to { place(Duel.MONSTERS) })
+        if (Duel.SPELLS.any { duel.has(it) }) items.add("To a Spell & Trap Zone" to { place(Duel.SPELLS) })
+        for (z in ownZones()) if (z.id != zone) items.add("To ${name(z)}" to { out(z.id) })
+        if (zone != Duel.GY && duel.has(Duel.GY)) items.add("Send to GY" to { out(Duel.GY) })
+        if (zone != Duel.BANISHED && duel.has(Duel.BANISHED)) items.add("Banish" to { out(Duel.BANISHED) })
         if (c.fromExtra) {
-            if (zone != Duel.EXTRA) items.add("Return to Extra Deck" to { out(Duel.EXTRA) })
+            if (zone != Duel.EXTRA && duel.has(Duel.EXTRA)) items.add("Return to Extra Deck" to { out(Duel.EXTRA) })
         } else if (zone != Duel.DECK && !c.token) {
             items.add("Shuffle into deck" to { duel.move(c.uid, Duel.DECK); shuffle() })
         }

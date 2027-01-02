@@ -31,7 +31,7 @@ class DuelView(context: Context, private val duel: Duel, private val store: Deck
         invalidate()
     }
 
-    private class Zone(val def: FieldLayout.Zone, val cx: Float, val cy: Float) {
+    private class Zone(val def: FieldLayout.Zone, val cx: Float, val cy: Float, val w: Float, val h: Float) {
         val name: String get() = def.id
         val turned: Boolean get() = def.turned
         val usable: Boolean get() = def.usable
@@ -47,6 +47,8 @@ class DuelView(context: Context, private val duel: Duel, private val store: Deck
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
     private val zones = ArrayList<Zone>()
     private val handRects = ArrayList<Pair<Int, RectF>>()
+    /** The cards spread out in "row" zones, and where each is. */
+    private val rowRects = ArrayList<Pair<Int, RectF>>()
     private var handTop = 0f
     private var cardW = 0f
     private var cardH = 0f
@@ -69,7 +71,7 @@ class DuelView(context: Context, private val duel: Duel, private val store: Deck
         if (c != null && !dragging) {
             performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             val zone = c.zone
-            if (zone == Duel.GY || zone == Duel.BANISHED || (zone != Duel.HAND && zone !in Duel.PILES && duel.inZone(zone).size > 1)) {
+            if (zone == Duel.GY || zone == Duel.BANISHED || (zone != Duel.HAND && !duel.isPile(zone) && !isRow(zone) && duel.inZone(zone).size > 1) || duel.isPile(zone) && zone !in Duel.PILES) {
                 held = null
                 // Lifting the finger afterwards must not count as a tap.
                 moved = true
@@ -100,6 +102,8 @@ class DuelView(context: Context, private val duel: Duel, private val store: Deck
         super.onDetachedFromWindow()
     }
 
+    private fun isRow(zone: String) = zones.any { it.name == zone && it.def.kind == FieldLayout.ROW }
+
     private fun layoutZones() {
         zones.clear()
         field = fields.set.forScreen(Side.land(context))
@@ -111,8 +115,19 @@ class DuelView(context: Context, private val duel: Duel, private val store: Deck
         handTop = height - cardH - 2 * gap
         originX = (width - field.width * scale) / 2f
         originY = maxOf(gap, (handTop - field.height * scale) / 2f)
-        for (z in field.zones) zones.add(Zone(z, originX + z.x * scale + cardW / 2, originY + z.y * scale + cardH / 2))
-        duel.available = field.zones.map { it.id }.toSet()
+        for (z in field.zones) {
+            val w = if (z.width > 0f) z.width * scale else cardW
+            val h = if (z.height > 0f) z.height * scale else cardH
+            zones.add(Zone(z, originX + z.x * scale + w / 2, originY + z.y * scale + h / 2, w, h))
+        }
+        rowRects.clear()
+        for (z in zones) {
+            if (z.def.kind != FieldLayout.ROW) continue
+            val list = duel.inZone(z.name)
+            val step = if (list.size < 2) 0f else maxOf(0f, minOf(cardW + gap, (z.w - cardW) / (list.size - 1)))
+            val start = z.cx - (cardW + step * (list.size - 1)) / 2
+            list.forEachIndexed { i, c -> rowRects.add(c.uid to RectF(start + i * step, z.cy - cardH / 2, start + i * step + cardW, z.cy + cardH / 2)) }
+        }
 
         handRects.clear()
         val hand = duel.inZone(Duel.HAND)
@@ -150,7 +165,13 @@ class DuelView(context: Context, private val duel: Duel, private val store: Deck
             val list = duel.inZone(z.name).filter { !(dragging && it.uid == held?.uid) }
             val top = list.lastOrNull()
             if (z.name == Duel.DECK && shuffle < 1f) drawShuffle(canvas, z)
-            else if (z.name in Duel.PILES) top?.let { drawInZone(canvas, z, it) }
+            else if (duel.isPile(z.name)) top?.let { drawInZone(canvas, z, it) }
+            else if (z.def.kind == FieldLayout.ROW) {
+                for ((uid, r) in rowRects) {
+                    val c = list.firstOrNull { it.uid == uid } ?: continue
+                    drawInZone(canvas, z, c, r.centerX())
+                }
+            }
             // A stack on the field: the cards lie exactly on each other, each in its own position.
             else list.forEach { drawInZone(canvas, z, it) }
             if (z.name == Duel.DECK || z.name == Duel.EXTRA) text(canvas, list.size.toString(), z.cx, z.cy + cardH / 2 - 3 * density, 11f)
@@ -166,9 +187,9 @@ class DuelView(context: Context, private val duel: Duel, private val store: Deck
         }
     }
 
-    private fun drawInZone(canvas: Canvas, z: Zone, c: DuelCard) {
+    private fun drawInZone(canvas: Canvas, z: Zone, c: DuelCard, cx: Float = z.cx) {
         drawCard(
-            canvas, c, z.cx, z.cy,
+            canvas, c, cx, z.cy,
             facedown = z.name == Duel.DECK || z.name == Duel.EXTRA || c.down,
             // A Defense Position card is sideways; otherwise it lies as the zone says.
             angle = (if (z.turned) 180f else 0f) + (if (c.def) -90f else z.def.angle),
@@ -189,7 +210,12 @@ class DuelView(context: Context, private val duel: Duel, private val store: Deck
         canvas.save()
         if (z.turned) canvas.rotate(180f, z.cx, z.cy)
         val sideways = Math.abs(z.def.angle % 180f) == 90f
-        val r = if (sideways) RectF(z.cx - cardH / 2, z.cy - cardW / 2, z.cx + cardH / 2, z.cy + cardW / 2) else cardRect(z.cx, z.cy)
+        val own = z.def.width > 0f || z.def.height > 0f
+        val r = when {
+            own -> RectF(z.cx - z.w / 2, z.cy - z.h / 2, z.cx + z.w / 2, z.cy + z.h / 2)
+            sideways -> RectF(z.cx - cardH / 2, z.cy - cardW / 2, z.cx + cardH / 2, z.cy + cardW / 2)
+            else -> cardRect(z.cx, z.cy)
+        }
         val c = color(z.def.color, Color.GRAY)
         val strength = z.def.opacity
         paint.style = Paint.Style.FILL
@@ -299,9 +325,9 @@ class DuelView(context: Context, private val duel: Duel, private val store: Deck
 
     private fun zoneAt(px: Float, py: Float): String? {
         if (py >= handTop) return Duel.HAND
-        val half = cardH / 2 * 1.1f
         return zones.filter { z ->
-            val wide = maxOf(cardH, z.def.box * scale) / 2
+            val wide = maxOf(cardH, z.def.box * scale, z.w) / 2
+            val half = maxOf(cardH * 1.1f, z.h) / 2
             z.usable && Math.abs(px - z.cx) <= wide && Math.abs(py - z.cy) <= half
         }.minByOrNull { Math.hypot((px - it.cx).toDouble(), (py - it.cy).toDouble()) }?.name
     }
@@ -309,7 +335,8 @@ class DuelView(context: Context, private val duel: Duel, private val store: Deck
     /** The card under a point: the hand's front-most first, then the top of a zone. */
     private fun cardAt(px: Float, py: Float): DuelCard? {
         handRects.lastOrNull { it.second.contains(px, py) }?.let { return duel.card(it.first) }
-        val zone = zoneAt(px, py)?.takeIf { it != Duel.HAND } ?: return null
+        rowRects.lastOrNull { it.second.contains(px, py) }?.let { return duel.card(it.first) }
+        val zone = zoneAt(px, py)?.takeIf { it != Duel.HAND && !isRow(it) } ?: return null
         return duel.top(zone)
     }
 
@@ -381,7 +408,7 @@ class DuelView(context: Context, private val duel: Duel, private val store: Deck
                 duel.draw()
                 select(0)
             }
-            zone != null && zone in Duel.PILES -> onPile(zone)
+            zone != null && duel.isPile(zone) -> onPile(zone)
             c == null -> select(0)
             // A card on the field changes position; a card in hand is only selected.
             c.zone != Duel.HAND -> {

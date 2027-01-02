@@ -74,6 +74,24 @@ class Duel(deck: Deck, private val random: kotlin.random.Random = kotlin.random.
 
     /** The zones the field shows; cards are only put into these on their own. Null: all of them. */
     var available: Set<String>? = null
+
+    /** Set from the field's own zones: extra piles, zones that turn cards face-down and zones that allow sideways. */
+    var ownPiles: Set<String> = emptySet()
+    var faceDownZones: Set<String> = emptySet()
+    var sidewaysZones: Set<String> = emptySet()
+
+    fun isPile(zone: String) = zone in PILES || zone in ownPiles
+
+    private fun canTurn(zone: String) = isMonsterZone(zone) || zone in sidewaysZones
+
+    fun has(zone: String) = available?.contains(zone) != false
+
+    fun configure(zones: List<FieldLayout.Zone>) {
+        available = zones.map { it.id }.toSet()
+        ownPiles = zones.filter { it.kind == FieldLayout.PILE }.map { it.id }.toSet()
+        faceDownZones = zones.filter { it.faceDown }.map { it.id }.toSet()
+        sidewaysZones = zones.filter { it.sideways && it.kind != FieldLayout.PILE }.map { it.id }.toSet()
+    }
     private var nextUid = 1
 
     init {
@@ -104,12 +122,13 @@ class Duel(deck: Deck, private val random: kotlin.random.Random = kotlin.random.
     /** Puts the card on top of [zone] ([bottom]: under it). A token leaving the field is gone. */
     fun move(uid: Int, zone: String, bottom: Boolean = false) {
         val c = card(uid) ?: return
-        if (zone == c.zone && !bottom && zone !in PILES) return
+        if (zone == c.zone && !bottom && !isPile(zone)) return
         cards.remove(c)
-        if (c.token && (zone in PILES || zone == HAND)) return
-        if (zone in PILES || zone == HAND) c.reset()
+        if (c.token && (isPile(zone) || zone == HAND)) return
+        if (isPile(zone) || zone == HAND) c.reset()
         // Spell & Trap and Field Zones have no Defense Position.
-        if (!isMonsterZone(zone)) c.def = false
+        if (!canTurn(zone)) c.def = false
+        if (zone in faceDownZones) c.down = true
         c.zone = zone
         if (bottom) cards.add(0, c) else cards.add(c)
     }
@@ -121,8 +140,8 @@ class Duel(deck: Deck, private val random: kotlin.random.Random = kotlin.random.
     fun cycle(uid: Int) {
         val c = card(uid) ?: return
         when {
-            c.zone in PILES || c.zone == HAND -> return
-            !isMonsterZone(c.zone) -> c.down = !c.down
+            isPile(c.zone) || c.zone == HAND -> return
+            !canTurn(c.zone) -> c.down = !c.down
             !c.def && !c.down -> c.def = true
             c.def && !c.down -> c.down = true
             else -> {

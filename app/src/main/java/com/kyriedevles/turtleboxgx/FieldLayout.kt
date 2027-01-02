@@ -21,12 +21,60 @@ class FieldLayout(
     class Picture(val src: String, val x: Float, val y: Float, val width: Float, val height: Float)
 
     /** [x], [y] are the card slot's top-left corner. [turned]: seen from across the table. */
-    class Zone(
+    data class Zone(
         val id: String, val x: Float, val y: Float, val label: String, val color: String,
         val opacity: Float, val angle: Float, val turned: Boolean, val box: Float, val src: String,
+        /** Only for zones of one's own: "slot", "pile" or "row". "" for the zones in [IDS]. */
+        val kind: String = "",
+        /** The zone's size in field units; 0: the size of a card. */
+        val width: Float = 0f,
+        val height: Float = 0f,
+        /** Cards put here are turned face-down. */
+        val faceDown: Boolean = false,
+        /** Cards here can be turned sideways by tapping. */
+        val sideways: Boolean = false,
     ) {
         /** The other side's piles are only there for the picture. */
         val usable: Boolean get() = !(id.startsWith(Duel.OPPONENT) && id.removePrefix(Duel.OPPONENT) in Duel.PILES)
+    }
+
+    fun with(zones: List<Zone>, cardWidth: Float = this.cardWidth, cardHeight: Float = this.cardHeight) =
+        FieldLayout(width, height, cardWidth, cardHeight, background, handColor, lineColor, back, backColor, labels, images, zones)
+
+    /** This arrangement as the text of a `field.xml`. */
+    fun write(): String = buildString {
+        fun n(v: Float) = if (v == Math.round(v).toFloat()) Math.round(v).toString() else v.toString()
+        fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+        fun a(name: String, value: String) {
+            append(' ').append(name).append("=\"").append(esc(value)).append('"')
+        }
+        append("<field")
+        a("width", n(width)); a("height", n(height)); a("cardwidth", n(cardWidth)); a("cardheight", n(cardHeight))
+        a("background", background); a("handcolor", handColor); a("linecolor", lineColor)
+        if (back.isNotEmpty()) a("back", back)
+        a("backcolor", backColor)
+        if (!labels) a("labels", "false")
+        append(">\n")
+        for (p in images) {
+            append("  <image")
+            a("src", p.src); a("x", n(p.x)); a("y", n(p.y)); a("width", n(p.width)); a("height", n(p.height))
+            append("/>\n")
+        }
+        for (z in zones) {
+            append("  <zone")
+            a("id", z.id); a("x", n(z.x)); a("y", n(z.y)); a("label", z.label); a("color", z.color)
+            if (z.opacity != 1f) a("opacity", z.opacity.toString())
+            a("angle", n(z.angle)); a("turned", z.turned.toString())
+            if (z.box > 0f) a("box", n(z.box))
+            if (z.src.isNotEmpty()) a("src", z.src)
+            if (z.kind.isNotEmpty()) a("kind", z.kind)
+            if (z.width > 0f) a("width", n(z.width))
+            if (z.height > 0f) a("height", n(z.height))
+            if (z.faceDown) a("facedown", "true")
+            if (z.sideways) a("sideways", "true")
+            append("/>\n")
+        }
+        append("</field>\n")
     }
 
     /** Every picture file the field names. */
@@ -39,6 +87,11 @@ class FieldLayout(
     }
 
     companion object {
+        const val SLOT = "slot"
+        const val PILE = "pile"
+        const val ROW = "row"
+        val KINDS = listOf(SLOT, PILE, ROW)
+
         val IDS: Set<String> = (listOf(Duel.DECK, Duel.EXTRA, Duel.GY, Duel.BANISHED, Duel.FIELD) + Duel.EMZ + Duel.MONSTERS + Duel.SPELLS)
             .flatMap { if (it in Duel.EMZ) listOf(it) else listOf(it, Duel.OPPONENT + it) }.toSet()
 
@@ -74,7 +127,8 @@ class FieldLayout(
                     "image" -> images.add(Picture(e.getAttribute("src").trim(), e.number("x", 0f), e.number("y", 0f), e.number("width", width), e.number("height", height)))
                     "zone" -> {
                         val id = e.getAttribute("id").trim()
-                        if (id !in IDS) notes.add("unknown zone “$id”")
+                        val kind = if (id in IDS) "" else e.getAttribute("kind").trim()
+                        if (id.isEmpty() || (id !in IDS && (kind !in KINDS || id == Duel.HAND))) notes.add("unknown zone “$id”")
                         else if (zones.any { it.id == id }) notes.add("zone “$id” is there twice")
                         else zones.add(
                             Zone(
@@ -82,7 +136,9 @@ class FieldLayout(
                                 e.number("opacity", 1f).coerceIn(0f, 1f),
                                 e.number("angle", if (id.removePrefix(Duel.OPPONENT) == Duel.BANISHED) -90f else 0f),
                                 e.text("turned", if (id.startsWith(Duel.OPPONENT)) "true" else "false") == "true",
-                                e.number("box", 0f), e.getAttribute("src").trim(),
+                                e.number("box", 0f), e.getAttribute("src").trim(), kind,
+                                e.number("width", 0f), e.number("height", 0f),
+                                e.getAttribute("facedown") == "true", e.getAttribute("sideways") == "true",
                             ),
                         )
                     }
