@@ -16,6 +16,13 @@
             angle="-90": cards in this zone lie turned. turned="true|false": seen from the other side (on for o: ids).
             Ids: deck extra gy ban field emz1 emz2 m1-m5 s1-s5, and with o: in front for the other side.
             Leave a zone out to remove it.
+            Zones of your own have another id and kind="slot|pile|row|free|grid|fan", with width and height.
+            facedown="true": cards enter face-down. sideways="true": tapping can turn them. rot="45": the zone is turned.
+            enter="180": how far cards entering are turned. tap="180,90,0d": the positions a tap goes through (d: face-down).
+  <setup>   life, hand, phases="Draw,Main,End", trackers="Energy,Mana".
+  <start>   steps run when a test begins: <step do="move" count="5" from="deck" to="z1" down="true"/>
+            do: move, random, shuffle (from), untap, life (count is the change). count="0": all.
+  <button name="Mill 3">  a button of your own, made of the same <step> lines.
   <field orientation="landscape">  optional: a second arrangement used when the phone is sideways.
   Pictures are files next to field.xml.
 -->
