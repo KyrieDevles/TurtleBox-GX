@@ -58,7 +58,7 @@ class DeckPage(
             gravity = Gravity.CENTER_VERTICAL
             setOnClickListener { decks() }
         }, LinearLayout.LayoutParams(0, dp(44), 1f))
-        head.addView(button("FIELD") { onField(deck) }, LinearLayout.LayoutParams(wrap, dp(44)).apply { rightMargin = dp(6) })
+        head.addView(button("FIELD", false) { onField(deck) }, LinearLayout.LayoutParams(wrap, dp(44)).apply { rightMargin = dp(6) })
         head.addView(button("TEST", true) {
             if (deck.total(Deck.MAIN) == 0) toast("Add cards to the Main Deck first.") else onTest(deck)
         }, LinearLayout.LayoutParams(wrap, dp(44)))
