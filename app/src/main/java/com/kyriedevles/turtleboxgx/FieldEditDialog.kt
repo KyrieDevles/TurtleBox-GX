@@ -27,6 +27,7 @@ class FieldEditDialog(
     private val fields: FieldFiles,
     private val reload: () -> Unit,
     private val onTest: () -> Unit,
+    private val folder: android.net.Uri? = null,
 ) {
     private val density = activity.resources.displayMetrics.density
     private fun dp(v: Int) = (v * density).toInt()
@@ -38,13 +39,16 @@ class FieldEditDialog(
     private var tool: LayerEditor? = null
     private var covered = 0
     private var changed = false
+    /** The saved field being edited, "" until it is first saved. */
+    private var fieldName = fields.name
+    private var wantedPicture = ""
     private val view = EditView(activity)
     private val info = TextView(activity)
     fun show() {
         val match = ViewGroup.LayoutParams.MATCH_PARENT
         val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
         val root = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Theme.ground) }
-        root.addView(row(button("‹ Back") { leave() }, button("Test") { mover?.done(); if (save()) { dialog.dismiss(); onTest() } }, button("Save", true) { mover?.done(); if (save()) toast("Field saved") }))
+        root.addView(row(button("‹ Back") { leave() }, button("Test") { mover?.done(); if (save()) { dialog.dismiss(); onTest() } }, button("Save", true) { mover?.done(); if (save()) toast("Saved as $fieldName") }))
         root.addView(view, LinearLayout.LayoutParams(match, 0, 1f))
         info.textSize = 12f
         info.setTextColor(Theme.label)
@@ -162,7 +166,10 @@ class FieldEditDialog(
 
     private fun add() {
         val standard = FieldLayout.IDS.filter { id -> field.zones.none { it.id == id } && !id.startsWith(Duel.OPPONENT) }
-        val own = listOf("A slot (cards stack in place)", "A pile (opens as a page)", "A row (cards spread out)", "An open area (cards stay where dropped)")
+        val own = listOf(
+            "A slot (cards stack in place)", "A pile (opens as a page)", "A row (cards spread out)", "An open area (cards stay where dropped)",
+            "A grid (cards in lines)", "A fan (cards held in an arc)",
+        )
         ThemedBuilder(activity).setTitle("Add a zone")
             .setItems((own + standard.map { "Yu-Gi-Oh: ${standardName(it)}" }).toTypedArray()) { _, i ->
                 val x = (field.width - field.cardWidth) / 2
@@ -171,13 +178,17 @@ class FieldEditDialog(
                 val zone = if (i < own.size) {
                     id = freeId()
                     val kind = FieldLayout.KINDS[i]
-                    val row = kind == FieldLayout.ROW
-                    val open = kind == FieldLayout.FREE
-                    val w = if (open) field.width * 0.8f else if (row) minOf(field.width, field.cardWidth * 4) else field.cardWidth
-                    val h = if (open) maxOf(field.cardHeight, field.height * 0.4f) else field.cardHeight
+                    val wide = kind in FieldLayout.SPREAD
+                    val high = kind == FieldLayout.FREE || kind == FieldLayout.GRID
+                    val w = when {
+                        kind == FieldLayout.FREE -> field.width * 0.8f
+                        wide -> minOf(field.width, field.cardWidth * 4)
+                        else -> field.cardWidth
+                    }
+                    val h = if (high) maxOf(field.cardHeight, field.height * 0.4f) else field.cardHeight
                     FieldLayout.Zone(
-                        id, (field.width - w) / 2, (field.height - h) / 2, listOf("Slot", "Pile", "Row", "Open area")[i], "#4da3ff", 1f, 0f, false, 0f, "",
-                        kind, if (row || open) w else 0f, if (open) h else 0f, sideways = open,
+                        id, (field.width - w) / 2, (field.height - h) / 2, listOf("Slot", "Pile", "Row", "Open area", "Grid", "Fan")[i], "#4da3ff", 1f, 0f,
+                        false, 0f, "", kind, if (wide) w else 0f, if (high) h else if (wide) field.cardHeight else 0f, sideways = kind == FieldLayout.FREE,
                     )
                 } else {
                     id = standard[i - own.size]
@@ -209,10 +220,17 @@ class FieldEditDialog(
         val color = colors.indexOfFirst { it.second.equals(z.color, true) }
         items.add("Colour: ${colors.getOrNull(color)?.first ?: "own"}" to { put(z.copy(color = colors[(color + 1) % colors.size].second)); settings() })
         if (z.kind.isNotEmpty()) {
-            val kinds = mapOf(FieldLayout.SLOT to "Slot", FieldLayout.PILE to "Pile", FieldLayout.ROW to "Row", FieldLayout.FREE to "Open area")
+            val kinds = mapOf(FieldLayout.SLOT to "Slot", FieldLayout.PILE to "Pile", FieldLayout.ROW to "Row", FieldLayout.FREE to "Open area", FieldLayout.GRID to "Grid", FieldLayout.FAN to "Fan")
             items.add("Type: ${kinds[z.kind]}" to { put(z.copy(kind = FieldLayout.KINDS[(FieldLayout.KINDS.indexOf(z.kind) + 1) % FieldLayout.KINDS.size])); settings() })
             items.add("Cards enter: ${if (z.faceDown) "face-down" else "as they are"}" to { put(z.copy(faceDown = !z.faceDown)); settings() })
             if (z.kind != FieldLayout.PILE) items.add("Tapping can turn sideways: ${if (z.sideways) "yes" else "no"}" to { put(z.copy(sideways = !z.sideways)); settings() })
+        }
+        val shade = listOf(1f, 0.5f, 0f)
+        val at = shade.indexOfFirst { Math.abs(it - z.opacity) < 0.01f }
+        items.add("Zone shading: ${Math.round(z.opacity * 100)}%" to { put(z.copy(opacity = shade[(at + 1) % shade.size])); settings() })
+        if (z.kind != FieldLayout.PILE && z.id.removePrefix(Duel.OPPONENT) !in Duel.PILES) {
+            items.add("Cards enter turned: ${turnName(z.enter)}" to { pickEnter(z) })
+            items.add("Tapping switches: ${if (z.tap.isEmpty()) "usual" else "own list"}" to { pickTap(z) })
         }
         ThemedBuilder(activity).setTitle("Zone settings")
             .setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }
@@ -250,31 +268,284 @@ class FieldEditDialog(
         refresh()
     }
 
+    private val turns = listOf(
+        "Upright" to 0, "Tapped right" to 90, "Upside down" to 180, "Tapped left" to Duel.DEFENSE,
+        "Tilted right" to 45, "135°" to 135, "225°" to 225, "Tilted left" to 315,
+    )
+
+    private fun turnName(turn: Int) = turns.firstOrNull { it.second == turn }?.first ?: "$turn°"
+
+    private fun menu(title: String, items: List<Pair<String, () -> Unit>>) {
+        ThemedBuilder(activity).setTitle(title)
+            .setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun ask(title: String, start: String, number: Boolean = false, done: (String) -> Unit) {
+        val input = EditText(activity).apply {
+            setText(start)
+            setSingleLine()
+            if (number) inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_SIGNED
+            setSelection(text.length)
+        }
+        ThemedBuilder(activity).setTitle(title).setView(input)
+            .setPositiveButton("OK") { _, _ -> done(input.text.toString().trim()) }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun pickEnter(z: FieldLayout.Zone) = menu("Cards enter turned", turns.map { (label, turn) -> label to { put(z.copy(enter = turn)); settings() } })
+
+    /** The positions a tap goes through, in the order listed. */
+    private fun pickTap(z: FieldLayout.Zone) {
+        val all = turns.map { (label, turn) -> label to "$turn" } + turns.map { (label, turn) -> "$label, face-down" to "${turn}d" }
+        val now = z.tap.split(',').map { it.trim() }.toSet()
+        val picked = BooleanArray(all.size) { all[it].second in now }
+        ThemedBuilder(activity).setTitle("Tap switches between")
+            .setMultiChoiceItems(all.map { it.first }.toTypedArray(), picked) { _, i, on -> picked[i] = on }
+            .setPositiveButton("OK") { _, _ -> put(z.copy(tap = all.filterIndexed { i, _ -> picked[i] }.joinToString(",") { it.second })) }
+            .setNeutralButton("Usual") { _, _ -> put(z.copy(tap = "")) }
+            .setNegativeButton("Cancel", null).show()
+    }
+
     private fun more() {
         val items = arrayListOf<Pair<String, () -> Unit>>(
+            "Fields (save as, open, rename)…" to { fieldsMenu() },
+            "Game setup…" to { setupMenu() },
+            "Custom buttons…" to { buttonsMenu() },
+            "Playmat picture…" to { pictureMenu("mat") },
+            "Card back picture…" to { pictureMenu("back") },
+            "Share this field as a file" to { export() },
+            "Open a shared field file" to { choose(REQ_IMPORT, "*/*") },
             "Smaller cards" to { resizeCards(0.9f) },
             "Bigger cards" to { resizeCards(1.1f) },
             "Start empty (only the deck)" to {
                 val deck = field.zones.firstOrNull { it.id == Duel.DECK }
                     ?: FieldLayout.Zone(Duel.DECK, field.width - field.cardWidth, field.height - field.cardHeight, "Deck", "#ffc24b", 1f, 0f, false, 0f, "")
-                field = field.with(listOf(deck))
                 selected = ""
-                changed = true
-                refresh()
+                update(field.with(listOf(deck)))
             },
         )
-        if (fields.edited) items.add("Remove my saved field" to {
-            ThemedBuilder(activity).setTitle("Remove the saved field?")
-                .setMessage("The test goes back to field.xml in your folder, or the built-in field.")
-                .setPositiveButton("Remove") { _, _ ->
-                    FieldFiles.forget(activity)
-                    dialog.dismiss()
-                    reload()
-                }.setNegativeButton("Cancel", null).show()
-        })
-        ThemedBuilder(activity).setTitle("Field")
-            .setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }
+        menu("Field", items)
+    }
+
+    private fun update(next: FieldLayout) {
+        field = next
+        changed = true
+        refresh()
+    }
+
+    // ---- saved fields ----
+
+    private fun unlessUnsaved(action: () -> Unit) {
+        if (!changed) return action()
+        ThemedBuilder(activity).setTitle("Drop the unsaved changes?")
+            .setPositiveButton("Drop") { _, _ -> action() }
             .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun reopen(name: String) {
+        FieldFiles.use(activity, name)
+        dialog.dismiss()
+        reload()
+    }
+
+    private fun fieldsMenu() {
+        val items = arrayListOf<Pair<String, () -> Unit>>()
+        for (name in FieldFiles.saved(activity)) items.add((if (name == fieldName) "● " else "Open ") + name to { unlessUnsaved { reopen(name) } })
+        items.add("Save as a new field…" to {
+            ask("Field's name", FieldFiles.freeName(activity, fieldName.ifEmpty { "My field" })) { typed ->
+                fieldName = FieldFiles.freeName(activity, typed)
+                if (save()) toast("Saved as $fieldName")
+            }
+        })
+        if (fieldName.isNotEmpty()) {
+            items.add("Rename “$fieldName”…" to {
+                ask("New name", fieldName) { typed ->
+                    val old = fieldName
+                    if (FieldFiles.clean(typed) != old && typed.isNotEmpty()) {
+                        fieldName = FieldFiles.freeName(activity, typed)
+                        if (save()) FieldFiles.delete(activity, old) else fieldName = old
+                        FieldFiles.use(activity, fieldName)
+                    }
+                }
+            })
+            items.add("Delete “$fieldName”" to {
+                ThemedBuilder(activity).setTitle("Delete “$fieldName”?")
+                    .setPositiveButton("Delete") { _, _ ->
+                        FieldFiles.delete(activity, fieldName)
+                        dialog.dismiss()
+                        reload()
+                    }.setNegativeButton("Cancel", null).show()
+            })
+        }
+        items.add("Use field.xml or the built-in field" to { unlessUnsaved { reopen("") } })
+        menu("Fields", items)
+    }
+
+    // ---- game setup and buttons ----
+
+    private fun setup(next: FieldLayout.Setup) = update(field.with(setup = next))
+
+    private fun setupMenu() {
+        val s = field.setup
+        fun list(text: String) = text.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        menu(
+            "Game setup",
+            listOf(
+                "Starting score: ${s.life}" to { ask("Starting score", "${s.life}", true) { v -> v.toIntOrNull()?.let { setup(s.copy(life = it)) }; setupMenu() } },
+                "Opening hand: ${s.hand}" to { ask("Cards in the opening hand", "${s.hand}", true) { v -> v.toIntOrNull()?.let { setup(s.copy(hand = it.coerceIn(0, 60))) }; setupMenu() } },
+                "Turn phases" to { ask("Phases, separated by commas", s.phases.joinToString(", ")) { v -> setup(s.copy(phases = list(v).ifEmpty { FieldLayout.Setup().phases })); setupMenu() } },
+                "Table counters" to { ask("Names, separated by commas", s.trackers.joinToString(", ")) { v -> setup(s.copy(trackers = list(v))); setupMenu() } },
+                "Steps at the start (${s.start.size})" to { steps("At the start", { field.setup.start }) { setup(field.setup.copy(start = it)) } },
+            ),
+        )
+    }
+
+    private fun buttonsMenu() {
+        val items = field.buttons.mapIndexed { i, b -> "${b.name} (${b.steps.size} steps)" to { buttonMenu(i) } }
+        menu(
+            "Custom buttons",
+            items + ("+ New button" to {
+                ask("Button's name", "Mill 3") { name ->
+                    update(field.with(buttons = field.buttons + FieldLayout.Button(name.ifEmpty { "Button" }, emptyList())))
+                    buttonMenu(field.buttons.size - 1)
+                }
+            }),
+        )
+    }
+
+    private fun buttonMenu(i: Int) {
+        val b = field.buttons.getOrNull(i) ?: return
+        fun change(next: FieldLayout.Button) = update(field.with(buttons = field.buttons.mapIndexed { at, old -> if (at == i) next else old }))
+        menu(
+            b.name,
+            listOf(
+                "Steps (${b.steps.size})" to { steps(b.name, { field.buttons[i].steps }) { change(field.buttons[i].copy(steps = it)) } },
+                "Rename…" to { ask("Button's name", b.name) { if (it.isNotEmpty()) change(b.copy(name = it)); buttonMenu(i) } },
+                "Delete" to { update(field.with(buttons = field.buttons.filterIndexed { at, _ -> at != i })) },
+            ),
+        )
+    }
+
+    private fun places() = listOf(Duel.HAND to "Hand") + field.zones.filter { it.usable }.map { it.id to name(it) }
+
+    private fun placeName(id: String) = places().firstOrNull { it.first == id }?.second ?: id
+
+    private fun describe(s: FieldLayout.Step): String {
+        val many = if (s.count <= 0) "all" else "${s.count}"
+        return when (s.action) {
+            "shuffle" -> "Shuffle ${placeName(s.from)}"
+            "untap" -> "Untap all"
+            "life" -> "Score ${if (s.count > 0) "+" else ""}${s.count}"
+            else -> "${if (s.action == "random") "Random " else ""}$many: ${placeName(s.from)} → ${placeName(s.to)}${if (s.down) ", face-down" else ""}"
+        }
+    }
+
+    private fun steps(title: String, read: () -> List<FieldLayout.Step>, write: (List<FieldLayout.Step>) -> Unit) {
+        fun again() = steps(title, read, write)
+        fun add(step: FieldLayout.Step) {
+            write(read() + step)
+            again()
+        }
+        val items = read().mapIndexed { i, s ->
+            "${i + 1}. ${describe(s)}" to {
+                menu(
+                    describe(s),
+                    listOf(
+                        "Move up" to {
+                            if (i > 0) write(read().toMutableList().also { java.util.Collections.swap(it, i, i - 1) })
+                            again()
+                        },
+                        "Remove" to { write(read().filterIndexed { at, _ -> at != i }); again() },
+                    ),
+                )
+            }
+        }
+        fun movement(action: String, down: Boolean) {
+            menu("From", places().map { (from, label) ->
+                label to {
+                    menu("To", places().filter { it.first != from }.map { (to, toLabel) ->
+                        toLabel to {
+                            ask("How many cards? (0: all)", "1", true) { n -> add(FieldLayout.Step(action, n.toIntOrNull()?.coerceAtLeast(0) ?: 1, from, to, down)) }
+                        }
+                    })
+                }
+            })
+        }
+        val more = listOf(
+            "+ Move cards" to { movement("move", false) },
+            "+ Move cards face-down" to { movement("move", true) },
+            "+ Move random cards" to { movement("random", false) },
+            "+ Shuffle" to { menu("Shuffle", places().map { (id, label) -> label to { add(FieldLayout.Step("shuffle", 0, id)) } }) },
+            "+ Untap all" to { add(FieldLayout.Step("untap")) },
+            "+ Change the score" to { ask("Add (use - to take away)", "-1000", true) { n -> n.toIntOrNull()?.let { add(FieldLayout.Step("life", it)) } } },
+        )
+        menu(title, items + more)
+    }
+
+    // ---- pictures and files ----
+
+    private fun pictureMenu(kind: String) {
+        menu(
+            if (kind == "mat") "Playmat picture" else "Card back picture",
+            listOf(
+                "Pick a picture…" to { wantedPicture = kind; choose(REQ_PICTURE, "image/*") },
+                (if (kind == "mat") "No playmat picture" else "Default card back") to {
+                    update(if (kind == "mat") field.with(images = emptyList()) else field.with(back = ""))
+                },
+            ),
+        )
+    }
+
+    private fun choose(request: Int, type: String) {
+        val intent = android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).addCategory(android.content.Intent.CATEGORY_OPENABLE).setType(type)
+        try { activity.startActivityForResult(intent, request) } catch (e: android.content.ActivityNotFoundException) { toast("No file picker found") }
+    }
+
+    private fun export() {
+        val intent = android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT).addCategory(android.content.Intent.CATEGORY_OPENABLE)
+            .setType("application/zip").putExtra(android.content.Intent.EXTRA_TITLE, "${fieldName.ifEmpty { "field" }}.zip")
+        try { activity.startActivityForResult(intent, REQ_EXPORT) } catch (e: android.content.ActivityNotFoundException) { toast("No file picker found") }
+    }
+
+    /** What the file picker came back with. */
+    fun result(request: Int, uri: android.net.Uri) {
+        try {
+            when (request) {
+                REQ_PICTURE -> {
+                    val picture = "$wantedPicture-${System.currentTimeMillis()}.png"
+                    val file = java.io.File(FieldFiles.pictureDir(activity).apply { mkdirs() }, picture)
+                    activity.contentResolver.openInputStream(uri)!!.use { from -> file.outputStream().use { from.copyTo(it) } }
+                    if (!fields.add(activity, picture)) {
+                        file.delete()
+                        return toast("Could not open that picture")
+                    }
+                    update(
+                        if (wantedPicture == "mat") field.with(images = listOf(FieldLayout.Picture(picture, 0f, 0f, field.width, field.height)))
+                        else field.with(back = picture),
+                    )
+                }
+                REQ_EXPORT -> {
+                    FieldFiles.export(activity, folder, field, activity.contentResolver.openOutputStream(uri)!!)
+                    toast("Field shared")
+                }
+                REQ_IMPORT -> {
+                    val bytes = activity.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
+                    val title = androidx.documentfile.provider.DocumentFile.fromSingleUri(activity, uri)?.name?.substringBeforeLast('.') ?: "Shared field"
+                    unlessUnsaved {
+                        try {
+                            FieldFiles.import(activity, bytes, title)
+                            dialog.dismiss()
+                            reload()
+                        } catch (e: Exception) {
+                            toast("Not a field file: ${e.message}")
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            toast("That did not work: ${e.message}")
+        }
     }
 
     private fun resizeCards(by: Float) {
@@ -285,7 +556,8 @@ class FieldEditDialog(
     }
 
     private fun save(): Boolean = try {
-        FieldFiles.save(activity, field)
+        if (fieldName.isEmpty()) fieldName = FieldFiles.freeName(activity, "My field")
+        FieldFiles.save(activity, field, fieldName)
         changed = false
         true
     } catch (e: java.io.IOException) {
@@ -409,5 +681,11 @@ class FieldEditDialog(
             }
             return true
         }
+    }
+
+    companion object {
+        const val REQ_PICTURE = 1021
+        const val REQ_IMPORT = 1022
+        const val REQ_EXPORT = 1023
     }
 }

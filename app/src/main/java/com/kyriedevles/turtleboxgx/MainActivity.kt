@@ -2956,6 +2956,8 @@ class MainActivity : Activity() {
         }
     }
 
+    private var fieldEditor: FieldEditDialog? = null
+
     private fun editField(deck: Deck) {
         if (openingTest) return
         openingTest = true
@@ -2964,9 +2966,12 @@ class MainActivity : Activity() {
             val fields = FieldFiles.load(this, folder)
             runOnUiThread {
                 openingTest = false
-                if (!isFinishing && !isDestroyed) FieldEditDialog(this, fields, { editField(deck) }) {
-                    if (deck.total(Deck.MAIN) == 0) toast("Add cards to the Main Deck first.") else testDeck(deck)
-                }.show()
+                if (!isFinishing && !isDestroyed) {
+                    fieldEditor = FieldEditDialog(this, fields, { editField(deck) }, {
+                        if (deck.total(Deck.MAIN) == 0) toast("Add cards to the Main Deck first.") else testDeck(deck)
+                    }, folder)
+                    fieldEditor?.show()
+                }
             }
         }
     }
@@ -3483,6 +3488,10 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (resultCode != RESULT_OK) return
+        if (requestCode == FieldEditDialog.REQ_PICTURE || requestCode == FieldEditDialog.REQ_IMPORT || requestCode == FieldEditDialog.REQ_EXPORT) {
+            data?.data?.let { fieldEditor?.result(requestCode, it) }
+            return
+        }
         // Several files can come back at once for the deck.
         if (requestCode == REQ_DECK_PICTURES || requestCode == REQ_DECK_SETS) {
             val clip = data?.clipData
